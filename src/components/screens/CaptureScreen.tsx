@@ -1,0 +1,419 @@
+import React, { useState, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Camera,
+  FileText,
+  ArrowRight,
+  TrendingDown,
+  TrendingUp,
+  ArrowLeftRight,
+  QrCode,
+  Loader2,
+  AlertCircle,
+  Sparkles,
+  UsersRound,
+} from 'lucide-react';
+import { SplitBillModal } from '../modals/SplitBillModal';
+import { useReviewStore } from '../../store/useReviewStore';
+import { processSharedPayment } from '../../domain/parser/shareReceiver';
+import { PARSER_FIXTURES } from '../../domain/parser/fixtures';
+import { OcrService } from '../../domain/ocr/ocrService';
+import { OcrProcessingProgress } from '../../domain/ocr/types';
+import { TransactionType } from '../../types';
+import { StatementImportSheet } from '../modals/StatementImportSheet';
+import { triggerHaptic } from '../../utils/haptics';
+
+interface CaptureScreenProps {
+  onClose: () => void;
+  onOpenManualAdd: (type?: TransactionType) => void;
+}
+
+export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenManualAdd }) => {
+  const { setPendingTransaction } = useReviewStore();
+  const [activeChannel, setActiveChannel] = useState<'hub' | 'paste'>('hub');
+  const [pastedText, setPastedText] = useState('');
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [isStatementImportOpen, setIsStatementImportOpen] = useState(false);
+  const [isSplitBillOpen, setIsSplitBillOpen] = useState(false);
+
+  // OCR state
+  const [isScanningReceipt, setIsScanningReceipt] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<OcrProcessingProgress | null>(null);
+  const [ocrError, setOcrError] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const paymentSamples = PARSER_FIXTURES.slice(0, 3);
+
+  const handleExtractUPI = async (textToParse: string) => {
+    if (!textToParse.trim()) return;
+
+    setIsProcessing(true);
+    setErrorNotice(null);
+    triggerHaptic('medium');
+
+    const result = await processSharedPayment({
+      rawText: textToParse,
+      contentType: 'text/plain',
+      receivedAt: Date.now(),
+      sourceApplication: 'Capture Hub',
+    });
+
+    if (!result.success || !result.parsedTransaction || result.parsedTransaction.amount <= 0) {
+      setErrorNotice(
+        result.error ||
+          "Couldn't read this payment notice. Try another snippet or enter the details manually."
+      );
+      setIsProcessing(false);
+      triggerHaptic('error');
+      return;
+    }
+
+    triggerHaptic('success');
+    setIsProcessing(false);
+    onClose();
+  };
+
+  const handleOcrFile = async (file: File) => {
+    if (!file) return;
+
+    // Guard against oversized images that could freeze or OOM low-memory devices
+    const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
+    if (file.size > MAX_OCR_IMAGE_BYTES) {
+      setOcrError('This image is too large. Try a smaller photo of the receipt.');
+      triggerHaptic('error');
+      return;
+    }
+
+    setIsScanningReceipt(true);
+    setOcrError(null);
+    setOcrProgress({ stage: 'preprocessing', progressPercent: 10, message: 'Processing image...' });
+    triggerHaptic('medium');
+
+    try {
+      const result = await OcrService.processScreenshot(file, (progress) => {
+        setOcrProgress({
+          stage: progress.stage as any,
+          progressPercent: Math.round(progress.progress * 100),
+          message: progress.message,
+        });
+      });
+
+      if (!result.success || !result.extractedTransaction) {
+        setOcrError(result.error || "Couldn't read this receipt. Try another image or enter manually.");
+        setIsScanningReceipt(false);
+        triggerHaptic('error');
+        return;
+      }
+
+      triggerHaptic('success');
+      setIsScanningReceipt(false);
+      onClose();
+    } catch (err: any) {
+      if (import.meta.env.DEV) {
+        console.error('OCR error:', err?.message || err);
+      }
+      setOcrError(err?.message || "Couldn't read this receipt. Try another image or enter manually.");
+      setIsScanningReceipt(false);
+      triggerHaptic('error');
+    }
+  };
+
+  return (
+    <>
+      <div className="max-w-md mx-auto px-5 pt-3 pb-28 space-y-6">
+        {/* Top Header */}
+        <div className="space-y-1">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
+            Spatial Capture
+          </div>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-neutral-100">
+            What happened?
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-neutral-400">
+            Record money movement in seconds or capture from receipts and notifications.
+          </p>
+        </div>
+
+        <button type="button" onClick={() => { triggerHaptic('medium'); setIsSplitBillOpen(true); }} className="glass-card w-full rounded-3xl p-4 flex items-center gap-3 text-left hover:scale-[1.01] active:scale-[.99] transition-transform">
+          <span className="w-11 h-11 rounded-2xl bg-[var(--color-accent-muted)] text-[var(--color-accent)] flex items-center justify-center"><UsersRound className="w-5 h-5" /></span>
+          <span className="flex-1"><span className="block text-sm font-bold text-[var(--text-primary)]">Split a bill</span><span className="block text-xs text-[var(--text-secondary)] mt-0.5">Settle your share and keep the expense connected.</span></span>
+          <ArrowRight className="w-4 h-4 text-[var(--text-secondary)]" />
+        </button>
+
+        {/* 1. MONEY MOVEMENT SECTION (Primary Spatial Actions) */}
+        <div className="space-y-2.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400 px-1">
+            Money Movement
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5">
+            {/* I SPENT (Hero Primary Action) */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                onOpenManualAdd('expense');
+              }}
+              className="w-full luma-hero-card rounded-3xl p-4.5 text-left transition-all cursor-pointer group hover:scale-[1.01] active:scale-[0.99] border-emerald-500/20 shadow-md flex items-center justify-between"
+            >
+              <div className="flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-rose-500/10 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center border border-rose-500/20 shadow-xs shrink-0">
+                  <TrendingDown className="w-5 h-5 stroke-[2.5]" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-neutral-100">
+                    I spent
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
+                    Record an expense with smart category matching
+                  </div>
+                </div>
+              </div>
+
+              <div className="w-8 h-8 rounded-full bg-[var(--text-primary)] text-[var(--bg-canvas)] flex items-center justify-center group-hover:translate-x-0.5 transition-transform shrink-0">
+                <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+              </div>
+            </button>
+
+            {/* SECONDARY ROW: I RECEIVED & I MOVED MONEY */}
+            <div className="grid grid-cols-2 gap-2.5">
+              {/* I RECEIVED */}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  onOpenManualAdd('income');
+                }}
+                className="glass-card rounded-3xl p-4 text-left transition-all cursor-pointer group hover:scale-[1.01] active:scale-[0.99]"
+              >
+                <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/20 mb-2.5">
+                  <TrendingUp className="w-5 h-5 stroke-[2.5]" />
+                </div>
+                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                  I received
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                  Log income or payout
+                </div>
+              </button>
+
+              {/* I MOVED MONEY (TRANSFER) */}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  onOpenManualAdd('transfer');
+                }}
+                className="glass-card rounded-3xl p-4 text-left transition-all cursor-pointer group hover:scale-[1.01] active:scale-[0.99]"
+              >
+                <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-500/20 mb-2.5">
+                  <ArrowLeftRight className="w-5 h-5 stroke-[2.5]" />
+                </div>
+                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                  I moved money
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                  Transfer between accounts
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. AUTOMATED CAPTURE CHANNELS */}
+        <div className="space-y-2.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400 px-1">
+            Capture Automatically
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {/* Share / Paste Payment */}
+            <div
+              onClick={() => {
+                triggerHaptic('selection');
+                setActiveChannel(activeChannel === 'paste' ? 'hub' : 'paste');
+              }}
+              className={`glass-card rounded-2xl p-4 cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99] ${
+                activeChannel === 'paste' ? 'ring-2 ring-[var(--color-accent)]/40 bg-[var(--color-accent)]/[0.02]' : ''
+              }`}
+            >
+              <div className="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-2.5">
+                <QrCode className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                Share payment
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                Paste UPI notice or SMS
+              </div>
+            </div>
+
+            {/* Scan Receipt */}
+            <div
+              onClick={() => {
+                triggerHaptic('selection');
+                fileInputRef.current?.click();
+              }}
+              className="glass-card rounded-2xl p-4 cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99]"
+            >
+              <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-2.5">
+                <Camera className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                Scan receipt
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                On-device OCR extraction
+              </div>
+            </div>
+
+            {/* Import Statement */}
+            <div
+              onClick={() => {
+                triggerHaptic('selection');
+                setIsStatementImportOpen(true);
+              }}
+              className="glass-card rounded-2xl p-4 cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99]"
+            >
+              <div className="w-9 h-9 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-2.5">
+                <FileText className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                Import statement
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                PDF & CSV statement parser
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Hidden inputs for OCR */}
+        <input
+          type="file"
+          ref={fileInputRef}
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) handleOcrFile(f);
+          }}
+        />
+
+        {/* Dynamic Paste Area if chosen */}
+        <AnimatePresence>
+          {activeChannel === 'paste' && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="glass-card rounded-3xl p-5 space-y-3 overflow-hidden"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                  Paste payment receipt or text
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">On-device parser</span>
+              </div>
+
+              <textarea
+                value={pastedText}
+                onChange={(e) => setPastedText(e.target.value)}
+                placeholder="Paid Rs 340 to Swiggy on 18 Aug via UPI Ref 4123..."
+                rows={3}
+                className="w-full p-3 rounded-2xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs font-mono text-slate-900 dark:text-neutral-100 focus:outline-none focus:border-slate-400 dark:focus:border-white/20 transition-all placeholder:text-slate-400 dark:placeholder:text-neutral-500"
+              />
+
+              {errorNotice && (
+                <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-400 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{errorNotice}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="text-[11px] text-slate-400 font-medium">
+                  Try sample snippet:
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {paymentSamples.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setPastedText(s.rawText);
+                        handleExtractUPI(s.rawText);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-white/[0.06] text-[10px] font-semibold text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                    >
+                      {s.app}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={!pastedText.trim() || isProcessing}
+                onClick={() => handleExtractUPI(pastedText)}
+                className="w-full py-3 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer shadow-sm hover:scale-[1.01] active:scale-[0.99] transition-all"
+              >
+                {isProcessing ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Extracting...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Extract & Review</span>
+                    <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                  </>
+                )}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* OCR In-Progress Feedback */}
+        {isScanningReceipt && ocrProgress && (
+          <div className="glass-card rounded-3xl p-5 space-y-3">
+            <div className="flex items-center gap-3">
+              <Loader2 className="w-5 h-5 text-emerald-500 animate-spin" />
+              <div>
+                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                  Scanning receipt on-device
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-neutral-400">
+                  {ocrProgress.message}
+                </div>
+              </div>
+            </div>
+
+            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-300"
+                style={{ width: `${ocrProgress.progressPercent}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {ocrError && (
+          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-400 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{ocrError}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Statement Import Sheet */}
+      <StatementImportSheet
+        isOpen={isStatementImportOpen}
+        onClose={() => setIsStatementImportOpen(false)}
+      />
+      <SplitBillModal isOpen={isSplitBillOpen} onClose={() => setIsSplitBillOpen(false)} />
+    </>
+  );
+};

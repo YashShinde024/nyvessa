@@ -1,0 +1,30 @@
+/**
+ * Normalizes raw shared text from Android Share sheet / notifications / SMS.
+ */
+export function normalizeSharedText(rawText: string): string {
+  if (!rawText) return '';
+
+  let text = rawText;
+
+  // 1. Normalize unicode spaces & zero-width characters
+  text = text
+    .replace(/[\u200B-\u200D\uFEFF]/g, '') // Zero-width spaces
+    .replace(/[\u00A0\u1680\u180E\u2000-\u200A\u202F\u205F\u3000]/g, ' ') // Non-breaking & special spaces
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
+
+  // 2. Normalize currency symbols to a standard token
+  // Handle ₹, Rs., Rs, INR, Re., Re
+  text = text
+    .replace(/₹/g, ' ₹ ')
+    .replace(/\b(?:INR|Rs\.?|Re\.?)\b/gi, ' ₹ ');
+
+  // 3. Remove excessive whitespace
+  text = text
+    .split('\n')
+    .map((line) => line.trim().replace(/[ \t]+/g, ' '))
+    .filter((line) => line.length > 0)
+    .join('\n');
+
+  return text.trim();
+}

@@ -1,0 +1,189 @@
+export type TransactionType = 'expense' | 'income' | 'transfer';
+
+export type PaymentMethod = 'UPI' | 'Card' | 'Cash' | 'Bank' | 'Other';
+
+export type TransactionSource = 'manual' | 'upi_share' | 'screenshot' | 'statement';
+
+export type AccountType = 'bank' | 'upi' | 'credit_card' | 'cash' | 'savings' | 'other';
+
+export type BudgetPeriod = 'monthly' | 'weekly' | 'daily';
+
+export type SortOption = 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc' | 'merchant-asc';
+
+export type AppTheme = 'aurora' | 'ivory' | 'custom' | 'system' | 'dark' | 'light';
+
+export type AccentColorId =
+  | 'emerald'
+  | 'electric_blue'
+  | 'violet'
+  | 'coral'
+  | 'amber'
+  | 'rose'
+  | 'cyan';
+
+export type BackgroundMood = 'deep' | 'neutral' | 'warm' | 'cool';
+export type AmbientIntensity = 'low' | 'medium' | 'high';
+export type GlassIntensity = 'minimal' | 'balanced' | 'expressive';
+export type CornerStyle = 'soft' | 'balanced' | 'sharp';
+
+export interface CustomThemeConfig {
+  accentColor: AccentColorId;
+  backgroundMood: BackgroundMood;
+  ambientIntensity: AmbientIntensity;
+  glassIntensity: GlassIntensity;
+  cornerStyle: CornerStyle;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  parentId?: string | null;
+  icon: string;
+  color: string;
+  type: 'expense' | 'income';
+  isDefault: boolean;
+  subcategories: string[];
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  type: AccountType;
+  maskedIdentifier?: string;
+  accountNumberMask?: string;
+  bankName?: string;
+  balance: number; // in Rupees
+  balancePaise: number; // in minor units (paise)
+  currency: string;
+  isActive: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Transaction {
+  id: string;
+  amount: number; // in Rupees
+  amountPaise: number; // in integer paise (1 Rupee = 100 paise)
+  type: TransactionType;
+  merchant: string;
+  categoryId: string;
+  subcategoryId?: string;
+  accountId: string;
+  toAccountId?: string;
+  paymentMethod: PaymentMethod;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm:ss or HH:mm
+  timestamp: number; // Epoch milliseconds
+  referenceNumber?: string;
+  upiId?: string;
+  notes?: string;
+  tags?: string[];
+  source: TransactionSource;
+  rawPayload?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Budget {
+  id: string;
+  name: string;
+  amount: number; // in Rupees
+  amountPaise: number; // in integer paise
+  period: BudgetPeriod;
+  categoryId?: string; // Optional: null/empty means overall monthly budget
+  startDate?: string;
+  endDate?: string;
+  spentAmount: number;
+  spentAmountPaise: number;
+  isActive: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MerchantRule {
+  id: string;
+  merchantPattern: string; // Lowercase search token
+  categoryId: string;
+  subcategoryId?: string;
+  confidence: number;
+  matchCount: number;
+  updatedAt: number;
+}
+
+export interface ExtractedTransaction {
+  id?: string;
+  amount: number;
+  amountPaise?: number;
+  type?: TransactionType;
+  merchant: string;
+  suggestedCategoryId: string;
+  suggestedSubcategoryId?: string;
+  paymentMethod: PaymentMethod;
+  date: string;
+  time: string;
+  isDateDetected?: boolean;
+  isTimeDetected?: boolean;
+  referenceNumber?: string;
+  upiId?: string;
+  paymentApp?: string;
+  bank?: string;
+  accountNumberMask?: string;
+  appSource?: string;
+  confidence: number;
+  confidenceDetails?: {
+    amount?: string;
+    merchant?: string;
+    date?: string;
+  };
+  rawText: string;
+  imagePreviewUri?: string;
+  isDuplicate?: boolean;
+  duplicateOfId?: string;
+}
+
+export type ActiveTab = 'dashboard' | 'transactions' | 'capture' | 'insights' | 'settings';
+
+export interface TransactionFilter {
+  query?: string;
+  type?: 'all' | TransactionType;
+  categoryId?: string;
+  accountId?: string;
+  paymentMethod?: string;
+  startDate?: string;
+  endDate?: string;
+  minAmount?: number;
+  maxAmount?: number;
+}
+
+export type AppLanguage = 'en' | 'hi' | 'mr';
+
+export interface AppSettings {
+  language?: AppLanguage;
+  currency: string;
+  currencySymbol: string;
+  theme: AppTheme;
+  isBiometricEnabled: boolean;
+  isPinLocked: boolean;
+  pinHash?: string;
+  autoLockMinutes: number; // 0 = immediately, 1, 5, 15, -1 = never
+  isScreenPrivacyEnabled?: boolean;
+  darkMode: boolean;
+  deleteScreenshotAfterScan: boolean;
+  autoBackupEnabled: boolean;
+  backupWifiOnly: boolean;
+  backupFrequency: 'daily' | 'weekly' | 'monthly';
+  userName?: string;
+  userBio?: string;
+  userAvatar?: string;
+  primaryAccountId?: string;
+  startingBalance?: number;
+  monthlyIncome: number;
+  monthlyBudget: number;
+  hapticsEnabled?: boolean;
+  maskSensitiveData?: boolean;
+  smartCategoryLearning?: boolean;
+  hasCompletedOnboarding?: boolean;
+  customThemeConfig?: CustomThemeConfig;
+}

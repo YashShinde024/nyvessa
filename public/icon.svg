@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#07080C"/>
+    </radialGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="glowGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6EE7B7" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.2"/>
+    </linearGradient>
+  </defs>
+  
+  <!-- Base Squircle -->
+  <rect width="512" height="512" rx="128" fill="url(#bgGrad)"/>
+  
+  <!-- Subtle Inner Border -->
+  <rect x="8" y="8" width="496" height="496" rx="120" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="4"/>
+  
+  <!-- Ambient Orbit Glow -->
+  <circle cx="256" cy="256" r="140" fill="none" stroke="url(#glowGrad)" stroke-width="2" stroke-dasharray="8 12" opacity="0.6"/>
+  <circle cx="256" cy="256" r="180" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="1.5"/>
+
+  <!-- Stylized Geometric L / Financial Diamond Monogram -->
+  <g transform="translate(256, 256)">
+    <!-- Central Prism Diamond -->
+    <path d="M 0 -80 L 70 0 L 0 80 L -70 0 Z" fill="url(#accentGrad)" opacity="0.95"/>
+    <path d="M 0 -80 L 0 80 L -70 0 Z" fill="#059669" opacity="0.6"/>
+    <!-- Central Core Spark -->
+    <circle cx="0" cy="0" r="18" fill="#FFFFFF" opacity="0.95"/>
+    <!-- Orbital Nodes -->
+    <circle cx="100" cy="-40" r="10" fill="#34D399"/>
+    <circle cx="-90" cy="50" r="8" fill="#6EE7B7" opacity="0.8"/>
+  </g>
+</svg>

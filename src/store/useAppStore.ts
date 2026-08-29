@@ -1,0 +1,114 @@
+import { create } from 'zustand';
+import { ActiveTab, AppSettings, AppTheme } from '../types';
+import { applyThemeToDOM, DEFAULT_CUSTOM_THEME } from '../styles/themeManager';
+
+interface AppState {
+  activeTab: ActiveTab;
+  isUnlocked: boolean;
+  settings: AppSettings;
+  setActiveTab: (tab: ActiveTab) => void;
+  setIsUnlocked: (unlocked: boolean) => void;
+  updateSettings: (newSettings: Partial<AppSettings>) => void;
+  applyTheme: (theme: AppTheme) => void;
+}
+
+const DEFAULT_SETTINGS: AppSettings = {
+  language: 'en',
+  currency: 'INR',
+  currencySymbol: '₹',
+  theme: 'ivory',
+  isBiometricEnabled: false,
+  isPinLocked: false,
+  autoLockMinutes: 5,
+  isScreenPrivacyEnabled: true,
+  darkMode: false,
+  deleteScreenshotAfterScan: true,
+  autoBackupEnabled: false,
+  backupWifiOnly: true,
+  backupFrequency: 'daily',
+  userName: '',
+  userBio: '',
+  userAvatar: '',
+  primaryAccountId: 'acc_primary_bank',
+  startingBalance: undefined,
+  monthlyIncome: 0,
+  monthlyBudget: 0,
+  maskSensitiveData: true,
+  hapticsEnabled: true,
+  smartCategoryLearning: true,
+  hasCompletedOnboarding: false,
+  customThemeConfig: DEFAULT_CUSTOM_THEME,
+};
+
+function loadStoredSettings(): AppSettings {
+  try {
+    const saved = localStorage.getItem('smartexpense_settings');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      // Strip plaintext PIN if ever present
+      if (parsed.pinHash) {
+        delete parsed.pinHash;
+      }
+      return { ...DEFAULT_SETTINGS, ...parsed };
+    }
+  } catch {}
+  return DEFAULT_SETTINGS;
+}
+
+export const useAppStore = create<AppState>((set, get) => {
+  const initialSettings = loadStoredSettings();
+
+  // Run initial theme application
+  const effectiveInitialTheme: AppTheme =
+    initialSettings.theme || (initialSettings.darkMode === false ? 'ivory' : 'aurora');
+  applyThemeToDOM(effectiveInitialTheme, initialSettings.customThemeConfig || DEFAULT_CUSTOM_THEME);
+
+  return {
+    activeTab: 'dashboard',
+    isUnlocked: !initialSettings.isPinLocked,
+    settings: {
+      ...initialSettings,
+      theme: effectiveInitialTheme,
+      darkMode: effectiveInitialTheme !== 'ivory' && effectiveInitialTheme !== 'light',
+    },
+
+    setActiveTab: (tab: ActiveTab) => set({ activeTab: tab }),
+
+    setIsUnlocked: (unlocked: boolean) => set({ isUnlocked: unlocked }),
+
+    updateSettings: (newSettings: Partial<AppSettings>) => {
+      const current = get().settings;
+      const updated = { ...current, ...newSettings };
+
+      // Keep darkMode and theme in complete sync
+      if (newSettings.theme !== undefined) {
+        if (newSettings.theme === 'ivory' || newSettings.theme === 'light') {
+          updated.darkMode = false;
+        } else if (newSettings.theme === 'aurora' || newSettings.theme === 'dark') {
+          updated.darkMode = true;
+        } else if (newSettings.theme === 'system') {
+          const prefersDark =
+            typeof window !== 'undefined' &&
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          updated.darkMode = Boolean(prefersDark);
+        }
+      }
+
+      // Strip plaintext PIN if ever present in settings payload
+      const sanitized = { ...updated };
+      delete sanitized.pinHash;
+
+      localStorage.setItem('smartexpense_settings', JSON.stringify(sanitized));
+      set({ settings: updated });
+
+      // Always apply theme
+      applyThemeToDOM(updated.theme, updated.customThemeConfig || DEFAULT_CUSTOM_THEME);
+    },
+
+    applyTheme: (theme: AppTheme) => {
+      const config = get().settings.customThemeConfig || DEFAULT_CUSTOM_THEME;
+      applyThemeToDOM(theme, config);
+    },
+  };
+});

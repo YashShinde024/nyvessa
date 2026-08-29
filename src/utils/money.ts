@@ -1,0 +1,45 @@
+/**
+ * Safe Money Utilities for Smart Expense
+ * All internal financial calculations are performed in integer minor units (Paise)
+ * where ₹1.00 = 100 paise.
+ */
+
+/**
+ * Converts rupees (float or int) safely to integer paise without floating point rounding errors.
+ * Example: 349.50 -> 34950
+ */
+export function toPaise(rupees: number | string): number {
+  if (typeof rupees === 'string') {
+    const parsed = parseFloat(rupees);
+    if (isNaN(parsed)) return 0;
+    rupees = parsed;
+  }
+  if (!isFinite(rupees)) return 0;
+  return Math.round(rupees * 100);
+}
+
+/**
+ * Converts integer paise back to rupees.
+ * Example: 34950 -> 349.50
+ */
+export function toRupees(paise: number): number {
+  if (!isFinite(paise)) return 0;
+  return paise / 100;
+}
+
+import { formatCurrencyAmount, getCurrencyConfig } from '../constants/currencies';
+
+/**
+ * Formats an amount (in rupees or paise) into standard currency format (Lakhs/Crores for INR).
+ * Example: 124500 -> "₹1,24,500"
+ */
+export function formatINR(amountInRupees: number, includeDecimals = false, currencyCode = 'INR'): string {
+  return formatCurrencyAmount(amountInRupees, currencyCode, includeDecimals);
+}
+
+/**
+ * Formats an amount given in integer paise.
+ */
+export function formatINRFromPaise(paise: number, includeDecimals = false, currencyCode = 'INR'): string {
+  return formatINR(toRupees(paise), includeDecimals, currencyCode);
+}

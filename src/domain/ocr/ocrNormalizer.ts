@@ -1,0 +1,100 @@
+/**
+ * OCR-specific text normalizer with error-tolerant cleaning for Indian UPI screenshots.
+ */
+
+// Common mobile UI chrome patterns to filter out
+const UI_CHROME_PATTERNS = [
+  /^(?:5g|4g|lte|volte|wifi|bluetooth|am|pm|\d{1,2}:\d{2}\s*(?:am|pm)?)$/i,
+  /^(?:battery|\d{1,3}%|charging)$/i,
+  /^(?:back|share|done|close|help|support|view details|repeat payment|split with friends|check balance|need help|contact us)$/i,
+  /^(?:scan qr|pay again|send money again|share receipt|download receipt)$/i,
+];
+
+/**
+ * Conservative OCR numeric repairs on currency tokens.
+ * Only applies when inside a string clearly representing an amount.
+ */
+function fixOcrNumericConfusions(token: string): string {
+  // Check if token looks like a malformed amount: e.g. "34O.OO", "1,l79", "8S,000"
+  if (/[0-9]/.test(token) && (token.includes('.') || token.includes(',') || token.length >= 2)) {
+    return token
+      .replace(/([0-9,])O([0-9,.])/g, '$10$2')
+      .replace(/([0-9,])o([0-9,.])/g, '$10$2')
+      .replace(/([0-9,])[lI]([0-9,.])/g, '$11$2')
+      .replace(/([0-9,])S([0-9,.])/g, '$15$2')
+      .replace(/([0-9,])s([0-9,.])/g, '$15$2');
+  }
+  return token;
+}
+
+export function normalizeOcrText(rawOcrText: string): { normalizedText: string; lines: string[] } {
+  if (!rawOcrText) {
+    return { normalizedText: '', lines: [] };
+  }
+
+  // 1. Split into lines and trim
+  const rawLines = rawOcrText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+
+  const cleanLines: string[] = [];
+
+  for (let line of rawLines) {
+    // 2. Remove pure UI chrome lines (like battery, "Back", "Share Receipt")
+    const isChrome = UI_CHROME_PATTERNS.some((pattern) => pattern.test(line));
+    if (isChrome && line.length < 25) {
+      continue;
+    }
+
+    // 3. Normalize broken currency representations:
+    // "Rs . 349", "Rs.349", "INR 349", "₹ 349"
+    line = line
+      .replace(/\b(?:INR|Rs\.?|Re\.?)\s*/gi, ' ₹ ')
+      .replace(/₹\s*/g, ' ₹ ')
+      // Repair common OCR misread of ₹ symbol preceding numbers: "t 349", "z 349", "f 349"
+      .replace(/(?:^|\s)[tzf§*]\s*([0-9]{2,}(?:,[0-9]{2,})*(?:\.[0-9]{2})?)/gi, ' ₹ $1');
+
+    // 4. Token-level numeric fixes
+    const tokens = line.split(/\s+/).map((tok) => fixOcrNumericConfusions(tok));
+    line = tokens.join(' ');
+
+    // 5. Deduplicate multiple spaces
+    line = line.replace(/[ \t]+/g, ' ').trim();
+
+    if (line.length > 0) {
+      cleanLines.push(line);
+    }
+  }
+
+  // 6. Multi-line stitching for structured screenshots:
+  // e.g.
+  // Line 1: "Paid to"
+  // Line 2: "Swiggy"
+  // Line 3: "₹349.00"
+  // Produce unified text that preserves label-value pairing for the parser
+  const stitchedParagraphs: string[] = [];
+  let currentGroup: string[] = [];
+
+  for (let i = 0; i < cleanLines.length; i++) {
+    const line = cleanLines[i];
+    const isLabel = /^(?:paid to|payment to|sent to|received from|amount|total|merchant|upi ref|txn id|ref no|utr|date|time)$/i.test(
+      line
+    );
+
+    if (isLabel && i + 1 < cleanLines.length) {
+      // Connect label with next line
+      currentGroup.push(`${line} ${cleanLines[i + 1]}`);
+      i++; // skip next line as it is consumed
+    } else {
+      currentGroup.push(line);
+    }
+  }
+
+  const normalizedText = currentGroup.join('\n');
+
+  return {
+    normalizedText,
+    lines: currentGroup,
+  };
+}

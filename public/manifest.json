@@ -1,0 +1,19 @@
+{
+  "name": "Smart Expense",
+  "short_name": "Luma",
+  "description": "Private, offline-first personal financial companion with UPI capture and local intelligence.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07080C",
+  "theme_color": "#07080C",
+  "version": "0.1.0",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,215 @@
+import React, { useState, useRef } from 'react';
+import { Camera, User, Check, Sparkles, Image as ImageIcon } from 'lucide-react';
+import { BottomSheet } from '../ui/BottomSheet';
+import { useAppStore } from '../../store/useAppStore';
+import { triggerHaptic } from '../../utils/haptics';
+import { PhotoCropperModal } from '../ui/PhotoCropperModal';
+import { CHARACTER_AVATARS, NEUTRAL_AVATAR_PLACEHOLDER } from '../../constants/characterAvatars';
+
+interface ProfileEditSheetProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onClose }) => {
+  const { settings, updateSettings } = useAppStore();
+
+  const [name, setName] = useState(settings.userName || '');
+  const [bio, setBio] = useState(settings.userBio || '');
+  const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(
+    settings.userAvatar && settings.userAvatar.startsWith('char:')
+      ? settings.userAvatar.replace('char:', '')
+      : null
+  );
+  const [customPhoto, setCustomPhoto] = useState<string | null>(
+    settings.userAvatar && settings.userAvatar.startsWith('data:') ? settings.userAvatar : null
+  );
+  const [rawPhotoToCrop, setRawPhotoToCrop] = useState<string | null>(null);
+  const [isCropperOpen, setIsCropperOpen] = useState<boolean>(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const result = event.target?.result as string;
+        setRawPhotoToCrop(result);
+        setIsCropperOpen(true);
+        triggerHaptic('selection');
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleCropComplete = (croppedDataUrl: string) => {
+    setCustomPhoto(croppedDataUrl);
+    setSelectedCharacterId(null);
+    setIsCropperOpen(false);
+    triggerHaptic('success');
+  };
+
+  const handleSelectCharacter = (charId: string) => {
+    triggerHaptic('selection');
+    setSelectedCharacterId(charId);
+    setCustomPhoto(null);
+  };
+
+  const getCurrentAvatarRender = () => {
+    if (customPhoto) {
+      return <img src={customPhoto} alt="Profile" className="w-full h-full object-cover" />;
+    }
+    if (selectedCharacterId) {
+      const char = CHARACTER_AVATARS.find((c) => c.id === selectedCharacterId);
+      if (char) {
+        return (
+          <div
+            className="w-full h-full"
+            dangerouslySetInnerHTML={{ __html: char.svg }}
+          />
+        );
+      }
+    }
+    return (
+      <img
+        src={NEUTRAL_AVATAR_PLACEHOLDER}
+        alt="Neutral Avatar"
+        className="w-full h-full object-contain p-2 opacity-70"
+      />
+    );
+  };
+
+  const handleSave = () => {
+    triggerHaptic('success');
+
+    let finalAvatar = '';
+    if (customPhoto) {
+      finalAvatar = customPhoto;
+    } else if (selectedCharacterId) {
+      finalAvatar = `char:${selectedCharacterId}`;
+    }
+
+    updateSettings({
+      userName: name.trim(),
+      userBio: bio.trim(),
+      userAvatar: finalAvatar,
+    });
+    onClose();
+  };
+
+  return (
+    <>
+      <BottomSheet
+        isOpen={isOpen}
+        onClose={onClose}
+        title="Personal Profile"
+        subtitle="Local companion preferences"
+      >
+        <div className="space-y-5 pb-6">
+          {/* Avatar Section */}
+          <div className="flex flex-col items-center justify-center py-2 space-y-3">
+            <div className="relative group">
+              <div className="w-20 h-20 rounded-3xl glass-card flex items-center justify-center shadow-md overflow-hidden border border-slate-200 dark:border-white/10">
+                {getCurrentAvatarRender()}
+              </div>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="absolute -bottom-1 -right-1 p-2 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                title="Change Photo"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoUpload}
+                className="hidden"
+              />
+            </div>
+
+            {/* Character Selection Row */}
+            <div className="space-y-1 w-full text-center">
+              <span className="text-[10px] uppercase font-bold text-slate-400 dark:text-neutral-500 tracking-wider">
+                Character Looks
+              </span>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {CHARACTER_AVATARS.map((char) => {
+                  const isSelected = selectedCharacterId === char.id;
+                  return (
+                    <button
+                      key={char.id}
+                      type="button"
+                      onClick={() => handleSelectCharacter(char.id)}
+                      className={`w-9 h-9 p-1 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-[var(--text-primary)] scale-110 shadow-xs ring-2 ring-[var(--color-accent)]'
+                          : 'glass-panel-subtle hover:bg-slate-200 dark:hover:bg-white/10'
+                      }`}
+                      title={char.name}
+                    >
+                      <div
+                        className="w-full h-full"
+                        dangerouslySetInnerHTML={{ __html: char.svg }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Input Fields */}
+          <div className="space-y-4">
+            <div>
+              <label className="text-[11px] font-bold text-slate-700 dark:text-neutral-300 block mb-1">
+                Your Name
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Yash"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-neutral-100 focus:outline-none focus:border-slate-400 dark:focus:border-white/20 transition-all placeholder:text-slate-400 dark:placeholder:text-neutral-500"
+              />
+            </div>
+
+            <div>
+              <label className="text-[11px] font-bold text-slate-700 dark:text-neutral-300 block mb-1">
+                Short Bio / Financial Focus
+              </label>
+              <input
+                type="text"
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="e.g. Building products & saving"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.08] text-xs font-medium text-slate-900 dark:text-neutral-100 focus:outline-none focus:border-slate-400 dark:focus:border-white/20 transition-all placeholder:text-slate-400 dark:placeholder:text-neutral-500"
+              />
+            </div>
+          </div>
+
+          {/* Save Button */}
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={handleSave}
+              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-md hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+            >
+              <Check className="w-4 h-4 stroke-[2.5]" />
+              <span>Save Profile</span>
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
+
+      <PhotoCropperModal
+        isOpen={isCropperOpen}
+        imageSrc={rawPhotoToCrop}
+        onClose={() => setIsCropperOpen(false)}
+        onCropComplete={handleCropComplete}
+      />
+    </>
+  );
+};

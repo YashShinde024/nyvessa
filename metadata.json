@@ -1,0 +1,5 @@
+{
+  "name": "Smart Expense",
+  "description": "Luma by Nyxen: A private-by-default, offline-first personal financial companion with tactile spatial design, deterministic local intelligence, on-device OCR, UPI receipt capture, encrypted AES-256 backup, and Google Drive sync.",
+  "requestFramePermissions": ["camera"]
+}

@@ -1,0 +1,451 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Check,
+  Hash,
+  Calendar,
+  Tag,
+  Wallet,
+  CreditCard,
+  ChevronRight,
+  Edit3,
+  Sparkles,
+  AlertTriangle,
+  AtSign,
+  Smartphone,
+  Camera,
+  Image as ImageIcon,
+  ChevronDown,
+} from 'lucide-react';
+import { useReviewStore } from '../../store/useReviewStore';
+import { useTransactionStore } from '../../store/useTransactionStore';
+import { useToastStore } from '../../store/useToastStore';
+import { BottomSheet } from '../ui/BottomSheet';
+import { CategoryPickerSheet } from '../selectors/CategoryPickerSheet';
+import { AccountPickerSheet } from '../selectors/AccountPickerSheet';
+import { PaymentMethodSheet } from '../selectors/PaymentMethodSheet';
+import { DatePickerSheet } from '../selectors/DatePickerSheet';
+import { formatINR, formatDate, formatTime } from '../../utils/formatters';
+import { PaymentMethod, TransactionType } from '../../types';
+import { triggerHaptic } from '../../utils/haptics';
+
+export const ReviewModal: React.FC = () => {
+  const { pendingTransaction, isOpen, clear } = useReviewStore();
+  const { categories, accounts, addTransaction } = useTransactionStore();
+  const { showToast } = useToastStore();
+
+  const [amount, setAmount] = useState<number>(0);
+  const [merchant, setMerchant] = useState<string>('');
+  const [categoryId, setCategoryId] = useState<string>('');
+  const [subcategoryId, setSubcategoryId] = useState<string | undefined>();
+  const [accountId, setAccountId] = useState<string>('');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  const [type, setType] = useState<TransactionType>('expense');
+  const [date, setDate] = useState<string>('');
+  const [time, setTime] = useState<string>('');
+  const [referenceNumber, setReferenceNumber] = useState<string>('');
+  const [upiId, setUpiId] = useState<string>('');
+  const [notes, setNotes] = useState<string>('');
+  const [isEditingAmount, setIsEditingAmount] = useState(false);
+  const [isEditingMerchant, setIsEditingMerchant] = useState(false);
+  const [showImagePreview, setShowImagePreview] = useState(false);
+
+  // Sub-selector bottom sheet states
+  const [isCategorySheetOpen, setIsCategorySheetOpen] = useState(false);
+  const [isAccountSheetOpen, setIsAccountSheetOpen] = useState(false);
+  const [isMethodSheetOpen, setIsMethodSheetOpen] = useState(false);
+  const [isDateSheetOpen, setIsDateSheetOpen] = useState(false);
+
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (pendingTransaction) {
+      setAmount(pendingTransaction.amount);
+      setMerchant(pendingTransaction.merchant || 'Merchant');
+      setType(pendingTransaction.type || 'expense');
+      setCategoryId(pendingTransaction.suggestedCategoryId || 'cat_food');
+      setSubcategoryId(pendingTransaction.suggestedSubcategoryId);
+      
+      // Smart account match if bank name was detected
+      let matchedAcc = accounts[0];
+      if (pendingTransaction.bank) {
+        const found = accounts.find((a) =>
+          a.name.toLowerCase().includes(pendingTransaction.bank!.toLowerCase()) ||
+          (a.bankName && a.bankName.toLowerCase().includes(pendingTransaction.bank!.toLowerCase()))
+        );
+        if (found) matchedAcc = found;
+      }
+      setAccountId(matchedAcc?.id || accounts[0]?.id || 'acc_upi_wallet');
+      
+      setPaymentMethod(pendingTransaction.paymentMethod || 'UPI');
+      setDate(pendingTransaction.date || new Date().toISOString().split('T')[0]);
+      setTime(
+        pendingTransaction.time ||
+          `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`
+      );
+      setReferenceNumber(pendingTransaction.referenceNumber || '');
+      setUpiId(pendingTransaction.upiId || '');
+      setNotes('');
+      setIsEditingAmount(false);
+      setIsEditingMerchant(false);
+      setShowImagePreview(false);
+    }
+  }, [pendingTransaction, accounts]);
+
+  if (!isOpen || !pendingTransaction) return null;
+
+  const isScreenshotSource = pendingTransaction.appSource === 'Screenshot' || !!pendingTransaction.imagePreviewUri;
+
+  const handleConfirm = async () => {
+    if (amount <= 0 || !merchant.trim() || isSaving) {
+      if (amount <= 0 || !merchant.trim()) {
+        triggerHaptic('error');
+      }
+      return;
+    }
+
+    try {
+      setIsSaving(true);
+      triggerHaptic('success');
+      await addTransaction({
+        amount: Number(amount),
+        type,
+        merchant: merchant.trim(),
+        categoryId,
+        subcategoryId,
+        accountId: accountId || accounts[0]?.id || 'acc_upi_wallet',
+        paymentMethod,
+        date,
+        time,
+        timestamp: new Date(`${date}T${time || '00:00'}:00`).getTime() || Date.now(),
+        referenceNumber: referenceNumber || undefined,
+        upiId: upiId || undefined,
+        notes: notes.trim() || undefined,
+        source: isScreenshotSource ? 'screenshot' : 'upi_share',
+      });
+
+      // Deliberate confirmation feedback
+      showToast(`Saved · ${merchant} · ${formatINR(amount)}`);
+      clear();
+    } catch {
+      showToast('Failed to save transaction');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const selectedCategory = categories.find((c) => c.id === categoryId);
+  const selectedAccount = accounts.find((a) => a.id === accountId);
+
+  return (
+    <>
+      <BottomSheet
+        isOpen={isOpen}
+        onClose={clear}
+        title="Review Transaction"
+        subtitle={isScreenshotSource ? "Extracted from payment receipt" : "Detected payment ready to organize"}
+        maxHeight="max-h-[92vh]"
+      >
+        <div className="space-y-4">
+          {/* POSSIBLE DUPLICATE WARNING */}
+          {pendingTransaction.isDuplicate && (
+            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-semibold">Possible duplicate detected</div>
+                <div className="text-[11px] text-amber-600/90 dark:text-amber-400/90">
+                  A matching transaction with this reference or amount already exists in SQLite.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SIGNATURE HERO REVIEW CARD */}
+          <div className="text-center py-6 px-4 glass-card rounded-3xl space-y-2">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold mb-1 border border-emerald-500/20">
+              {isScreenshotSource ? (
+                <Camera className="w-3.5 h-3.5" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {isScreenshotSource
+                  ? (pendingTransaction.paymentApp ? `Screenshot · ${pendingTransaction.paymentApp}` : 'Screenshot OCR')
+                  : (pendingTransaction.paymentApp || pendingTransaction.bank
+                    ? `${pendingTransaction.paymentApp || 'UPI'} · ${pendingTransaction.bank || 'Detected'}`
+                    : 'Extracted & Organized')}
+              </span>
+            </div>
+
+            {/* Hero Amount */}
+            {isEditingAmount ? (
+              <div className="flex items-center justify-center gap-1 font-mono text-4xl font-bold text-slate-900 dark:text-neutral-100">
+                <span>₹</span>
+                <input
+                  type="number"
+                  step="any"
+                  autoFocus
+                  value={amount || ''}
+                  onChange={(e) => setAmount(Number(e.target.value))}
+                  onBlur={() => setIsEditingAmount(false)}
+                  className="w-40 bg-transparent text-center font-bold text-4xl text-slate-900 dark:text-neutral-100 focus:outline-none border-b border-slate-400 dark:border-white/40 tabular-nums"
+                />
+              </div>
+            ) : (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setIsEditingAmount(true);
+                  }}
+                  className="text-4xl font-bold font-mono text-slate-900 dark:text-neutral-100 hover:opacity-80 tabular-nums inline-flex items-center gap-2 cursor-pointer group"
+                >
+                  <span>{formatINR(amount)}</span>
+                  <Edit3 className="w-4 h-4 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-300" />
+                </button>
+              </div>
+            )}
+
+            {/* Merchant */}
+            <div className="pt-0.5">
+              {isEditingMerchant ? (
+                <input
+                  type="text"
+                  autoFocus
+                  value={merchant}
+                  onChange={(e) => setMerchant(e.target.value)}
+                  onBlur={() => setIsEditingMerchant(false)}
+                  className="glass-panel-subtle rounded-xl text-center text-sm font-semibold text-slate-900 dark:text-neutral-100 px-3 py-1.5 w-full max-w-xs focus:outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingMerchant(true)}
+                  className="text-base font-semibold text-slate-800 dark:text-neutral-200 hover:text-slate-950 dark:hover:text-white cursor-pointer inline-flex items-center gap-1.5 group"
+                >
+                  <span>{merchant}</span>
+                  <Edit3 className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-300" />
+                </button>
+              )}
+            </div>
+
+            <div className="text-xs text-slate-500 dark:text-neutral-400 font-mono">
+              {formatDate(date)} {time ? `· ${formatTime(time)}` : ''}
+            </div>
+
+            {/* Optional Screenshot inspection drawer */}
+            {pendingTransaction.imagePreviewUri && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setShowImagePreview(!showImagePreview);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg glass-panel-subtle text-[11px] text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200 transition-colors cursor-pointer"
+                >
+                  <ImageIcon className="w-3 h-3" />
+                  <span>{showImagePreview ? 'Hide Receipt Preview' : 'Inspect Receipt Photo'}</span>
+                  <ChevronDown className={`w-3 h-3 transition-transform ${showImagePreview ? 'rotate-180' : ''}`} />
+                </button>
+
+                {showImagePreview && (
+                  <div className="mt-2.5 max-h-44 overflow-hidden rounded-xl border border-slate-200/80 dark:border-white/[0.1] bg-slate-950/20 p-1">
+                    <img
+                      src={pendingTransaction.imagePreviewUri}
+                      alt="Source Receipt"
+                      className="w-full h-auto object-contain max-h-40 rounded-lg mx-auto"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* EDITABLE PROPERTY ROWS */}
+          <div className="space-y-1 glass-card rounded-2xl p-1.5 divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
+            {/* Category Row */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setIsCategorySheetOpen(true);
+              }}
+              className="w-full py-2.5 px-3 rounded-xl flex items-center justify-between hover:bg-slate-50/60 dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
+                  <Tag className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-neutral-400">Category</div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200">
+                    {selectedCategory?.name || 'Select category'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-500" />
+            </button>
+
+            {/* Payment Method / App */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setIsMethodSheetOpen(true);
+              }}
+              className="w-full py-2.5 px-3 rounded-xl flex items-center justify-between hover:bg-slate-50/60 dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
+                  <CreditCard className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-neutral-400">Payment Instrument</div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200">
+                    {paymentMethod} {pendingTransaction.paymentApp ? `(${pendingTransaction.paymentApp})` : ''}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-500" />
+            </button>
+
+            {/* Account Row */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setIsAccountSheetOpen(true);
+              }}
+              className="w-full py-2.5 px-3 rounded-xl flex items-center justify-between hover:bg-slate-50/60 dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
+                  <Wallet className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-neutral-400">Account</div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200">
+                    {selectedAccount?.name || 'Select account'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-500" />
+            </button>
+
+            {/* Date & Time */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setIsDateSheetOpen(true);
+              }}
+              className="w-full py-2.5 px-3 rounded-xl flex items-center justify-between hover:bg-slate-50/60 dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
+                  <Calendar className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-neutral-400">Date & Time</div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200 font-mono">
+                    {date} {time ? `· ${time}` : ''}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-500" />
+            </button>
+
+            {/* Reference Number / UTR */}
+            {referenceNumber && (
+              <div className="py-2.5 px-3 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
+                    <Hash className="w-3.5 h-3.5" />
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-neutral-400">Reference / UTR</div>
+                    <div className="text-xs font-mono text-slate-800 dark:text-neutral-200">{referenceNumber}</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* UPI ID */}
+            {upiId && (
+              <div className="py-2.5 px-3 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
+                    <AtSign className="w-3.5 h-3.5" />
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-neutral-400">Merchant UPI ID</div>
+                    <div className="text-xs font-mono text-slate-800 dark:text-neutral-200">{upiId}</div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* CONFIRMATION ACTION BUTTON (Visually Dominant) */}
+          <div className="pt-2">
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleConfirm}
+              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.99] disabled:opacity-50"
+            >
+              {isSaving ? (
+                <span>Saving...</span>
+              ) : (
+                <>
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  <span>{pendingTransaction.isDuplicate ? 'Save anyway' : 'Confirm expense'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Linked Selection Sheets */}
+      <CategoryPickerSheet
+        isOpen={isCategorySheetOpen}
+        onClose={() => setIsCategorySheetOpen(false)}
+        selectedCategoryId={categoryId}
+        selectedSubcategory={subcategoryId}
+        onSelect={(catId, subcat) => {
+          setCategoryId(catId);
+          setSubcategoryId(subcat);
+        }}
+      />
+
+      <AccountPickerSheet
+        isOpen={isAccountSheetOpen}
+        onClose={() => setIsAccountSheetOpen(false)}
+        selectedAccountId={accountId}
+        onSelect={(accId) => setAccountId(accId)}
+      />
+
+      <PaymentMethodSheet
+        isOpen={isMethodSheetOpen}
+        onClose={() => setIsMethodSheetOpen(false)}
+        selectedMethod={paymentMethod}
+        onSelect={(m) => setPaymentMethod(m)}
+      />
+
+      <DatePickerSheet
+        isOpen={isDateSheetOpen}
+        onClose={() => setIsDateSheetOpen(false)}
+        selectedDate={date}
+        selectedTime={time}
+        onSelect={(d, t) => {
+          setDate(d);
+          setTime(t);
+        }}
+      />
+    </>
+  );
+};
+

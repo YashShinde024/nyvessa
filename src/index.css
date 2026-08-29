@@ -1,0 +1,282 @@
+@import "tailwindcss";
+
+@variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Default Nyvessa Ivory environment */
+    --bg-canvas: #FAF7F2;
+    --bg-surface-1: #FFFFFF;
+    --bg-surface-2: #F3EEE5;
+    --bg-surface-elevated: #FFFFFF;
+    --bg-glass: rgba(255, 253, 249, 0.9);
+    --border-glass: rgba(222, 213, 197, 0.85);
+    --border-subtle: rgba(222, 213, 197, 0.55);
+    --text-primary: #191A1E;
+    --text-secondary: #55565E;
+    --text-tertiary: #8B8B95;
+    --color-accent: #008F7A;
+    --color-accent-contrast: #FFFFFF;
+    --color-accent-muted: rgba(0, 143, 122, 0.11);
+    --accent-gradient: linear-gradient(135deg, #008F7A 0%, #2FB8A6 100%);
+    --color-income: #059669;
+    --color-expense: #E11D48;
+    --color-transfer: #6366F1;
+    --radius-card: 20px;
+    --radius-button: 14px;
+    --glass-blur: 16px;
+    --ambient-opacity: 0.04;
+
+    color-scheme: light;
+  }
+
+  html.light, html[data-theme="ivory"] {
+    --bg-canvas: #FAF7F2;
+    --bg-surface-1: #FFFFFF;
+    --bg-surface-2: #F3EEE5;
+    --bg-surface-elevated: #FFFFFF;
+    --bg-glass: rgba(255, 253, 249, 0.9);
+    --border-glass: rgba(222, 213, 197, 0.85);
+    --border-subtle: rgba(222, 213, 197, 0.55);
+    --text-primary: #191A1E;
+    --text-secondary: #55565E;
+    --text-tertiary: #8B8B95;
+    --color-accent: #008F7A;
+    --color-accent-contrast: #FFFFFF;
+    --color-accent-muted: rgba(0, 143, 122, 0.11);
+    --accent-gradient: linear-gradient(135deg, #008F7A 0%, #2FB8A6 100%);
+    --color-income: #059669;
+    --color-expense: #E11D48;
+    --color-transfer: #6366F1;
+    --radius-card: 20px;
+    --radius-button: 14px;
+    --glass-blur: 16px;
+    --ambient-opacity: 0.04;
+
+    color-scheme: light;
+  }
+
+  html.dark, html[data-theme="aurora"] {
+    --bg-canvas: #060810;
+    --bg-surface-1: #0C101A;
+    --bg-surface-2: #121726;
+    --bg-surface-elevated: #182034;
+    --bg-glass: rgba(15, 20, 34, 0.74);
+    --border-glass: rgba(148, 197, 255, 0.09);
+    --border-subtle: rgba(255, 255, 255, 0.06);
+    --text-primary: #F5F8FE;
+    --text-secondary: #9BA6BC;
+    --text-tertiary: #66718A;
+    --color-accent: #10B981;
+    --color-accent-contrast: #052E16;
+    --color-accent-muted: rgba(16, 185, 129, 0.14);
+    --accent-gradient: linear-gradient(135deg, #10B981 0%, #34D3C0 100%);
+    --color-income: #34D399;
+    --color-expense: #FB7185;
+    --color-transfer: #818CF8;
+    --radius-card: 20px;
+    --radius-button: 14px;
+    --glass-blur: 20px;
+    --ambient-opacity: 0.07;
+
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
+    transition: background-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), color 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    overflow-x: hidden;
+  }
+}
+
+.font-mono, .tabular-nums {
+  font-family: var(--font-mono);
+  font-feature-settings: "tnum" 1, "zero" 1;
+}
+
+/* ==========================================================================
+   LUMINOUS FINANCE — SPATIAL GLASS & ATMOSPHERIC SYSTEM
+   ========================================================================== */
+
+/* Glass 01: Hero Surface (Subtle ambient field, restrained depth, top light edge) */
+.luma-hero-card {
+  background: var(--bg-glass);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-card);
+  box-shadow:
+    0 12px 32px -12px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark .luma-hero-card {
+  background: linear-gradient(180deg, rgba(20, 26, 42, 0.86) 0%, rgba(11, 15, 24, 0.78) 100%);
+  box-shadow:
+    0 22px 44px -16px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.09);
+}
+
+.nyvessa-wave-field {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--color-accent) 16%, var(--bg-surface-1)) 0%, var(--bg-surface-1) 66%);
+  border: 1px solid var(--border-glass);
+}
+.nyvessa-wave-field::after {
+  content: '';
+  position: absolute;
+  width: 150%; height: 110px; left: -22%; bottom: -65px;
+  border-radius: 50% 55% 0 0;
+  background: linear-gradient(90deg, rgba(32, 211, 151, .26), rgba(0, 143, 122, .18));
+  transform: rotate(-6deg);
+  pointer-events: none;
+}
+
+/* Glass 02: Primary Interactive Card / Section Surface */
+.glass-card {
+  background: var(--bg-glass);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-card);
+  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.04), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark .glass-card {
+  background: rgba(16, 19, 29, 0.68);
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.4), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Glass Level 1: Subtle environmental backdrop pill / sub-card */
+.glass-panel-subtle {
+  background: var(--bg-surface-2);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-button);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark .glass-panel-subtle {
+  background: rgba(14, 16, 24, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+/* Glass 03: Elevated Controls, Bottom Dock, Sheets, Modals */
+.glass-elevated {
+  background: var(--bg-surface-elevated);
+  backdrop-filter: blur(calc(var(--glass-blur) + 6px));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px));
+  border: 1px solid var(--border-glass);
+  box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.08), inset 0 1px 0 0 rgba(255, 255, 255, 0.15);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark .glass-elevated {
+  background: rgba(14, 17, 26, 0.92);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8), inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Tactile Interactive Element */
+.luma-interactive {
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.luma-interactive:active {
+  transform: scale(0.985);
+}
+
+/* ==========================================================================
+   VISUAL REFRESH — SIGNATURE ACCENT SYSTEM
+   ========================================================================== */
+
+/* Signature duo-tone gradient surface (primary CTAs, highlights) */
+.btn-accent-gradient {
+  background-image: var(--accent-gradient);
+  color: #FFFFFF;
+  box-shadow:
+    0 6px 18px -4px var(--color-accent-muted),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.25);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.btn-accent-gradient:active {
+  transform: scale(0.98);
+  filter: brightness(0.97);
+}
+
+/* Gradient hairline rule — used under hero figures and section titles */
+.accent-rule {
+  height: 2px;
+  border-radius: 9999px;
+  background: var(--accent-gradient);
+  opacity: 0.55;
+}
+
+/* Semantic amount colors driven by theme (light/dark tuned) */
+.text-income { color: var(--color-income); }
+.text-expense { color: var(--color-expense); }
+.text-transfer { color: var(--color-transfer); }
+.dot-income { background-color: var(--color-income); }
+.dot-expense { background-color: var(--color-expense); }
+.dot-transfer { background-color: var(--color-transfer); }
+
+/* Refined focus ring for keyboard / accessibility */
+.focus-ring:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--color-accent-muted), 0 0 0 5px var(--color-accent);
+}
+
+/* Luminous Glow Highlights */
+.glow-emerald {
+  box-shadow: 0 0 24px -2px var(--color-accent-muted);
+}
+.glow-subtle {
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.15), 0 0 30px -5px rgba(255, 255, 255, 0.06);
+}
+.dark .glow-subtle {
+  box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.7), 0 0 30px -5px rgba(255, 255, 255, 0.08);
+}
+
+/* Precision Hairline Borders */
+.border-hairline {
+  border-width: 1px;
+  border-color: var(--border-subtle);
+}
+
+/* Custom Minimal Scrollbars */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.12);
+  border-radius: 4px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.2);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Mobile Safe Area Spacing */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 16px);
+}
