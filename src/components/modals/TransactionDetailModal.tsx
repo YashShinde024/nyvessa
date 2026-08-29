@@ -201,7 +201,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
       >
         <div className="space-y-5 pb-3">
           {/* Focused Financial Hero Object */}
-          <div className="luma-hero-card rounded-3xl p-6 text-center space-y-2 relative overflow-hidden">
+          <div className="nyx-hero-card rounded-3xl p-6 text-center space-y-2 relative overflow-hidden">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
               {isIncome ? 'Income Received' : isTransfer ? 'Account Transfer' : 'Expense Record'}
             </div>

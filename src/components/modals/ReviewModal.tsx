@@ -11,7 +11,6 @@ import {
   Sparkles,
   AlertTriangle,
   AtSign,
-  Smartphone,
   Camera,
   Image as ImageIcon,
   ChevronDown,
@@ -25,8 +24,11 @@ import { AccountPickerSheet } from '../selectors/AccountPickerSheet';
 import { PaymentMethodSheet } from '../selectors/PaymentMethodSheet';
 import { DatePickerSheet } from '../selectors/DatePickerSheet';
 import { formatINR, formatDate, formatTime } from '../../utils/formatters';
+import { saveMerchantCorrection } from '../../domain/ocr/merchantDictionary';
 import { PaymentMethod, TransactionType } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
+
+const LOW_CONFIDENCE_THRESHOLD = 0.6;
 
 export const ReviewModal: React.FC = () => {
   const { pendingTransaction, isOpen, clear } = useReviewStore();
@@ -60,11 +62,11 @@ export const ReviewModal: React.FC = () => {
   useEffect(() => {
     if (pendingTransaction) {
       setAmount(pendingTransaction.amount);
-      setMerchant(pendingTransaction.merchant || 'Merchant');
+      setMerchant(pendingTransaction.merchant || '');
       setType(pendingTransaction.type || 'expense');
       setCategoryId(pendingTransaction.suggestedCategoryId || 'cat_food');
       setSubcategoryId(pendingTransaction.suggestedSubcategoryId);
-      
+
       // Smart account match if bank name was detected
       let matchedAcc = accounts[0];
       if (pendingTransaction.bank) {
@@ -75,8 +77,8 @@ export const ReviewModal: React.FC = () => {
         if (found) matchedAcc = found;
       }
       setAccountId(matchedAcc?.id || accounts[0]?.id || 'acc_upi_wallet');
-      
-      setPaymentMethod(pendingTransaction.paymentMethod || 'UPI');
+
+      setPaymentMethod(pendingTransaction.paymentMethod || 'Other');
       setDate(pendingTransaction.date || new Date().toISOString().split('T')[0]);
       setTime(
         pendingTransaction.time ||
@@ -93,7 +95,16 @@ export const ReviewModal: React.FC = () => {
 
   if (!isOpen || !pendingTransaction) return null;
 
-  const isScreenshotSource = pendingTransaction.appSource === 'Screenshot' || !!pendingTransaction.imagePreviewUri;
+  const isScreenshotSource = pendingTransaction.appSource === 'Scan' || pendingTransaction.appSource === 'Screenshot' || !!pendingTransaction.imagePreviewUri;
+
+  const cd = pendingTransaction.confidenceDetails || {};
+  const isLowConfidence = (v: number | undefined) =>
+    typeof v === 'number' && v > 0 && v < LOW_CONFIDENCE_THRESHOLD;
+  const amountUncertain = isScreenshotSource && isLowConfidence(cd.amount);
+  const merchantUncertain = isScreenshotSource && (isLowConfidence(cd.merchant) || !pendingTransaction.merchant);
+  const dateUncertain = isScreenshotSource && isLowConfidence(cd.date);
+  const paymentUncertain = isScreenshotSource && isLowConfidence(cd.payment);
+  const hasUncertainFields = amountUncertain || merchantUncertain || dateUncertain || paymentUncertain;
 
   const handleConfirm = async () => {
     if (amount <= 0 || !merchant.trim() || isSaving) {
@@ -106,6 +117,24 @@ export const ReviewModal: React.FC = () => {
     try {
       setIsSaving(true);
       triggerHaptic('success');
+
+      // Local-only correction learning: remember how the user fixed OCR output
+      // so future scans with the same raw merchant normalize identically.
+      if (isScreenshotSource && pendingTransaction.rawText) {
+        const originalMerchant = pendingTransaction.merchant || '';
+        const userChangedMerchant =
+          merchant.trim().toLowerCase() !== originalMerchant.trim().toLowerCase();
+        const userChangedCategory = categoryId !== pendingTransaction.suggestedCategoryId;
+        const userChangedMethod = paymentMethod !== pendingTransaction.paymentMethod;
+        if (userChangedMerchant || userChangedCategory || userChangedMethod) {
+          saveMerchantCorrection(originalMerchant || merchant.trim(), {
+            merchant: userChangedMerchant ? merchant.trim() : undefined,
+            categoryId: userChangedCategory ? categoryId : undefined,
+            paymentMethod: userChangedMethod ? paymentMethod : undefined,
+          });
+        }
+      }
+
       await addTransaction({
         amount: Number(amount),
         type,
@@ -136,13 +165,17 @@ export const ReviewModal: React.FC = () => {
   const selectedCategory = categories.find((c) => c.id === categoryId);
   const selectedAccount = accounts.find((a) => a.id === accountId);
 
+  const LowConfidenceDot = () => (
+    <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0 ml-1" aria-label="Please verify this value" />
+  );
+
   return (
     <>
       <BottomSheet
         isOpen={isOpen}
         onClose={clear}
         title="Review Transaction"
-        subtitle={isScreenshotSource ? "Extracted from payment receipt" : "Detected payment ready to organize"}
+        subtitle={isScreenshotSource ? "Extracted from receipt · please verify" : "Detected payment ready to organize"}
         maxHeight="max-h-[92vh]"
       >
         <div className="space-y-4">
@@ -151,17 +184,42 @@ export const ReviewModal: React.FC = () => {
             <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-700 dark:text-amber-300">
               <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
-                <div className="font-semibold">Possible duplicate detected</div>
+                <div className="font-semibold">This transaction may already exist</div>
                 <div className="text-[11px] text-amber-600/90 dark:text-amber-400/90">
-                  A matching transaction with this reference or amount already exists in SQLite.
+                  {pendingTransaction.duplicateMessage ||
+                    'A matching transaction already exists. Review the details before saving.'}
                 </div>
               </div>
             </div>
           )}
 
+          {/* UNCERTAIN AMOUNT CARD */}
+          {amountUncertain && (
+            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-700 dark:text-amber-300 space-y-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Couldn't confidently identify the total</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setIsEditingAmount(true);
+                }}
+                className="w-full py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 transition-colors cursor-pointer"
+              >
+                Choose amount
+              </button>
+            </div>
+          )}
+
           {/* SIGNATURE HERO REVIEW CARD */}
           <div className="text-center py-6 px-4 glass-card rounded-3xl space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold mb-1 border border-emerald-500/20">
+            <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold mb-1 border ${
+              hasUncertainFields || amountUncertain
+                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+            }`}>
               {isScreenshotSource ? (
                 <Camera className="w-3.5 h-3.5" />
               ) : (
@@ -169,7 +227,7 @@ export const ReviewModal: React.FC = () => {
               )}
               <span>
                 {isScreenshotSource
-                  ? (pendingTransaction.paymentApp ? `Screenshot · ${pendingTransaction.paymentApp}` : 'Screenshot OCR')
+                  ? (amountUncertain ? 'Scan complete · review needed' : 'Scan complete')
                   : (pendingTransaction.paymentApp || pendingTransaction.bank
                     ? `${pendingTransaction.paymentApp || 'UPI'} · ${pendingTransaction.bank || 'Detected'}`
                     : 'Extracted & Organized')}
@@ -200,7 +258,7 @@ export const ReviewModal: React.FC = () => {
                   }}
                   className="text-4xl font-bold font-mono text-slate-900 dark:text-neutral-100 hover:opacity-80 tabular-nums inline-flex items-center gap-2 cursor-pointer group"
                 >
-                  <span>{formatINR(amount)}</span>
+                  <span>{amount > 0 ? formatINR(amount) : '₹ —'}</span>
                   <Edit3 className="w-4 h-4 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-300" />
                 </button>
               </div>
@@ -215,6 +273,7 @@ export const ReviewModal: React.FC = () => {
                   value={merchant}
                   onChange={(e) => setMerchant(e.target.value)}
                   onBlur={() => setIsEditingMerchant(false)}
+                  placeholder="Enter merchant"
                   className="glass-panel-subtle rounded-xl text-center text-sm font-semibold text-slate-900 dark:text-neutral-100 px-3 py-1.5 w-full max-w-xs focus:outline-none"
                 />
               ) : (
@@ -223,7 +282,10 @@ export const ReviewModal: React.FC = () => {
                   onClick={() => setIsEditingMerchant(true)}
                   className="text-base font-semibold text-slate-800 dark:text-neutral-200 hover:text-slate-950 dark:hover:text-white cursor-pointer inline-flex items-center gap-1.5 group"
                 >
-                  <span>{merchant}</span>
+                  <span className={merchant ? '' : 'text-slate-400 dark:text-neutral-500 italic'}>
+                    {merchant || 'Enter merchant'}
+                  </span>
+                  {merchantUncertain && <LowConfidenceDot />}
                   <Edit3 className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-300" />
                 </button>
               )}
@@ -231,6 +293,7 @@ export const ReviewModal: React.FC = () => {
 
             <div className="text-xs text-slate-500 dark:text-neutral-400 font-mono">
               {formatDate(date)} {time ? `· ${formatTime(time)}` : ''}
+              {dateUncertain && <LowConfidenceDot />}
             </div>
 
             {/* Optional Screenshot inspection drawer */}
@@ -305,6 +368,7 @@ export const ReviewModal: React.FC = () => {
                   <div className="text-[11px] text-slate-500 dark:text-neutral-400">Payment Instrument</div>
                   <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200">
                     {paymentMethod} {pendingTransaction.paymentApp ? `(${pendingTransaction.paymentApp})` : ''}
+                    {paymentUncertain && <LowConfidenceDot />}
                   </div>
                 </div>
               </div>
@@ -392,9 +456,9 @@ export const ReviewModal: React.FC = () => {
           <div className="pt-2">
             <button
               type="button"
-              disabled={isSaving}
+              disabled={isSaving || amount <= 0 || !merchant.trim()}
               onClick={handleConfirm}
-              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.99] disabled:opacity-50"
+              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSaving ? (
                 <span>Saving...</span>
@@ -448,4 +512,3 @@ export const ReviewModal: React.FC = () => {
     </>
   );
 };
-

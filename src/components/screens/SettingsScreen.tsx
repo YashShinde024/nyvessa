@@ -650,6 +650,17 @@ export const SettingsScreen: React.FC = () => {
 
         {/* 7. MAKER ATTRIBUTION & VERSION */}
         <section className="flex flex-col items-center justify-center pt-4 pb-8 space-y-3 opacity-90 hover:opacity-100 transition-opacity">
+          <div className="text-center space-y-1">
+            <div className="text-sm font-extrabold tracking-tight text-[var(--text-primary)] uppercase">
+              {APP_CONFIG.APP_NAME}
+            </div>
+            <div className="text-[10px] font-bold tracking-[0.2em] text-slate-400 dark:text-neutral-500 uppercase">
+              {APP_CONFIG.APP_TAGLINE}
+            </div>
+            <div className="text-[10px] font-medium text-slate-400 dark:text-neutral-500 uppercase tracking-wide">
+              by {APP_CONFIG.APP_COMPANY_NAME}
+            </div>
+          </div>
           <img
             src="/brand/nyvessa-maker-lockup-light.png"
             alt="Nyvessa by Nyxen"
@@ -661,7 +672,7 @@ export const SettingsScreen: React.FC = () => {
             className="h-9 object-contain hidden dark:block"
           />
           <div className="text-[10px] font-medium tracking-wide text-slate-400 dark:text-neutral-500 uppercase">
-            Version {APP_CONFIG.APP_VERSION_DISPLAY}
+            Beta v{APP_CONFIG.APP_VERSION_DISPLAY.replace('v', '')} · {APP_CONFIG.APP_NAME} by {APP_CONFIG.APP_COMPANY_NAME}
           </div>
         </section>
       </div>

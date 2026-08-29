@@ -19,6 +19,19 @@ export interface SuiteSummary {
   results: FixtureTestResult[];
 }
 
+export function formatSuiteSummary(summary: SuiteSummary): string {
+  const lines: string[] = [];
+  lines.push(`Share Parser Suite: ${summary.passed}/${summary.total} passed (${summary.durationMs}ms)`);
+  for (const r of summary.results) {
+    const status = r.passed ? 'PASS' : 'FAIL';
+    lines.push(`  [${status}] ${r.fixtureId}`);
+    for (const e of r.errors) {
+      lines.push(`         ${e}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 export async function runParserTestSuite(): Promise<SuiteSummary> {
   const start = performance.now();
   const results: FixtureTestResult[] = [];

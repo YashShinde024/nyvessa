@@ -290,7 +290,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
           </div>
 
           {/* 1. HERO AMOUNT INPUT OBJECT */}
-          <div className="text-center py-3 space-y-2 luma-hero-card rounded-3xl p-5 relative overflow-hidden">
+          <div className="text-center py-3 space-y-2 nyx-hero-card rounded-3xl p-5 relative overflow-hidden">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
               Amount
             </div>

@@ -1,8 +1,21 @@
 import { TransactionParser } from './transactionParser';
-import { SharedPaymentInput, ParsedTransaction } from './types';
+import { SharedPaymentInput, ParsedTransaction, ConfidenceLevel } from './types';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { useReviewStore } from '../../store/useReviewStore';
 import { ExtractedTransaction } from '../../types';
+
+function confidenceLevelToNumber(level: ConfidenceLevel): number {
+  switch (level) {
+    case 'high':
+      return 0.9;
+    case 'medium':
+      return 0.65;
+    case 'low':
+      return 0.35;
+    default:
+      return 0;
+  }
+}
 
 export interface ProcessShareResult {
   success: boolean;
@@ -84,9 +97,12 @@ export async function processSharedPayment(
     appSource: parsed.paymentApp || 'UPI Share',
     confidence: parsed.confidence.overall,
     confidenceDetails: {
-      amount: parsed.confidence.amount,
-      merchant: parsed.confidence.merchant,
-      date: parsed.confidence.date,
+      amount: confidenceLevelToNumber(parsed.confidence.amount),
+      merchant: confidenceLevelToNumber(parsed.confidence.merchant),
+      date: confidenceLevelToNumber(parsed.confidence.date),
+      time: confidenceLevelToNumber(parsed.confidence.time),
+      payment: 0.7,
+      reference: confidenceLevelToNumber(parsed.confidence.reference),
     },
     rawText: parsed.rawText,
     isDuplicate,

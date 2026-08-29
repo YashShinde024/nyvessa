@@ -48,12 +48,27 @@ export function normalizeOcrText(rawOcrText: string): { normalizedText: string; 
     }
 
     // 3. Normalize broken currency representations:
-    // "Rs . 349", "Rs.349", "INR 349", "₹ 349"
+    // "Rs . 349", "Rs.349", "Rs349", "INR 349", "₹ 349".
+    // Lookahead guards stop "RETAIL" -> "₹ TAIL" style corruption.
     line = line
-      .replace(/\b(?:INR|Rs\.?|Re\.?)\s*/gi, ' ₹ ')
+      .replace(
+        /\b(?:INR(?=[\s.,:;)\]]|$)|Rs\.?(?=[\s.,:;)\]]|$|[0-9])|Re\.(?=[\s0-9]|$)|Re(?=[\s.,:;)\]]|$))/gi,
+        ' ₹ '
+      )
       .replace(/₹\s*/g, ' ₹ ')
-      // Repair common OCR misread of ₹ symbol preceding numbers: "t 349", "z 349", "f 349"
-      .replace(/(?:^|\s)[tzf§*]\s*([0-9]{2,}(?:,[0-9]{2,})*(?:\.[0-9]{2})?)/gi, ' ₹ $1');
+      // Repair common OCR misread of ₹ symbol preceding numbers: "t 349", "z 349", "f 349".
+      // Skipped on lines carrying ID/reference labels, where a leading T/Z/F is part
+      // of the identifier (e.g. "Txn ID: T260817204512390"), not a misread rupee sign.
+      .replace(
+        /(?:^|(?<=\s))[tzf§*]\s*([0-9]{2,9}(?:,[0-9]{2,3})*(?:\.[0-9]{2})?)(?=\s|$)/gi,
+        (match, digits: string, offset: number, full: string) => {
+          const before = full.slice(Math.max(0, offset - 30), offset);
+          if (/\b(?:txn|transaction|ref(?:\s*no)?|utr|rrn|id|invoice|inv|order)\b/i.test(before)) {
+            return match;
+          }
+          return ` ₹ ${digits}`;
+        }
+      );
 
     // 4. Token-level numeric fixes
     const tokens = line.split(/\s+/).map((tok) => fixOcrNumericConfusions(tok));

@@ -1,10 +1,4 @@
-import { TransactionRepository } from '../../database/repositories/TransactionRepository';
-
-interface CategorySuggestion {
-  categoryId: string;
-  subcategoryId?: string;
-  confidence: number;
-}
+import type { CategorySuggestion } from './categorySuggesterTypes';
 
 // Deterministic Built-in Indian Merchant Keyword Dictionary
 const BUILTIN_CATEGORY_RULES: Array<{
@@ -72,8 +66,10 @@ export async function suggestCategoryForMerchant(merchant: string): Promise<Cate
     return { categoryId: 'cat_food', confidence: 0.5 };
   }
 
-  // 1. Check SQLite user-learned rules
+  // 1. Check SQLite user-learned rules (lazy import keeps the parser layer
+  // independent of the DB stack at module scope)
   try {
+    const { TransactionRepository } = await import('../../database/repositories/TransactionRepository');
     const learnedCatId = await TransactionRepository.getLearnedCategory(normMerchant);
     if (learnedCatId) {
       return {
@@ -81,8 +77,8 @@ export async function suggestCategoryForMerchant(merchant: string): Promise<Cate
         confidence: 0.98,
       };
     }
-  } catch (err) {
-    console.warn('Could not query learned merchant rules from SQLite:', err);
+  } catch {
+    // DB unavailable (e.g. during pure parser tests); fall through to dictionary
   }
 
   // 2. Check Built-in Dictionary

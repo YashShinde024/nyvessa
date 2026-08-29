@@ -14,12 +14,51 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NyvessaNativePlugin.class);
         // Deliver any share intent that launched the app cold
         handleIncomingIntent(getIntent(), true);
+        // Deliver any Google OAuth redirect that launched the app cold
+        handleOAuthRedirectIntent(getIntent(), true);
     }
 
     @Override
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         handleIncomingIntent(intent, false);
+        handleOAuthRedirectIntent(intent, false);
+    }
+
+    /**
+     * Google OAuth deep-link return: in.nyxen.nyvessa://oauth2redirect#access_token=...
+     * The full URI is forwarded into the WebView where the JS redirect handler
+     * completes the sign-in promise.
+     */
+    private void handleOAuthRedirectIntent(final Intent intent, boolean coldStart) {
+        if (intent == null) return;
+        if (!Intent.ACTION_VIEW.equals(intent.getAction())) return;
+
+        Uri data = intent.getData();
+        if (data == null) return;
+        if (!"in.nyxen.nyvessa".equals(data.getScheme())) return;
+        if (!"oauth2redirect".equals(data.getHost())) return;
+
+        final String uri = data.toString();
+        postOAuthRedirectWithRetry(uri, 0);
+    }
+
+    private void postOAuthRedirectWithRetry(final String uri, int attempt) {
+        if (isFinishing() || attempt > 40) return; // ~10s max wait
+        runOnUiThread(() -> {
+            if (getBridge() == null || getBridge().getWebView() == null) {
+                postOAuthRedirectWithRetry(uri, attempt + 1);
+                return;
+            }
+            getBridge().getWebView().evaluateJavascript(
+                    "(function(){var f=window.__handleNyvessaOAuthRedirect;if(typeof f==='function'){f(" +
+                            jsString(uri) + ");return true;}return false;})()",
+                    value -> {
+                        if (value != null && value.contains("false")) {
+                            postOAuthRedirectWithRetry(uri, attempt + 1);
+                        }
+                    });
+        });
     }
 
     private void handleIncomingIntent(final Intent intent, final boolean coldStart) {

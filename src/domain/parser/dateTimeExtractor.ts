@@ -93,18 +93,46 @@ export function extractDateTime(text: string): DateTimeExtractionResult {
     confidenceDate = 'high';
   }
 
-  // Pattern B: Numeric dates like "17/08/2026", "17-08-2026", "17.08.2026"
+  // Pattern B: Numeric dates like "17/08/2026", "17-08-2026", "17.08.2026",
+  // "17/08/26" (2-digit year), and ISO "2026-08-17"
   if (!isDateDetected) {
-    const numericDateRegex = /\b([0-3]?[0-9])[\/\-.]([0-1]?[0-9])[\/\-.](20[2-3][0-9])\b/;
-    const numMatch = text.match(numericDateRegex);
-    if (numMatch) {
-      const day = String(parseInt(numMatch[1], 10)).padStart(2, '0');
-      const month = String(parseInt(numMatch[2], 10)).padStart(2, '0');
-      const year = numMatch[3];
+    const gstinLike = /\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]\b/i;
+    const scanText = text.replace(new RegExp(gstinLike.source, 'gi'), ' ');
 
-      extractedDate = `${year}-${month}-${day}`;
-      isDateDetected = true;
-      confidenceDate = 'high';
+    const numericDateRegex = /\b([0-3]?[0-9])[\/\-.]([0-1]?[0-9])[\/\-.]([0-9]{2,4})\b/;
+    const numMatch = scanText.match(numericDateRegex);
+    if (numMatch) {
+      const day = parseInt(numMatch[1], 10);
+      const month = parseInt(numMatch[2], 10);
+      let year = parseInt(numMatch[3], 10);
+      if (year < 100) year += 2000;
+
+      const valid = month >= 1 && month <= 12 && day >= 1 && day <= 31 &&
+        year >= 2000 && year <= 2100 &&
+        new Date(year, month - 1, day).getDate() === day;
+      if (valid) {
+        extractedDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        isDateDetected = true;
+        confidenceDate = numMatch[3].length === 2 ? 'medium' : 'high';
+      }
+    }
+  }
+
+  // Pattern B2: ISO format YYYY-MM-DD
+  if (!isDateDetected) {
+    const isoRegex = /\b(20[0-9]{2})-([0-1]?[0-9])-([0-3]?[0-9])\b/;
+    const isoMatch = text.match(isoRegex);
+    if (isoMatch) {
+      const year = parseInt(isoMatch[1], 10);
+      const month = parseInt(isoMatch[2], 10);
+      const day = parseInt(isoMatch[3], 10);
+      const valid = month >= 1 && month <= 12 && day >= 1 && day <= 31 &&
+        new Date(year, month - 1, day).getDate() === day;
+      if (valid) {
+        extractedDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        isDateDetected = true;
+        confidenceDate = 'high';
+      }
     }
   }
 

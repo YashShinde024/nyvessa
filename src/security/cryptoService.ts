@@ -1,7 +1,7 @@
 import { EncryptionEnvelope, StoredPinHash } from './types';
 
 /**
- * Standard Cryptographic Service for Luma.
+ * Standard Cryptographic Service for Nyvessa.
  * Uses Web Crypto API (SubtleCrypto) with PBKDF2-SHA256 & AES-256-GCM.
  * Never stores or leaks plaintext secrets.
  */

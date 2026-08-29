@@ -219,7 +219,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ duration: 0.4, ease: "easeOut" }}
-              className="luma-hero-card rounded-3xl p-6 sm:p-7 space-y-4 shadow-lg border border-[var(--color-accent)]/20 relative overflow-hidden"
+              className="nyx-hero-card rounded-3xl p-6 sm:p-7 space-y-4 shadow-lg border border-[var(--color-accent)]/20 relative overflow-hidden"
             >
               <div className="absolute top-0 right-0 w-32 h-32 bg-[var(--color-accent)]/10 blur-3xl rounded-full translate-x-1/2 -translate-y-1/2" />
             <div className="space-y-2">
@@ -271,7 +271,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               triggerHaptic('light');
               setIsAccountsSheetOpen(true);
             }}
-            className="luma-hero-card rounded-3xl p-6 sm:p-7 transition-all cursor-pointer relative overflow-hidden group shadow-lg"
+            className="nyx-hero-card rounded-3xl p-6 sm:p-7 transition-all cursor-pointer relative overflow-hidden group shadow-lg"
           >
             <div className="absolute inset-0 bg-gradient-to-br from-transparent to-[var(--color-accent)]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
             <div className="relative z-10 space-y-4">

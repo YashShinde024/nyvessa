@@ -1,102 +1,119 @@
-import { Worker } from 'tesseract.js';
-import { preprocessImage } from './preprocessor';
+import { preprocessImageForOcr, createThumbnail } from './preprocessor';
 import { normalizeOcrText } from './ocrNormalizer';
-import { OcrInput, OcrResult, OcrProgressCallback, OcrTransactionResult } from './types';
-import { TransactionParser } from '../parser/transactionParser';
+import { parseReceipt } from './receiptParser';
+import { OcrInput, OcrResult, OcrProgressCallback, OcrTransactionResult, OcrErrorCode } from './types';
+import { suggestCategoryForMerchant } from '../parser/categorySuggester';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { useReviewStore } from '../../store/useReviewStore';
-import { getNativePlugin } from '../../native/nativeBridge';
+import { getNativePlugin, isNativeAndroid } from '../../native/nativeBridge';
 import { ExtractedTransaction } from '../../types';
 
-type TesseractWorkerModule = typeof import('tesseract.js');
+export class OcrError extends Error {
+  code: OcrErrorCode;
+  retryable: boolean;
 
-let tesseractModule: Promise<TesseractWorkerModule> | null = null;
-function loadTesseract(): Promise<TesseractWorkerModule> {
-  if (!tesseractModule) {
-    tesseractModule = import('tesseract.js');
+  constructor(code: OcrErrorCode, message: string, retryable = false) {
+    super(message);
+    this.name = 'OcrError';
+    this.code = code;
+    this.retryable = retryable;
   }
-  return tesseractModule;
+}
+
+const NATIVE_OCR_TIMEOUT_MS = 40_000;
+const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
+
+function friendlyError(err: unknown): OcrError {
+  if (err instanceof OcrError) return err;
+
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('could not decode') || lower.includes('invalid base64') || lower.includes('invalid image')) {
+    return new OcrError('invalid_image', 'That image could not be read. Try a different photo of the receipt.', true);
+  }
+  if (lower.includes('permission')) {
+    return new OcrError('failed', 'Storage permission is needed to read the receipt image.', true);
+  }
+  if (lower.includes('timeout') || lower.includes('timed out')) {
+    return new OcrError('timeout', 'Scanning took too long. Try again with a clearer photo.', true);
+  }
+  if (lower.includes('ocr failed')) {
+    return new OcrError('failed', 'On-device scanning failed unexpectedly. Try again or enter details manually.', true);
+  }
+  return new OcrError('failed', "Couldn't read this receipt. Try a clearer image or enter the details manually.", true);
 }
 
 class OcrServiceSingleton {
-  private worker: Worker | null = null;
-  private initPromise: Promise<Worker> | null = null;
-
-  private async getWorker(): Promise<Worker> {
-    if (this.worker) return this.worker;
-    if (!this.initPromise) {
-      this.initPromise = loadTesseract()
-        .then((tesseract) => tesseract.createWorker('eng'))
-        .then((worker) => {
-          this.worker = worker;
-          return worker;
-        })
-        .catch((err) => {
-          this.initPromise = null;
-          throw err;
-        });
-    }
-    return this.initPromise;
-  }
-
   /**
-   * Performs on-device OCR on a provided screenshot or receipt photo.
+   * Runs on-device OCR via the native ML Kit pipeline. No web fallback OCR:
+   * tesseract.js was removed to keep the bundle lean and OCR fully native
+   * on Android.
    */
   public async recognizeText(
     input: OcrInput,
     onProgress?: OcrProgressCallback
   ): Promise<OcrResult> {
     const startTime = performance.now();
+    const native = getNativePlugin();
 
-    // 1. Stage: Preprocessing (Resize, enhance contrast, orientation)
+    if (!native || !isNativeAndroid()) {
+      throw new OcrError(
+        'unavailable',
+        'On-device receipt scanning is available in the Android app. Enter the details manually instead.'
+      );
+    }
+
     onProgress?.({
       stage: 'preprocessing',
-      progress: 0.15,
-      message: 'Enhancing image for text recognition...',
+      progress: 0.2,
+      message: 'Preparing receipt image...',
     });
 
-    const preprocessed = await preprocessImage(input);
-
-    // 2. On-device native OCR via ML Kit (Android)
-    let rawText = '';
-    let confidence = 85;
-
-    const native = getNativePlugin();
-    if (native) {
-      try {
-        onProgress?.({
-          stage: 'recognizing',
-          progress: 0.5,
-          message: 'Reading text via native ML Kit...',
-        });
-        const res = await native.ocrText({ base64: preprocessed.dataUrl });
-        rawText = (res.text || '').trim();
-        confidence = 92;
-      } catch {
-        // Native OCR unavailable or failed; fall back to local worker below
+    let dataUrl: string;
+    try {
+      if (typeof input === 'string') {
+        // Already an encoded image (data URL or remote); pass through as-is
+        dataUrl = input;
+      } else {
+        if (input.size > MAX_OCR_IMAGE_BYTES) {
+          throw new OcrError('too_large', 'This image is too large. Try a smaller photo of the receipt.');
+        }
+        dataUrl = await preprocessImageForOcr(input);
       }
+    } catch (err) {
+      throw friendlyError(err);
     }
 
-    // 3. Stage: On-device client OCR via Worker (web fallback)
+    onProgress?.({
+      stage: 'recognizing',
+      progress: 0.5,
+      message: 'Reading receipt on-device (multi-pass ML Kit)...',
+    });
+
+    let nativeResult: Awaited<ReturnType<typeof native.ocrReceipt>>;
+    try {
+      nativeResult = await Promise.race([
+        native.ocrReceipt({ base64: dataUrl, maxDim: 2048 }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new OcrError('timeout', 'Scanning took too long. Try again.', true)), NATIVE_OCR_TIMEOUT_MS)
+        ),
+      ]);
+    } catch (err) {
+      throw friendlyError(err);
+    }
+
+    const rawText = (nativeResult.text || '').trim();
+    const ocrConfidence = typeof nativeResult.confidence === 'number' ? nativeResult.confidence : 0.5;
+
     if (!rawText) {
-      try {
-        onProgress?.({
-          stage: 'recognizing',
-          progress: 0.4,
-          message: 'Scanning receipt text...',
-        });
-
-        const worker = await this.getWorker();
-
-        const { data } = await worker.recognize(preprocessed.canvas);
-        rawText = data.text || '';
-        confidence = Math.round(data.confidence || 80);
-      } catch {
-        // Tesseract failed (e.g. offline without cached model); rawText stays empty
-      }
+      throw new OcrError(
+        'no_text',
+        "No readable text found in this image. Try a brighter, sharper photo or enter the details manually.",
+        true
+      );
     }
 
-    // 4. Stage: Normalize OCR Text
     onProgress?.({
       stage: 'parsing',
       progress: 0.85,
@@ -116,117 +133,31 @@ class OcrServiceSingleton {
       rawText,
       normalizedText,
       lines,
-      confidence,
+      confidence: Math.round(ocrConfidence * 100),
       processingTimeMs,
-      imagePreviewUri: preprocessed.dataUrl,
-      imageDimensions: {
-        width: preprocessed.width,
-        height: preprocessed.height,
-      },
+      usedDevanagari: nativeResult.usedDevanagari,
+      imagePreviewUri: dataUrl,
+      imageDimensions: undefined,
     };
   }
 
   /**
-   * High-level workflow: Image -> OCR -> Parser -> SQLite Duplicate Check -> Review Store
+   * High-level workflow: Image -> native OCR -> receipt parser -> confidence
+   * engine -> SQLite duplicate check -> Review store. OCR logic never touches
+   * the database layer directly; only via TransactionRepository duplicate API.
    */
   public async processScreenshot(
     input: OcrInput,
     onProgress?: OcrProgressCallback
   ): Promise<OcrTransactionResult> {
+    let ocrResult: OcrResult | null = null;
     try {
-      const ocrResult = await this.recognizeText(input, onProgress);
-
-      if (!ocrResult.normalizedText || ocrResult.normalizedText.trim().length === 0) {
-        return {
-          success: false,
-          ocrResult,
-          parsedTransaction: null,
-          extractedTransaction: null,
-          isDuplicate: false,
-          error: "Couldn't read this receipt. Try a clearer image or enter the details manually.",
-        };
-      }
-
-      // Parse with TransactionParser
-      const parsed = await TransactionParser.parse(ocrResult.normalizedText);
-
-      if (!parsed || parsed.amount <= 0) {
-        return {
-          success: false,
-          ocrResult,
-          parsedTransaction: parsed,
-          extractedTransaction: null,
-          isDuplicate: false,
-          error: "Couldn't detect a clear payment amount. Try a clearer image or enter manually.",
-        };
-      }
-
-      // Check SQLite for possible duplicate
-      const existing = await TransactionRepository.findPossibleDuplicate({
-        referenceNumber: parsed.referenceNumber,
-        amountPaise: parsed.amountPaise,
-        merchant: parsed.merchant,
-        date: parsed.date,
-      });
-
-      const isDuplicate = !!existing;
-      let duplicateMessage: string | undefined;
-
-      if (existing) {
-        if (parsed.referenceNumber && existing.referenceNumber === parsed.referenceNumber) {
-          duplicateMessage = `A transaction with Reference ${parsed.referenceNumber} already exists (${existing.merchant}, ₹${existing.amount}).`;
-        } else {
-          duplicateMessage = `A transaction of ₹${existing.amount} at ${existing.merchant} on ${existing.date} already exists.`;
-        }
-      }
-
-      // Prepare ExtractedTransaction for ReviewModal
-      const extractedTx: ExtractedTransaction = {
-        amount: parsed.amount,
-        amountPaise: parsed.amountPaise,
-        merchant: parsed.merchant,
-        type: parsed.type,
-        suggestedCategoryId: parsed.suggestedCategoryId,
-        suggestedSubcategoryId: parsed.suggestedSubcategoryId,
-        paymentMethod: parsed.paymentMethod,
-        date: parsed.date,
-        time: parsed.time,
-        isDateDetected: parsed.isDateDetected,
-        isTimeDetected: parsed.isTimeDetected,
-        referenceNumber: parsed.referenceNumber,
-        upiId: parsed.upiId,
-        paymentApp: parsed.paymentApp,
-        bank: parsed.bank,
-        accountNumberMask: parsed.accountNumberMask,
-        appSource: 'Screenshot',
-        confidence: parsed.confidence.overall,
-        confidenceDetails: {
-          amount: parsed.confidence.amount,
-          merchant: parsed.confidence.merchant,
-          date: parsed.confidence.date,
-        },
-        rawText: ocrResult.rawText,
-        imagePreviewUri: ocrResult.imagePreviewUri,
-        isDuplicate,
-        duplicateOfId: existing?.id,
-      };
-
-      // Populate review store
-      useReviewStore.getState().setPendingTransaction(extractedTx);
-
-      return {
-        success: true,
-        ocrResult,
-        parsedTransaction: parsed,
-        extractedTransaction: extractedTx,
-        isDuplicate,
-        duplicateMessage,
-      };
-    } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : 'Unknown OCR error';
+      ocrResult = await this.recognizeText(input, onProgress);
+    } catch (err) {
+      const ocrErr = friendlyError(err);
       if (import.meta.env.DEV) {
         // eslint-disable-next-line no-console
-        console.warn('OCR processing failed:', errorMsg);
+        console.warn('OCR failed:', ocrErr.code, ocrErr.message);
       }
       return {
         success: false,
@@ -234,19 +165,142 @@ class OcrServiceSingleton {
         parsedTransaction: null,
         extractedTransaction: null,
         isDuplicate: false,
-        error: "Couldn't read this receipt. Try a clearer image or enter the details manually.",
+        errorCode: ocrErr.code,
+        error: ocrErr.message,
+        canRetry: ocrErr.retryable,
+      };
+    }
+
+    try {
+      const receipt = parseReceipt(ocrResult.rawText, { ocrConfidence: ocrResult.confidence / 100 });
+
+      if (receipt.total.value === undefined || receipt.total.value <= 0) {
+        return {
+          success: false,
+          ocrResult,
+          parsedTransaction: null,
+          extractedTransaction: null,
+          isDuplicate: false,
+          errorCode: 'no_text',
+          error:
+            receipt.merchant.value || receipt.lines.length > 0
+              ? "Couldn't confidently identify the total. Enter the amount manually or retry with a clearer photo."
+              : "Couldn't read this receipt. Try a clearer image or enter the details manually.",
+          canRetry: true,
+        };
+      }
+
+      const category = await suggestCategoryForMerchant(receipt.merchant.value || '');
+
+      const now = new Date();
+      const extractedTx: ExtractedTransaction = {
+        amount: receipt.total.value,
+        amountPaise: Math.round(receipt.total.value * 100),
+        merchant: receipt.merchant.value || '',
+        type: 'expense',
+        suggestedCategoryId: category.categoryId,
+        suggestedSubcategoryId: category.subcategoryId,
+        paymentMethod: receipt.paymentMethod.value || 'Other',
+        date: receipt.date.value || now.toISOString().split('T')[0],
+        time: receipt.time.value || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        isDateDetected: receipt.date.value !== undefined,
+        isTimeDetected: receipt.time.value !== undefined,
+        referenceNumber: receipt.referenceNumber.value,
+        upiId: receipt.upiId.value,
+        paymentApp: receipt.paymentApp.value,
+        appSource: 'Scan',
+        confidence: receipt.overallConfidence,
+        confidenceDetails: {
+          amount: receipt.total.confidence,
+          merchant: receipt.merchant.confidence,
+          date: receipt.date.confidence,
+          time: receipt.time.confidence,
+          payment: receipt.paymentMethod.confidence,
+          reference: receipt.referenceNumber.confidence,
+        },
+        rawText: ocrResult.rawText,
+        imagePreviewUri: undefined,
+        receiptMeta: {
+          sourceType: receipt.sourceType,
+          subtotal: receipt.subtotal.value,
+          tax: receipt.tax.value,
+          discount: receipt.discount.value,
+          gstin: receipt.gstin.value,
+          invoiceNumber: receipt.invoiceNumber.value,
+          ocrConfidence: ocrResult.confidence / 100,
+          usedDevanagari: ocrResult.usedDevanagari,
+          processingMs: ocrResult.processingTimeMs,
+        },
+      };
+
+      // Small thumbnail only; the full-res image is never retained in state
+      try {
+        if (ocrResult.imagePreviewUri) {
+          extractedTx.imagePreviewUri = await createThumbnail(ocrResult.imagePreviewUri, 512, 0.7);
+        }
+      } catch {
+        // Thumbnail is cosmetic; OCR result stands without it
+      }
+
+      const existing = await TransactionRepository.findPossibleDuplicate({
+        referenceNumber: receipt.referenceNumber.value,
+        amountPaise: extractedTx.amountPaise,
+        amount: extractedTx.amount,
+        merchant: extractedTx.merchant,
+        date: extractedTx.date,
+      });
+
+      const isDuplicate = !!existing;
+      let duplicateMessage: string | undefined;
+      if (existing) {
+        if (receipt.referenceNumber.value && existing.referenceNumber === receipt.referenceNumber.value) {
+          duplicateMessage = `A transaction with reference ${receipt.referenceNumber.value} already exists (${existing.merchant}, ₹${existing.amount}).`;
+        } else if (existing.merchant && extractedTx.merchant &&
+          existing.merchant.toLowerCase() === extractedTx.merchant.toLowerCase()) {
+          duplicateMessage = `₹${existing.amount} at ${existing.merchant} on ${existing.date} is already saved.`;
+        } else {
+          duplicateMessage = `₹${existing.amount} on ${existing.date} is already saved as "${existing.merchant}".`;
+        }
+      }
+      extractedTx.isDuplicate = isDuplicate;
+      extractedTx.duplicateOfId = existing?.id;
+      extractedTx.duplicateMessage = duplicateMessage;
+
+      useReviewStore.getState().setPendingTransaction(extractedTx);
+
+      return {
+        success: true,
+        ocrResult,
+        parsedTransaction: null,
+        extractedTransaction: extractedTx,
+        isDuplicate,
+        duplicateMessage,
+      };
+    } catch (err: unknown) {
+      const ocrErr = friendlyError(err);
+      if (import.meta.env.DEV) {
+        // eslint-disable-next-line no-console
+        console.warn('OCR post-processing failed:', ocrErr.message);
+      }
+      return {
+        success: false,
+        ocrResult,
+        parsedTransaction: null,
+        extractedTransaction: null,
+        isDuplicate: false,
+        errorCode: ocrErr.code,
+        error: ocrErr.message,
+        canRetry: ocrErr.retryable,
       };
     }
   }
 
   /**
-   * Release worker resources if needed
+   * Kept for API compatibility. Native recognizers are process-lifetime
+   * singletons initialized lazily on first OCR request (never at app start).
    */
   public async terminate(): Promise<void> {
-    if (this.worker) {
-      await this.worker.terminate();
-      this.worker = null;
-    }
+    // no-op
   }
 }
 

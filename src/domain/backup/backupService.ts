@@ -46,6 +46,7 @@ export class BackupService {
     // 3. Package into formal EncryptedBackupEnvelope
     const now = Date.now();
     const backupEnvelope: EncryptedBackupEnvelope = {
+      nyvessaEnvelope: true,
       lumaEnvelope: true,
       formatVersion: CURRENT_BACKUP_FORMAT_VERSION,
       appVersion: APP_VERSION,
@@ -103,13 +104,13 @@ export class BackupService {
     } catch {
       return {
         isValid: false,
-        errors: ['The selected file is not a valid JSON or encrypted Luma backup.'],
+        errors: ['The selected file is not a valid JSON or encrypted Nyvessa backup.'],
         warnings: [],
       };
     }
 
     // Check envelope headers
-    if (!parsedEnvelope.lumaEnvelope || !parsedEnvelope.encryption) {
+    if (!(parsedEnvelope.nyvessaEnvelope || parsedEnvelope.lumaEnvelope) || !parsedEnvelope.encryption) {
       return {
         isValid: false,
         errors: [
@@ -123,7 +124,7 @@ export class BackupService {
       return {
         isValid: false,
         errors: [
-          `This backup was created by a newer version of the app (v${parsedEnvelope.appVersion || parsedEnvelope.formatVersion}). Please update Luma before restoring it.`,
+          `This backup was created by a newer version of the app (v${parsedEnvelope.appVersion || parsedEnvelope.formatVersion}). Please update Nyvessa before restoring it.`,
         ],
         warnings: [],
       };

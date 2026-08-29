@@ -1,11 +1,11 @@
 /**
- * SQLite Database Schema for Smart Expense
+ * SQLite Database Schema for Nyvessa
  * Authoritative on-device relational data structure.
  * Storing money as integer minor units (amount_paise) where ₹1.00 = 100 paise.
  */
 
 export const SCHEMA_V1_DDL = `
--- Smart Expense Local SQLite Schema V1
+-- Nyvessa Local SQLite Schema V1
 
 -- 1. Schema Migrations History
 CREATE TABLE IF NOT EXISTS schema_migrations (

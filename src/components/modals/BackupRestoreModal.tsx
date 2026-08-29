@@ -16,6 +16,7 @@ import {
   X,
   FileCheck,
   LogOut,
+  Repeat,
   Sparkles,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
@@ -449,14 +450,26 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({ isOpen, 
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleDisconnectGoogle}
-                  className="p-1.5 text-slate-400 hover:text-rose-500 dark:text-neutral-500 dark:hover:text-rose-400 rounded-lg transition-colors cursor-pointer"
-                  title="Disconnect Google Drive"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {/* Switch to a different Google account via the account picker */}
+                  <button
+                    type="button"
+                    disabled={isConnectingGoogle}
+                    onClick={handleConnectGoogle}
+                    className="p-1.5 text-slate-400 hover:text-indigo-500 dark:text-neutral-500 dark:hover:text-indigo-400 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                    title="Change account"
+                  >
+                    <Repeat className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDisconnectGoogle}
+                    className="p-1.5 text-slate-400 hover:text-rose-500 dark:text-neutral-500 dark:hover:text-rose-400 rounded-lg transition-colors cursor-pointer"
+                    title="Disconnect Google Drive"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             )}
 

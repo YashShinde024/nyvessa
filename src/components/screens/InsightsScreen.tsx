@@ -167,7 +167,7 @@ export const InsightsScreen: React.FC = () => {
       ) : (
         <div className="space-y-5">
           {/* STORY 1: THE SPENDING HEADLINE */}
-          <div className="luma-hero-card rounded-3xl p-6 space-y-3">
+          <div className="nyx-hero-card rounded-3xl p-6 space-y-3">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
               {periodRange.label}
             </div>

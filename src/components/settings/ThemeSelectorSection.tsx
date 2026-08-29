@@ -77,13 +77,22 @@ export const ThemeSelectorSection: React.FC = () => {
 
   const handleApplyCustomTheme = () => {
     triggerHaptic('success');
-    updateSettings({
-      theme: 'custom',
-      customThemeConfig: draftCustomConfig,
-      darkMode: draftCustomConfig.backgroundMood !== 'warm',
-    });
-    setIsCustomizerOpen(false);
-    showToast('Custom theme applied');
+    try {
+      updateSettings({
+        theme: 'custom',
+        customThemeConfig: draftCustomConfig,
+        darkMode: draftCustomConfig.backgroundMood !== 'warm',
+      });
+      // Apply succeeded: dismiss the studio and return focus to the theme grid
+      setIsCustomizerOpen(false);
+      showToast('Custom theme applied');
+    } catch (err) {
+      // Save failed: keep the editor open so nothing is silently lost
+      showToast('Could not save the custom theme. Please try again.');
+      if (import.meta.env.DEV) {
+        console.warn('Custom theme apply failed:', err);
+      }
+    }
   };
 
   const handleResetCustomTheme = () => {
@@ -272,9 +281,11 @@ export const ThemeSelectorSection: React.FC = () => {
         })}
       </div>
 
-      {/* 2. CUSTOM THEME STUDIO ACCORDION */}
+      {/* 2. CUSTOM THEME STUDIO ACCORDION
+          Opens only when explicitly requested. Apply closes it; selecting
+          the Custom card re-opens it. Never pinned open by currentTheme. */}
       <AnimatePresence>
-        {(isCustomizerOpen || currentTheme === 'custom') && (
+        {isCustomizerOpen && (
           <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}

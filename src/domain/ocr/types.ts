@@ -3,6 +3,14 @@ import { ExtractedTransaction } from '../../types';
 
 export type OcrInput = File | Blob | string;
 
+export type OcrErrorCode =
+  | 'unavailable'
+  | 'invalid_image'
+  | 'too_large'
+  | 'no_text'
+  | 'timeout'
+  | 'failed';
+
 export interface OcrProcessingProgress {
   stage: 'idle' | 'preprocessing' | 'recognizing' | 'parsing' | 'complete' | 'error';
   progress: number; // 0 to 1
@@ -15,8 +23,9 @@ export interface OcrResult {
   rawText: string;
   normalizedText: string;
   lines: string[];
-  confidence: number; // 0 to 100
+  confidence: number; // 0 to 100 (internal heuristic, not surfaced raw to users)
   processingTimeMs: number;
+  usedDevanagari?: boolean;
   imagePreviewUri?: string;
   imageDimensions?: { width: number; height: number };
 }
@@ -28,5 +37,7 @@ export interface OcrTransactionResult {
   extractedTransaction: ExtractedTransaction | null;
   isDuplicate: boolean;
   duplicateMessage?: string;
+  errorCode?: OcrErrorCode;
+  canRetry?: boolean;
   error?: string;
 }

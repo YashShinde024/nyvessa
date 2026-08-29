@@ -10,7 +10,10 @@ import {
   QrCode,
   Loader2,
   AlertCircle,
-  Sparkles,
+  RotateCw,
+  ScanLine,
+  Crop,
+  X,
   UsersRound,
 } from 'lucide-react';
 import { SplitBillModal } from '../modals/SplitBillModal';
@@ -19,6 +22,7 @@ import { processSharedPayment } from '../../domain/parser/shareReceiver';
 import { PARSER_FIXTURES } from '../../domain/parser/fixtures';
 import { OcrService } from '../../domain/ocr/ocrService';
 import { OcrProcessingProgress } from '../../domain/ocr/types';
+import { rotateImageBlob, autoTrimBorders, createThumbnail } from '../../domain/ocr/preprocessor';
 import { TransactionType } from '../../types';
 import { StatementImportSheet } from '../modals/StatementImportSheet';
 import { triggerHaptic } from '../../utils/haptics';
@@ -41,8 +45,14 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
   const [isScanningReceipt, setIsScanningReceipt] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<OcrProcessingProgress | null>(null);
   const [ocrError, setOcrError] = useState<string | null>(null);
+  const [canRetryOcr, setCanRetryOcr] = useState(false);
+
+  // Pre-check state: pending receipt image before running OCR
+  const [pendingImage, setPendingImage] = useState<{ blob: Blob; preview: string } | null>(null);
+  const [isPreparingImage, setIsPreparingImage] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastOcrBlobRef = useRef<Blob | null>(null);
   const paymentSamples = PARSER_FIXTURES.slice(0, 3);
 
   const handleExtractUPI = async (textToParse: string) => {
@@ -74,33 +84,25 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
     onClose();
   };
 
-  const handleOcrFile = async (file: File) => {
-    if (!file) return;
-
-    // Guard against oversized images that could freeze or OOM low-memory devices
-    const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
-    if (file.size > MAX_OCR_IMAGE_BYTES) {
-      setOcrError('This image is too large. Try a smaller photo of the receipt.');
-      triggerHaptic('error');
-      return;
-    }
-
+  const runOcrOnBlob = async (blob: Blob) => {
+    lastOcrBlobRef.current = blob;
     setIsScanningReceipt(true);
     setOcrError(null);
-    setOcrProgress({ stage: 'preprocessing', progressPercent: 10, message: 'Processing image...' });
+    setOcrProgress({ stage: 'preprocessing', progress: 0.1, message: 'Processing image...' });
     triggerHaptic('medium');
 
     try {
-      const result = await OcrService.processScreenshot(file, (progress) => {
+      const result = await OcrService.processScreenshot(blob, (progress) => {
         setOcrProgress({
-          stage: progress.stage as any,
-          progressPercent: Math.round(progress.progress * 100),
+          stage: progress.stage as OcrProcessingProgress['stage'],
+          progress: Math.round(progress.progress * 100) / 100,
           message: progress.message,
         });
       });
 
       if (!result.success || !result.extractedTransaction) {
         setOcrError(result.error || "Couldn't read this receipt. Try another image or enter manually.");
+        setCanRetryOcr(!!result.canRetry);
         setIsScanningReceipt(false);
         triggerHaptic('error');
         return;
@@ -108,15 +110,72 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
 
       triggerHaptic('success');
       setIsScanningReceipt(false);
+      setPendingImage(null);
       onClose();
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (import.meta.env.DEV) {
-        console.error('OCR error:', err?.message || err);
+        console.error('OCR error:', err instanceof Error ? err.message : err);
       }
-      setOcrError(err?.message || "Couldn't read this receipt. Try another image or enter manually.");
+      setOcrError("Couldn't read this receipt. Try another image or enter manually.");
+      setCanRetryOcr(true);
       setIsScanningReceipt(false);
       triggerHaptic('error');
     }
+  };
+
+  const handleOcrFile = async (file: File) => {
+    if (!file) return;
+
+    // Guard against oversized images that could freeze or OOM low-memory devices
+    const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
+    if (file.size > MAX_OCR_IMAGE_BYTES) {
+      setOcrError('This image is too large. Try a smaller photo of the receipt.');
+      setCanRetryOcr(false);
+      triggerHaptic('error');
+      return;
+    }
+
+    setIsPreparingImage(true);
+    setOcrError(null);
+    try {
+      const preview = await createThumbnail(file, 720, 0.8);
+      setPendingImage({ blob: file, preview });
+    } catch {
+      // Preview generation failed; run OCR directly on the original file
+      await runOcrOnBlob(file);
+    } finally {
+      setIsPreparingImage(false);
+    }
+  };
+
+  const handleRotatePending = async () => {
+    if (!pendingImage) return;
+    setIsPreparingImage(true);
+    try {
+      const rotated = await rotateImageBlob(pendingImage.blob, 90);
+      const preview = await createThumbnail(rotated, 720, 0.8);
+      setPendingImage({ blob: rotated, preview });
+    } finally {
+      setIsPreparingImage(false);
+    }
+  };
+
+  const handleTrimPending = async () => {
+    if (!pendingImage) return;
+    setIsPreparingImage(true);
+    try {
+      const trimmed = await autoTrimBorders(pendingImage.blob);
+      const preview = await createThumbnail(trimmed, 720, 0.8);
+      setPendingImage({ blob: trimmed, preview });
+    } finally {
+      setIsPreparingImage(false);
+    }
+  };
+
+  const handleRetryOcr = async () => {
+    const blob = lastOcrBlobRef.current;
+    if (!blob) return;
+    await runOcrOnBlob(blob);
   };
 
   return (
@@ -155,7 +214,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 triggerHaptic('medium');
                 onOpenManualAdd('expense');
               }}
-              className="w-full luma-hero-card rounded-3xl p-4.5 text-left transition-all cursor-pointer group hover:scale-[1.01] active:scale-[0.99] border-emerald-500/20 shadow-md flex items-center justify-between"
+              className="w-full nyx-hero-card rounded-3xl p-4.5 text-left transition-all cursor-pointer group hover:scale-[1.01] active:scale-[0.99] border-emerald-500/20 shadow-md flex items-center justify-between"
             >
               <div className="flex items-center gap-3.5">
                 <div className="w-11 h-11 rounded-2xl bg-rose-500/10 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center border border-rose-500/20 shadow-xs shrink-0">
@@ -376,6 +435,84 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
           )}
         </AnimatePresence>
 
+        {/* Receipt Pre-Check: rotate / trim / retake, never forced */}
+        <AnimatePresence>
+          {pendingImage && !isScanningReceipt && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="glass-card rounded-3xl p-4 space-y-3 overflow-hidden"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                  Ready to scan
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setPendingImage(null);
+                  }}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-neutral-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl overflow-hidden border border-slate-200/80 dark:border-white/[0.08] bg-slate-950/10 max-h-56 flex items-center justify-center">
+                <img src={pendingImage.preview} alt="Receipt preview" className="max-h-56 w-auto object-contain" />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={isPreparingImage}
+                  onClick={() => { triggerHaptic('selection'); handleRotatePending(); }}
+                  className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer hover:scale-[1.01] transition-transform"
+                >
+                  <RotateCw className="w-3.5 h-3.5" /> Rotate
+                </button>
+                <button
+                  type="button"
+                  disabled={isPreparingImage}
+                  onClick={() => { triggerHaptic('selection'); handleTrimPending(); }}
+                  className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer hover:scale-[1.01] transition-transform"
+                >
+                  <Crop className="w-3.5 h-3.5" /> Trim
+                </button>
+                <button
+                  type="button"
+                  disabled={isPreparingImage}
+                  onClick={() => { triggerHaptic('selection'); fileInputRef.current?.click(); }}
+                  className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer hover:scale-[1.01] transition-transform"
+                >
+                  <Camera className="w-3.5 h-3.5" /> Retake
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={isPreparingImage}
+                onClick={() => { triggerHaptic('medium'); runOcrOnBlob(pendingImage.blob); }}
+                className="w-full py-3 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer shadow-sm hover:scale-[1.01] active:scale-[0.99] transition-all"
+              >
+                {isPreparingImage ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Preparing...</span>
+                  </>
+                ) : (
+                  <>
+                    <ScanLine className="w-4 h-4" />
+                    <span>Scan receipt</span>
+                  </>
+                )}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* OCR In-Progress Feedback */}
         {isScanningReceipt && ocrProgress && (
           <div className="glass-card rounded-3xl p-5 space-y-3">
@@ -394,16 +531,36 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
             <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
               <div
                 className="h-full bg-emerald-500 transition-all duration-300"
-                style={{ width: `${ocrProgress.progressPercent}%` }}
+                style={{ width: `${Math.round(ocrProgress.progress * 100)}%` }}
               />
             </div>
           </div>
         )}
 
         {ocrError && (
-          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-400 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{ocrError}</span>
+          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-400 text-xs space-y-2.5">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{ocrError}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {canRetryOcr && (
+                <button
+                  type="button"
+                  onClick={() => { triggerHaptic('selection'); handleRetryOcr(); }}
+                  className="py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11px] font-bold text-rose-700 dark:text-rose-300 cursor-pointer hover:bg-rose-500/20 transition-colors"
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => { triggerHaptic('selection'); setOcrError(null); setPendingImage(null); onOpenManualAdd('expense'); }}
+                className={`py-2 rounded-xl bg-slate-500/10 border border-slate-400/25 text-[11px] font-bold text-slate-700 dark:text-neutral-300 cursor-pointer hover:bg-slate-500/20 transition-colors ${canRetryOcr ? '' : 'col-span-2'}`}
+              >
+                Enter manually
+              </button>
+            </div>
           </div>
         )}
       </div>

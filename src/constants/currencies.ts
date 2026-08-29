@@ -1,5 +1,5 @@
 /**
- * Centralized Currencies Configuration for Luma
+ * Centralized Currencies Configuration for Nyvessa
  * Supports international currency locales, grouping rules, and symbols.
  */
 

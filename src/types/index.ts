@@ -133,14 +133,30 @@ export interface ExtractedTransaction {
   appSource?: string;
   confidence: number;
   confidenceDetails?: {
-    amount?: string;
-    merchant?: string;
-    date?: string;
+    amount?: number;
+    merchant?: number;
+    date?: number;
+    time?: number;
+    payment?: number;
+    reference?: number;
   };
   rawText: string;
   imagePreviewUri?: string;
   isDuplicate?: boolean;
   duplicateOfId?: string;
+  duplicateMessage?: string;
+  receiptMeta?: {
+    sourceType?: 'receipt' | 'payment_screenshot' | 'document';
+    subtotal?: number;
+    tax?: number;
+    discount?: number;
+    gstin?: string;
+    invoiceNumber?: string;
+    ocrConfidence?: number;
+    ocrPasses?: number;
+    usedDevanagari?: boolean;
+    processingMs?: number;
+  };
 }
 
 export type ActiveTab = 'dashboard' | 'transactions' | 'capture' | 'insights' | 'settings';

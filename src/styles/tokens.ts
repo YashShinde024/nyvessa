@@ -1,5 +1,5 @@
 /**
- * Design Tokens — Smart Expense
+ * Design Tokens — Nyvessa
  * Coherent, Calm, Precision Product Design Tokens
  */
 

@@ -58,6 +58,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
   const [accountChoice, setAccountChoice] = useState<'bank' | 'upi' | 'cash' | 'skip'>('bank');
   const [accountName, setAccountName] = useState('');
   const [viewingLegalDoc, setViewingLegalDoc] = useState<'terms' | 'privacy' | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -67,6 +68,12 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
 
   const handleNext = () => {
     triggerHaptic('light');
+    // Terms gate: onboarding must not advance past the legal step without
+    // an explicit user acceptance. No auto-check, no faked acceptance.
+    if (step === totalSteps && !termsAccepted) {
+      triggerHaptic('error');
+      return;
+    }
     if (step < totalSteps) {
       setStep(step + 1);
     } else {
@@ -724,9 +731,44 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                         Privacy & Terms
                       </h2>
                       <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                        By continuing, you agree to the Terms of Use and acknowledge the Privacy Policy.
+                        Your data stays on this device. Optional backups go only to your own Google Drive.
                       </p>
                     </div>
+
+                    {/* Explicit legal acceptance — real checkbox, comfortable
+                        mobile touch target, accessible pressed/focused states.
+                        State survives back/forward navigation within this
+                        onboarding run and resets on a fresh onboarding. */}
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={termsAccepted}
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setTermsAccepted((v) => !v);
+                      }}
+                      className={`w-full min-h-[52px] py-3 px-3.5 rounded-2xl flex items-center gap-3 text-left transition-all cursor-pointer select-none border ${
+                        termsAccepted
+                          ? 'bg-emerald-500/10 border-emerald-500/40'
+                          : 'glass-panel-subtle border-[var(--border-glass)] active:bg-slate-200/60 dark:active:bg-white/[0.08]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`w-6 h-6 rounded-lg shrink-0 flex items-center justify-center border-2 transition-all duration-150 ${
+                          termsAccepted
+                            ? 'bg-emerald-500 border-emerald-500 shadow-sm'
+                            : 'bg-transparent border-slate-300 dark:border-neutral-500'
+                        }`}
+                      >
+                        {termsAccepted && (
+                          <Check className="w-4 h-4 text-white stroke-[3.5]" />
+                        )}
+                      </span>
+                      <span className="text-xs leading-snug text-[var(--text-primary)]">
+                        I agree to the Terms of Use and acknowledge the Privacy Policy.
+                      </span>
+                    </button>
 
                     <div className="space-y-1.5 pt-1">
                       <button
@@ -760,7 +802,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
             <button
               type="button"
               onClick={handleNext}
-              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-all cursor-pointer"
+              disabled={step === totalSteps && !termsAccepted}
+              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
             >
               <span>{step === totalSteps ? 'Get Started' : 'Continue'}</span>
               <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -854,17 +897,28 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
             </div>
 
             <div className="overflow-y-auto pr-1 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed space-y-3">
+              <p className="text-[11px] text-slate-400 dark:text-neutral-500 font-medium">
+                Effective date: 1 September 2026 · Beta review draft · Support: {APP_CONFIG.APP_SUPPORT_EMAIL}
+              </p>
               {viewingLegalDoc === 'terms' ? (
                 <>
-                  <p><strong>1. Local-First Utility:</strong> {APP_CONFIG.APP_NAME} is an offline-first personal finance application developed by {APP_CONFIG.APP_COMPANY_NAME}. All processing occurs directly on your client device.</p>
-                  <p><strong>2. User Responsibility:</strong> You are responsible for safeguarding device PINs, biometrics, and backup passphrases. We do not store or recover passphrases.</p>
-                  <p><strong>3. Disclaimer:</strong> Financial analytics and summaries are informational calculations based on data you enter or import.</p>
+                  <p><strong>1. The Product:</strong> {APP_CONFIG.APP_NAME} (Beta v{APP_CONFIG.APP_VERSION}) is an offline-first personal finance application developed by {APP_CONFIG.APP_COMPANY_NAME}. All core processing occurs directly on your device.</p>
+                  <p><strong>2. Beta Software:</strong> This is a beta release. Features may change, and errors may occur. Do not rely on {APP_CONFIG.APP_NAME} as your sole record of financial activity.</p>
+                  <p><strong>3. Your Responsibility:</strong> You are responsible for safeguarding device PINs, biometrics, and backup passphrases. We do not store or recover passphrases. Losing a backup passphrase means the encrypted backup cannot be restored.</p>
+                  <p><strong>4. Optional Google Drive Backup:</strong> If you connect Google Drive, backups are encrypted on this device before upload and stored in your own Google Drive. Google's handling of that file is governed by Google's own terms and privacy policy.</p>
+                  <p><strong>5. Third-Party Services:</strong> We do not guarantee the availability of any third-party remote services (like Google Drive), which may change or become unavailable.</p>
+                  <p><strong>6. Informational Only:</strong> Financial analytics and summaries are informational calculations based on data you enter or import. Nothing here is financial, legal, or tax advice.</p>
+                  <p><strong>7. Contact:</strong> Questions about these terms: {APP_CONFIG.APP_SUPPORT_EMAIL}</p>
                 </>
               ) : (
                 <>
-                  <p><strong>1. Zero Data Collection:</strong> {APP_CONFIG.APP_NAME} does not transmit your transactions, accounts, receipt images, or financial balances to {APP_CONFIG.APP_COMPANY_NAME} or third-party servers.</p>
-                  <p><strong>2. Storage:</strong> All database records are maintained strictly in local SQLite inside your device sandbox.</p>
-                  <p><strong>3. Optional Backups:</strong> Encrypted backups are encrypted locally with AES-256-GCM using your password before export.</p>
+                  <p><strong>1. What Stays Local:</strong> {APP_CONFIG.APP_NAME} does not transmit your transactions, accounts, receipt images, or financial balances to {APP_CONFIG.APP_COMPANY_NAME} or any server. Financial data is stored in local SQLite inside your device sandbox.</p>
+                  <p><strong>2. Local Profile Data:</strong> Your name, bio, avatar, and preferences are stored locally on the device only.</p>
+                  <p><strong>3. OCR:</strong> Receipt text recognition runs on-device (ML Kit). Receipt images and text are not uploaded anywhere.</p>
+                  <p><strong>4. Optional Google Drive Backup:</strong> Only if you connect your own Google account: an encrypted backup file (AES-256-GCM, encrypted on this device with your passphrase) is uploaded to your Google Drive. We never see the file contents or your passphrase. Google receives your sign-in and may process the upload per its own policies.</p>
+                  <p><strong>5. Permissions:</strong> The app uses the network only for the optional Drive backup. Biometric/PIN unlock and camera/storage access happen locally.</p>
+                  <p><strong>6. No Absolute Security:</strong> We apply strong encryption and device-level protections, but no software can promise absolute security. Use a strong passphrase and keep your device secure.</p>
+                  <p><strong>7. Contact:</strong> Privacy questions: {APP_CONFIG.APP_SUPPORT_EMAIL}</p>
                 </>
               )}
             </div>

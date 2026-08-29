@@ -459,6 +459,19 @@ export class TransactionRepository {
       if (similar) return mapRowToTransaction(similar);
     }
 
+    // 3. Match by Amount + Date (same amount on the same day is a likely
+    // duplicate even when the merchant string differs due to OCR noise)
+    if (amountPaise && params.date) {
+      const sameDay = await SQLiteEngine.queryOne<SQLiteTransactionRow>(
+        `SELECT * FROM transactions 
+         WHERE amount_paise = ? 
+         AND transaction_date = ? 
+         LIMIT 1`,
+        [amountPaise, params.date]
+      );
+      if (sameDay) return mapRowToTransaction(sameDay);
+    }
+
     return null;
   }
 

@@ -6,7 +6,13 @@ type NyvessaNativePlugin = {
   isBiometricAvailable(): Promise<{ status?: string }>;
   authenticateBiometrics(opts: { reason?: string }): Promise<{ success?: boolean; canceled?: boolean; error?: string }>;
   setSecureWindow(opts: { enable?: boolean }): Promise<{ ok?: boolean }>;
-  ocrText(opts: { base64: string }): Promise<{ text?: string }>;
+  ocrReceipt(opts: { uri?: string; base64?: string; maxDim?: number }): Promise<{
+    text?: string;
+    lines?: string[];
+    confidence?: number;
+    usedDevanagari?: boolean;
+    processingMs?: number;
+  }>;
 };
 
 function resolvePlugin(): NyvessaNativePlugin | null {

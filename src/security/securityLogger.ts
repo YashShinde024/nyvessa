@@ -18,13 +18,13 @@ export class SecurityLogger {
 
   public static info(context: string, message: string): void {
     if (this.isDev) {
-      console.info(`[Luma::${context}] ${this.sanitize(message)}`);
+      console.info(`[Nyvessa::${context}] ${this.sanitize(message)}`);
     }
   }
 
   public static warn(context: string, message: string): void {
     if (this.isDev) {
-      console.warn(`[Luma::${context}] ${this.sanitize(message)}`);
+      console.warn(`[Nyvessa::${context}] ${this.sanitize(message)}`);
     }
   }
 
@@ -32,7 +32,7 @@ export class SecurityLogger {
     const errorMsg = errorOrMsg instanceof Error ? errorOrMsg.message : String(errorOrMsg);
     // Always sanitize error message before logging
     if (this.isDev) {
-      console.error(`[Luma::${context}] Error: ${this.sanitize(errorMsg)}`);
+      console.error(`[Nyvessa::${context}] Error: ${this.sanitize(errorMsg)}`);
     }
   }
 }

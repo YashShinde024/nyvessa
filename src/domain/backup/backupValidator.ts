@@ -7,7 +7,7 @@ import {
 
 export class BackupValidator {
   /**
-   * Validates a raw parsed object against the Luma BackupPackage specification.
+   * Validates a raw parsed object against the Nyvessa BackupPackage specification.
    */
   public static validate(pkg: any): BackupValidationResult {
     const errors: string[] = [];

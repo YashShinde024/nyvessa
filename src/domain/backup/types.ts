@@ -58,7 +58,13 @@ export interface BackupPackage {
 }
 
 export interface EncryptedBackupEnvelope {
-  lumaEnvelope: boolean;
+  nyvessaEnvelope: boolean;
+  /**
+   * Legacy format flag kept for backward compatibility with backups created
+   * before the Nyvessa rename. New backups write both flags; validation
+   * accepts either so old encrypted files still restore.
+   */
+  lumaEnvelope?: boolean;
   formatVersion: number;
   appVersion: string;
   createdAt: number;

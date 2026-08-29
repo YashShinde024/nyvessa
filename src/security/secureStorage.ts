@@ -6,7 +6,7 @@ const SECURE_VAULT_KEY = 'luma_secure_auth_vault_v1';
 
 declare global {
   interface Window {
-    __LumaNativeSecurityBridge?: {
+    __NyvessaNativeSecurityBridge?: {
       setItem: (key: string, value: string) => Promise<boolean>;
       getItem: (key: string) => Promise<string | null>;
       deleteItem: (key: string) => Promise<boolean>;

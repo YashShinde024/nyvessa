@@ -1,7 +1,7 @@
 {
-  "name": "Smart Expense",
-  "short_name": "Luma",
-  "description": "Private, offline-first personal financial companion with UPI capture and local intelligence.",
+  "name": "Nyvessa",
+  "short_name": "Nyvessa",
+  "description": "Private, offline-first personal financial companion by NYXEN with UPI capture and local intelligence.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",

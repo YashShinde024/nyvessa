@@ -23,6 +23,11 @@ export const TermsSheet: React.FC<TermsSheetProps> = ({ isOpen, onClose }) => {
       subtitle="Usage conditions and limitations of liability"
     >
       <div className="space-y-4 pb-6">
+        {/* Document Meta */}
+        <div className="text-[11px] text-slate-400 dark:text-neutral-500 font-medium">
+          Effective date: 1 September 2026 · Beta v{APP_CONFIG.APP_VERSION} · Support: {APP_CONFIG.APP_SUPPORT_EMAIL}
+        </div>
+
         {/* Core Notice Card */}
         <div className="glass-card rounded-2xl p-4 space-y-2 border border-[var(--color-accent)]/20 bg-[var(--color-accent)]/[0.04]">
           <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">

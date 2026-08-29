@@ -107,7 +107,7 @@ export class BackupSerializer {
         },
         totalExpensePaise,
         totalIncomePaise,
-        clientIdentifier: 'Luma Financial Mobile Web Client',
+        clientIdentifier: 'Nyvessa Financial Mobile Client',
       },
     };
 

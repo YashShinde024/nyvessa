@@ -1,5 +1,5 @@
 /**
- * Safe Money Utilities for Smart Expense
+ * Safe Money Utilities for Nyvessa
  * All internal financial calculations are performed in integer minor units (Paise)
  * where ₹1.00 = 100 paise.
  */

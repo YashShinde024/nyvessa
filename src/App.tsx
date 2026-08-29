@@ -21,6 +21,7 @@ import { AutoLockManager } from './security/autoLockManager';
 import { ScreenPrivacyManager } from './security/screenPrivacyManager';
 import { AutoLockInterval } from './security/types';
 import { useTranslation } from './i18n/useTranslation';
+import { initGoogleOAuthRedirectHandler } from './domain/backup/googleDriveService';
 
 export default function App() {
   const { t } = useTranslation();
@@ -35,10 +36,11 @@ export default function App() {
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
 
-  // One-time startup: initial data load + share listener + auto-lock lifecycle
+  // One-time startup: initial data load + share listener + OAuth redirect handler + auto-lock lifecycle
   useEffect(() => {
     useTransactionStore.getState().loadAllData();
     const cleanupShareListener = initShareIntentListener();
+    initGoogleOAuthRedirectHandler();
 
     return () => {
       cleanupShareListener();

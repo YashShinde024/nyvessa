@@ -1,69 +1,158 @@
-import type { Auth, User } from 'firebase/auth';
-import firebaseConfig from '../../../firebase-applet-config.json';
-import { DriveBackupFile, GoogleDriveUser } from './types';
+import { GoogleDriveUser, DriveBackupFile } from './types';
 
 // In-memory token storage (never written to localStorage or disk)
 let cachedAccessToken: string | null = null;
+let cachedAccessTokenExpiresAt = 0;
 let cachedUser: GoogleDriveUser | null = null;
 let activeSignInPromise: Promise<{ user: GoogleDriveUser; token: string } | null> | null = null;
 const listeners = new Set<(user: GoogleDriveUser | null, token: string | null) => void>();
+let pendingSignInResolver: ((result: { user: GoogleDriveUser; token: string } | null) => void) | null = null;
+let signInTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
 
 function notifyListeners() {
   listeners.forEach((cb) => cb(cachedUser, cachedAccessToken));
 }
 
 /**
- * Firebase SDK is lazily loaded on first Drive interaction so it stays
- * out of the startup bundle (~200 KB saved on cold start).
+ * Direct Google OAuth 2.0 (implicit token flow) for the Drive API.
+ *
+ * NO Firebase involvement: the user sees Google's own account picker and
+ * consent screen, authenticates THEIR OWN Google account, and the resulting
+ * access token is used against the Drive REST API. The OAuth client must
+ * belong to the Nyvessa Google Cloud project (VITE_GOOGLE_CLIENT_ID).
+ *
+ * Scopes are least-privilege: drive.file (files created by Nyvessa only)
+ * and drive.appdata (hidden app data folder).
  */
-type FirebaseBundle = {
-  auth: Auth;
-  provider: InstanceType<typeof import('firebase/auth')['GoogleAuthProvider']>;
-  signInWithPopup: typeof import('firebase/auth')['signInWithPopup'];
-  GoogleAuthProvider: typeof import('firebase/auth')['GoogleAuthProvider'];
-  signOut: typeof import('firebase/auth')['signOut'];
-};
 
-let firebaseBundlePromise: Promise<FirebaseBundle> | null = null;
+const OAUTH_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
+const OAUTH_USERINFO_ENDPOINT = 'https://www.googleapis.com/oauth2/v3/userinfo';
+const OAUTH_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
+const DRIVE_SCOPES = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.appdata',
+];
 
-async function getFirebase(): Promise<FirebaseBundle> {
-  if (!firebaseBundlePromise) {
-    firebaseBundlePromise = (async () => {
-      const [appMod, authMod] = await Promise.all([
-        import('firebase/app'),
-        import('firebase/auth'),
-      ]);
-      const app = appMod.getApps().length === 0 ? appMod.initializeApp(firebaseConfig) : appMod.getApp();
-      const auth = authMod.getAuth(app);
-      const provider = new authMod.GoogleAuthProvider();
-      provider.addScope('https://www.googleapis.com/auth/drive.file');
-      provider.addScope('https://www.googleapis.com/auth/drive.appdata');
-
-      // Global Auth State Observer
-      authMod.onAuthStateChanged(auth, async (user: User | null) => {
-        if (user) {
-          cachedUser = {
-            email: user.email || 'user@google.com',
-            displayName: user.displayName || undefined,
-            photoUrl: user.photoURL || undefined,
-          };
-        } else {
-          cachedAccessToken = null;
-          cachedUser = null;
-        }
-        notifyListeners();
-      });
-
-      return {
-        auth,
-        provider,
-        signInWithPopup: authMod.signInWithPopup,
-        GoogleAuthProvider: authMod.GoogleAuthProvider,
-        signOut: authMod.signOut,
-      };
-    })();
+function isNativeAndroid(): boolean {
+  try {
+    const cap = (window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string };
+    }).Capacitor;
+    return Boolean(cap?.isNativePlatform?.()) && cap?.getPlatform?.() === 'android';
+  } catch {
+    return false;
   }
-  return firebaseBundlePromise;
+}
+
+function getClientId(): string | null {
+  const env = (import.meta as unknown as { env?: Record<string, string> }).env || {};
+  const clientId = env.VITE_GOOGLE_CLIENT_ID;
+  return clientId && clientId.trim() ? clientId.trim() : null;
+}
+
+function buildRedirectUri(): string {
+  if (isNativeAndroid()) {
+    // Deep link handled by MainActivity and forwarded into the WebView
+    return 'in.nyxen.nyvessa://oauth2redirect';
+  }
+  return `${window.location.origin}/oauth2redirect`;
+}
+
+function createRandomState(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function fetchUserInfo(accessToken: string): Promise<GoogleDriveUser> {
+  const res = await fetch(OAUTH_USERINFO_ENDPOINT, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    return { email: 'Google account' };
+  }
+  const info = await res.json();
+  return {
+    email: info.email || 'Google account',
+    displayName: info.name || undefined,
+    photoUrl: info.picture || undefined,
+  };
+}
+
+function consumeOAuthRedirectFromUrl(): { token: string; expiresIn: number } | null {
+  try {
+    const hash = window.location.hash || '';
+    const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+    const token = params.get('access_token');
+    const expiresIn = parseInt(params.get('expires_in') || '0', 10);
+    if (token) {
+      // Clean the URL so the token is not re-consumed or linger in history
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+      return { token, expiresIn };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/**
+ * Boot-time hook: on web, the OAuth redirect lands on the app URL with the
+ * token in the URL fragment. Consumes it and completes any in-flight sign-in.
+ */
+export function initGoogleOAuthRedirectHandler(): void {
+  if (typeof window === 'undefined') return;
+
+  const handleRedirect = (raw: string) => {
+    try {
+      const fragment = raw.includes('#') ? raw.slice(raw.indexOf('#') + 1) : raw;
+      const params = new URLSearchParams(fragment);
+      const token = params.get('access_token');
+      const expiresIn = parseInt(params.get('expires_in') || '3600', 10);
+      const error = params.get('error');
+
+      if (signInTimeoutHandle) {
+        clearTimeout(signInTimeoutHandle);
+        signInTimeoutHandle = null;
+      }
+
+      if (!token) {
+        if (pendingSignInResolver) {
+          pendingSignInResolver(null);
+          pendingSignInResolver = null;
+        }
+        if (error && import.meta.env.DEV) {
+          console.warn('Google OAuth redirect error:', error);
+        }
+        return;
+      }
+
+      cachedAccessToken = token;
+      cachedAccessTokenExpiresAt = Date.now() + expiresIn * 1000;
+
+      void (async () => {
+        cachedUser = await fetchUserInfo(token);
+        notifyListeners();
+        if (pendingSignInResolver) {
+          pendingSignInResolver({ user: cachedUser, token });
+          pendingSignInResolver = null;
+        }
+      })();
+    } catch (err) {
+      if (import.meta.env.DEV) {
+        console.warn('OAuth redirect handling failed:', err);
+      }
+    }
+  };
+
+  // Native: MainActivity forwards the deep-link URL into the WebView
+  (window as unknown as { __handleNyvessaOAuthRedirect?: (raw: string) => void }).__handleNyvessaOAuthRedirect = handleRedirect;
+
+  // Web: consume the URL fragment on boot
+  const fromUrl = consumeOAuthRedirectFromUrl();
+  if (fromUrl) {
+    handleRedirect(`#access_token=${fromUrl.token}&expires_in=${fromUrl.expiresIn}`);
+  }
 }
 
 export class GoogleDriveService {
@@ -98,106 +187,125 @@ export class GoogleDriveService {
    * Returns current active access token.
    */
   public static getAccessToken(): string | null {
+    if (cachedAccessToken && cachedAccessTokenExpiresAt && Date.now() > cachedAccessTokenExpiresAt) {
+      cachedAccessToken = null;
+      notifyListeners();
+      return null;
+    }
     return cachedAccessToken;
   }
 
   /**
-   * Connects to Google Drive using Google OAuth popup.
-   * Gracefully handles popup closure or cancellation without throwing disruptive errors.
+   * Connects to Google Drive using direct Google OAuth.
+   * The user picks THEIR OWN Google account in Google's account picker.
+   * Returns null if the user cancelled or no redirect arrived.
    */
   public static async connect(): Promise<{ user: GoogleDriveUser; token: string } | null> {
     if (!this.isOnline()) {
       throw new Error(
-        'Google Drive requires an active internet connection. Please check your network and try again.'
+        'Google Drive unavailable offline. Your local data is still available — reconnect when you have internet.'
       );
     }
 
-    // Reuse existing in-flight sign-in promise to avoid conflicting popups
+    // Reuse existing in-flight sign-in promise to avoid conflicting flows
     if (activeSignInPromise) {
       return activeSignInPromise;
     }
 
-    activeSignInPromise = (async () => {
-      try {
-        const fb = await getFirebase();
-        const result = await fb.signInWithPopup(fb.auth, fb.provider);
-        const credential = fb.GoogleAuthProvider.credentialFromResult(result);
+    const clientId = getClientId();
+    if (!clientId) {
+      throw new Error(
+        'Google Drive is not configured in this build of Nyvessa. Add VITE_GOOGLE_CLIENT_ID (Nyvessa OAuth client) to the build environment.'
+      );
+    }
 
-        if (!credential?.accessToken) {
-          throw new Error('Failed to acquire Google Drive access token from authentication.');
-        }
+    activeSignInPromise = new Promise<{ user: GoogleDriveUser; token: string } | null>((resolve) => {
+      pendingSignInResolver = resolve;
 
-        cachedAccessToken = credential.accessToken;
-        cachedUser = {
-          email: result.user.email || 'user@google.com',
-          displayName: result.user.displayName || undefined,
-          photoUrl: result.user.photoURL || undefined,
-        };
+      const state = createRandomState();
+      const redirectUri = buildRedirectUri();
+      const authUrl =
+        `${OAUTH_AUTH_ENDPOINT}?client_id=${encodeURIComponent(clientId)}` +
+        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+        `&response_type=token` +
+        `&scope=${encodeURIComponent(DRIVE_SCOPES.join(' '))}` +
+        `&include_granted_scopes=true` +
+        `&prompt=select_account` +
+        `&state=${state}`;
 
-        notifyListeners();
-        return { user: cachedUser, token: cachedAccessToken };
-      } catch (err: any) {
-        const code = err?.code || '';
-        // Normal user actions: window closed or superseded by new click
-        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-          return null;
-        }
+      // Resolve once the redirect handler fires (or on timeout / explicit cancel)
+      signInTimeoutHandle = setTimeout(() => {
+        pendingSignInResolver = null;
+        resolve(null);
+      }, 180_000);
 
-        if (code === 'auth/popup-blocked') {
-          throw new Error(
-            'Pop-up window was blocked by your browser. Please allow pop-ups for this site and try again.'
-          );
-        }
-
-        if (import.meta.env.DEV) {
-          console.warn('Google Drive sign-in notice:', err?.message || err);
-        }
-        throw new Error(
-          err?.message || 'Authentication with Google failed. Please check permissions.'
-        );
-      } finally {
-        activeSignInPromise = null;
+      if (isNativeAndroid()) {
+        // Opens the system browser / Custom Tab with Google's own account picker
+        window.open(authUrl, '_blank');
+      } else {
+        // Web/preview: full-page navigation; token returns via URL fragment
+        window.location.href = authUrl;
       }
-    })();
+    }).finally(() => {
+      activeSignInPromise = null;
+      if (signInTimeoutHandle) {
+        clearTimeout(signInTimeoutHandle);
+        signInTimeoutHandle = null;
+      }
+    });
 
     return activeSignInPromise;
   }
 
   /**
-   * Disconnects from Google Drive, clearing in-memory tokens.
-   * Retains all local data intact.
+   * Explicit cancel for the in-flight sign-in (e.g. user closes the sheet).
    */
-  public static async disconnect(): Promise<void> {
-    try {
-      if (firebaseBundlePromise) {
-        const fb = await getFirebase();
-        await fb.signOut(fb.auth);
-      }
-    } catch (err) {
-      if (import.meta.env.DEV) {
-        console.warn('Google sign-out error:', err);
-      }
-    } finally {
-      cachedAccessToken = null;
-      cachedUser = null;
-      notifyListeners();
+  public static cancelSignIn(): void {
+    if (pendingSignInResolver) {
+      pendingSignInResolver(null);
+      pendingSignInResolver = null;
     }
   }
 
   /**
-   * Lists all encrypted backup files created by Luma in the user's Google Drive.
+   * Disconnects from Google Drive, clears in-memory tokens and revokes the
+   * Google grant. All local data remains intact.
+   */
+  public static async disconnect(): Promise<void> {
+    const token = cachedAccessToken;
+    cachedAccessToken = null;
+    cachedUser = null;
+    notifyListeners();
+
+    if (token) {
+      try {
+        await fetch(OAUTH_REVOKE_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `token=${encodeURIComponent(token)}`,
+        });
+      } catch (err) {
+        if (import.meta.env.DEV) {
+          console.warn('Google token revoke notice:', err);
+        }
+      }
+    }
+  }
+
+  /**
+   * Lists all encrypted backup files created by Nyvessa in the user's Drive.
+   * Legacy prefixes (Nyessa/Luma) are included so older backups still list.
    */
   public static async listBackups(): Promise<DriveBackupFile[]> {
     if (!this.isOnline()) {
       throw new Error('Google Drive requires an active internet connection to list backups.');
     }
 
-    const token = cachedAccessToken;
+    const token = this.getAccessToken();
     if (!token) {
       throw new Error('Google Drive is not connected. Please connect your Google account first.');
     }
 
-    // Include the legacy 'Nyessa_Backup_' prefix so backups created before the rename still list
     const query = encodeURIComponent("(name contains 'Nyvessa_Backup_' or name contains 'Nyessa_Backup_' or name contains 'Luma_Backup_') and trashed = false");
     const fields = encodeURIComponent('files(id, name, size, createdTime, modifiedTime)');
     const url = `https://www.googleapis.com/drive/v3/files?q=${query}&fields=${fields}&orderBy=createdTime%20desc&pageSize=20`;
@@ -253,7 +361,7 @@ export class GoogleDriveService {
   }
 
   /**
-   * Uploads an encrypted backup file to the user's Google Drive using multipart upload.
+   * Uploads an encrypted backup file to the user's own Google Drive using multipart upload.
    */
   public static async uploadBackup(
     fileName: string,
@@ -263,7 +371,7 @@ export class GoogleDriveService {
       throw new Error('Google Drive requires an active internet connection to upload backups.');
     }
 
-    const token = cachedAccessToken;
+    const token = this.getAccessToken();
     if (!token) {
       throw new Error('Google Drive is not connected. Please connect your Google account first.');
     }
@@ -275,7 +383,7 @@ export class GoogleDriveService {
     const metadata = {
       name: fileName,
       mimeType: 'application/octet-stream',
-      description: 'Luma Encrypted Financial Backup',
+      description: 'Nyvessa Encrypted Financial Backup',
     };
 
     const multipartRequestBody =
@@ -331,7 +439,7 @@ export class GoogleDriveService {
       throw new Error('Google Drive requires an active internet connection to download backups.');
     }
 
-    const token = cachedAccessToken;
+    const token = this.getAccessToken();
     if (!token) {
       throw new Error('Google Drive is not connected. Please connect your Google account first.');
     }
@@ -356,14 +464,14 @@ export class GoogleDriveService {
   }
 
   /**
-   * Deletes a specific backup file created by Luma from the user's Google Drive.
+   * Deletes a specific backup file from the user's Google Drive.
    */
   public static async deleteBackup(fileId: string): Promise<void> {
     if (!this.isOnline()) {
       throw new Error('Google Drive requires an active internet connection to delete backups.');
     }
 
-    const token = cachedAccessToken;
+    const token = this.getAccessToken();
     if (!token) {
       throw new Error('Google Drive is not connected. Please connect your Google account first.');
     }

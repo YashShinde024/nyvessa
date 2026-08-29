@@ -2,8 +2,7 @@ package in.nyxen.nyvessa;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.os.Build;
+import android.net.Uri;
 import android.util.Base64;
 import android.view.WindowManager;
 
@@ -25,7 +24,6 @@ import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
-import java.io.ByteArrayOutputStream;
 import java.security.KeyStore;
 import java.util.concurrent.Executor;
 
@@ -228,59 +226,224 @@ public class NyvessaNativePlugin extends Plugin {
 
     // ---------------- On-device OCR (Google ML Kit Text Recognition v2) ----------------
 
-    @PluginMethod
-    public void ocrText(PluginCall call) {
-        String base64 = call.getString("base64");
-        if (base64 == null || base64.isEmpty()) {
-            call.reject("base64 image data required");
-            return;
-        }
-        // Strip data URL prefix if present
-        int commaIdx = base64.indexOf(',');
-        if (commaIdx >= 0 && base64.startsWith("data:")) {
-            base64 = base64.substring(commaIdx + 1);
-        }
+    private static volatile TextRecognizer latinRecognizer = null;
+    private static volatile TextRecognizer devanagariRecognizer = null;
 
-        byte[] imageBytes;
+    private static TextRecognizer getLatinRecognizer() {
+        if (latinRecognizer == null) {
+            synchronized (NyvessaNativePlugin.class) {
+                if (latinRecognizer == null) {
+                    latinRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                }
+            }
+        }
+        return latinRecognizer;
+    }
+
+    private static TextRecognizer getDevanagariRecognizer() {
+        if (devanagariRecognizer == null) {
+            synchronized (NyvessaNativePlugin.class) {
+                if (devanagariRecognizer == null) {
+                    devanagariRecognizer = TextRecognition.getClient(
+                            new com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions.Builder().build());
+                }
+            }
+        }
+        return devanagariRecognizer;
+    }
+
+    private static class PassResult {
+        String text = "";
+        float confidence = 0f;
+        Bitmap source;
+    }
+
+    private static PassResult runRecognition(TextRecognizer recognizer, Bitmap bitmap) {
+        PassResult result = new PassResult();
+        result.source = bitmap;
         try {
-            imageBytes = Base64.decode(base64, Base64.DEFAULT);
-        } catch (IllegalArgumentException e) {
-            call.reject("Invalid base64 image");
+            InputImage image = InputImage.fromBitmap(bitmap, 0);
+            com.google.android.gms.tasks.Task<com.google.mlkit.vision.text.Text> task = recognizer.process(image);
+            com.google.mlkit.vision.text.Text visionText =
+                    com.google.android.gms.tasks.Tasks.await(task, 25, java.util.concurrent.TimeUnit.SECONDS);
+            if (visionText != null) {
+                result.text = visionText.getText() == null ? "" : visionText.getText().trim();
+            }
+        } catch (Exception e) {
+            result.text = "";
+        }
+        result.confidence = OcrEngine.estimateTextConfidence(result.text);
+        return result;
+    }
+
+    /**
+     * Receipt OCR entry point. Accepts a local content/file URI (preferred) or
+     * a JPEG base64 payload. Runs a bounded multi-pass pipeline:
+     * 1) scaled original  2) grayscale + contrast stretch + sharpen
+     * 3) adaptive threshold (auto-invert for thermal) with rotation rescue.
+     */
+    @PluginMethod
+    public void ocrReceipt(PluginCall call) {
+        String base64 = call.getString("base64");
+        String uriStr = call.getString("uri");
+        Integer maxDim = call.getInt("maxDim", 2048);
+        if (maxDim == null || maxDim < 640) maxDim = 2048;
+        if (maxDim > 2560) maxDim = 2560;
+
+        if ((base64 == null || base64.isEmpty()) && (uriStr == null || uriStr.isEmpty())) {
+            call.reject("base64 image or uri required");
             return;
         }
 
-        Bitmap bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.length);
-        if (bitmap == null) {
-            call.reject("Could not decode image");
-            return;
-        }
-        if (bitmap.getConfig() != Bitmap.Config.ARGB_8888 && !bitmap.isMutable()) {
-            Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
-            bitmap.recycle();
-            bitmap = copy;
-        }
+        long startMs = android.os.SystemClock.elapsedRealtime();
+        Bitmap ownedBest = null;
+        try {
+            Bitmap original;
+            if (uriStr != null && !uriStr.isEmpty()) {
+                original = OcrEngine.decodeScaledUri(getContext(), Uri.parse(uriStr), maxDim);
+            } else {
+                int commaIdx = base64.indexOf(',');
+                if (commaIdx >= 0 && base64.startsWith("data:")) {
+                    base64 = base64.substring(commaIdx + 1);
+                }
+                byte[] imageBytes;
+                try {
+                    imageBytes = Base64.decode(base64, Base64.DEFAULT);
+                } catch (IllegalArgumentException e) {
+                    call.reject("Invalid base64 image");
+                    return;
+                }
+                original = OcrEngine.decodeScaledBytes(imageBytes, maxDim);
+            }
+            if (original == null) {
+                call.reject("Could not decode image");
+                return;
+            }
 
-        InputImage image = InputImage.fromBitmap(bitmap, 0);
-        TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            ownedBest = original;
+            String bestText = "";
+            float bestConf = 0f;
 
-        final Bitmap bmpRef = bitmap;
-        recognizer.process(image)
-                .addOnSuccessListener(visionText -> {
-                    StringBuilder sb = new StringBuilder();
-                    for (com.google.mlkit.vision.text.Text.TextBlock block : visionText.getTextBlocks()) {
-                        sb.append(block.getText());
-                        sb.append('\n');
+            TextRecognizer latin = getLatinRecognizer();
+            PassResult pass1 = runRecognition(latin, original);
+            bestText = pass1.text;
+            bestConf = pass1.confidence;
+
+            if (bestConf < 0.72f) {
+                Bitmap gray = OcrEngine.toGrayscaleContrastStretch(copyOf(original));
+                try {
+                    Bitmap pass2 = OcrEngine.sharpen(copyOf(gray));
+                    PassResult r2 = runRecognition(latin, pass2);
+                    if (r2.confidence > bestConf) {
+                        ownedBest.recycle();
+                        ownedBest = pass2;
+                        bestText = r2.text;
+                        bestConf = r2.confidence;
+                    } else {
+                        pass2.recycle();
                     }
-                    JSObject ret = new JSObject();
-                    ret.put("text", sb.toString().trim());
-                    recognizer.close();
-                    bmpRef.recycle();
-                    call.resolve(ret);
-                })
-                .addOnFailureListener(e -> {
-                    recognizer.close();
-                    bmpRef.recycle();
-                    call.reject("ML Kit OCR failed: " + e.getMessage());
-                });
+
+                    if (bestConf < 0.72f) {
+                        Bitmap pass3 = OcrEngine.adaptiveThreshold(copyOf(gray), 41, 8);
+                        PassResult r3 = runRecognition(latin, pass3);
+                        if (r3.confidence > bestConf) {
+                            ownedBest.recycle();
+                            ownedBest = pass3;
+                            bestText = r3.text;
+                            bestConf = r3.confidence;
+                        } else {
+                            pass3.recycle();
+                        }
+                    }
+                } finally {
+                    gray.recycle();
+                }
+            }
+
+            // Rotation rescue: virtually no text recognized -> try 90/270
+            if (bestText.length() < 12) {
+                Bitmap rotatedWinner = null;
+                String rotatedText = bestText;
+                float rotatedConf = bestConf;
+                for (float angle : new float[]{90f, 270f}) {
+                    Bitmap rotated = OcrEngine.rotate(copyOf(ownedBest), angle);
+                    PassResult r = runRecognition(latin, rotated);
+                    if (r.text.length() > rotatedText.length()) {
+                        if (rotatedWinner != null) rotatedWinner.recycle();
+                        rotatedWinner = rotated;
+                        rotatedText = r.text;
+                        rotatedConf = r.confidence;
+                    } else {
+                        rotated.recycle();
+                    }
+                }
+                if (rotatedWinner != null) {
+                    ownedBest.recycle();
+                    ownedBest = rotatedWinner;
+                    bestText = rotatedText;
+                    bestConf = rotatedConf;
+                }
+            }
+
+            // Devanagari (Hindi/Marathi) support: re-recognize the best frame
+            // when Devanagari codepoints are present, merge recovered lines.
+            boolean usedDevanagari = false;
+            if (OcrEngine.containsDevanagari(bestText)) {
+                Bitmap devCopy = copyOf(ownedBest);
+                PassResult devResult;
+                try {
+                    devResult = runRecognition(getDevanagariRecognizer(), devCopy);
+                } catch (Throwable t) {
+                    devCopy.recycle();
+                    devResult = null;
+                }
+                if (devResult != null) {
+                    usedDevanagari = true;
+                    devCopy.recycle();
+                    if (devResult.text.length() > 0) {
+                        java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>();
+                        for (String l : bestText.split("\n")) {
+                            String t = l.trim();
+                            if (!t.isEmpty()) merged.add(t);
+                        }
+                        for (String l : devResult.text.split("\n")) {
+                            String t = l.trim();
+                            if (!t.isEmpty()) merged.add(t);
+                        }
+                        StringBuilder sb = new StringBuilder();
+                        for (String l : merged) {
+                            if (sb.length() > 0) sb.append('\n');
+                            sb.append(l);
+                        }
+                        bestText = sb.toString();
+                        bestConf = OcrEngine.estimateTextConfidence(bestText);
+                    }
+                }
+            }
+
+            JSObject ret = new JSObject();
+            ret.put("text", bestText);
+            com.getcapacitor.JSArray linesArr = new com.getcapacitor.JSArray();
+            for (String l : bestText.split("\n")) {
+                String t = l.trim();
+                if (!t.isEmpty()) linesArr.put(t);
+            }
+            ret.put("lines", linesArr);
+            ret.put("confidence", Math.round(bestConf * 100f) / 100.0);
+            ret.put("usedDevanagari", usedDevanagari);
+            ret.put("processingMs", android.os.SystemClock.elapsedRealtime() - startMs);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("OCR failed: " + t.getMessage());
+        } finally {
+            if (ownedBest != null) {
+                ownedBest.recycle();
+                ownedBest = null;
+            }
+        }
+    }
+
+    private static Bitmap copyOf(Bitmap src) {
+        return src.copy(Bitmap.Config.ARGB_8888, false);
     }
 }
