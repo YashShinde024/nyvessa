@@ -1,6 +1,7 @@
 import { Transaction, Category, Account } from '../types';
 import { formatCurrencyAmount } from '../constants/currencies';
 import { APP_CONFIG } from '../constants/appConfig';
+import { getNativePlugin } from '../native/nativeBridge';
 
 /**
  * Escapes user/statement-derived text before embedding into the report HTML.
@@ -471,16 +472,54 @@ export class PdfReportGenerator {
   }
 
   /**
-   * Opens print/share dialog for the financial report.
+   * Exports the financial report.
+   *
+   * Android (primary runtime): writes the HTML report into the app cache and
+   * opens the SYSTEM SHARE SHEET via the native plugin (ACTION_SEND with a
+   * FileProvider URI). blob: URLs and window.print() do not work inside the
+   * Android WebView, so a native path is mandatory for a working export.
+   *
+   * Web preview: opens the report in a new tab with a print dialog, falling
+   * back to a download when pop-ups are blocked.
    */
   public static async exportReport(params: ReportGenerationParams): Promise<void> {
     const html = this.generateReportHtml(params);
 
-    // Create a Blob from the HTML report
+    const isAndroid =
+      typeof window !== 'undefined' &&
+      Boolean(
+        (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+      );
+
+    if (isAndroid) {
+      const native = getNativePlugin();
+      if (!native) {
+        throw new Error('Native bridge unavailable — cannot export the report on Android.');
+      }
+      const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
+      const path = `reports/Nyvessa_Report_${params.startDate}_to_${params.endDate}.html`;
+      await Filesystem.writeFile({
+        path,
+        directory: Directory.Cache,
+        data: html,
+        encoding: Encoding.UTF8,
+        recursive: true,
+      });
+      const res = await native.shareFile({
+        path,
+        mime: 'text/html',
+        title: `Nyvessa Report ${params.startDate} → ${params.endDate}`,
+      });
+      if (!res?.ok) {
+        throw new Error('Could not open the Android share sheet for the report.');
+      }
+      return;
+    }
+
+    // Web preview path
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
 
-    // For Android webview / browser print / save
     const printWindow = window.open(url, '_blank');
     if (printWindow) {
       printWindow.onload = () => {
@@ -492,7 +531,6 @@ export class PdfReportGenerator {
         }
       };
     } else {
-      // Fallback: download HTML/PDF view file
       const a = document.createElement('a');
       a.href = url;
       a.download = `Nyvessa_Report_${params.startDate}_to_${params.endDate}.html`;

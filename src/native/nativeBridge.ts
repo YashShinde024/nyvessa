@@ -13,6 +13,7 @@ type NyvessaNativePlugin = {
     usedDevanagari?: boolean;
     processingMs?: number;
   }>;
+  shareFile(opts: { path: string; mime?: string; title?: string }): Promise<{ ok?: boolean }>;
 };
 
 function resolvePlugin(): NyvessaNativePlugin | null {
@@ -21,6 +22,7 @@ function resolvePlugin(): NyvessaNativePlugin | null {
     Capacitor?: {
       Plugins?: Record<string, unknown>;
       isNativePlatform?: () => boolean;
+      getPlatform?: () => string;
     };
   }).Capacitor;
   const plugin = cap?.Plugins?.NyvessaNative;
@@ -44,4 +46,31 @@ export function isNativeAndroid(): boolean {
   } catch {
     return false;
   }
+}
+
+let warnedAboutMissingPlugin = false;
+
+/**
+ * Authoritative Android capability check.
+ *
+ * True only when the app runs inside the Android Capacitor container AND the
+ * NyvessaNative plugin is actually registered. Android-critical features
+ * (OCR, biometrics, secure storage, secure window) must gate on this instead
+ * of silently degrading to browser behaviour.
+ */
+export function isAndroidNativeReady(): boolean {
+  if (!isNativeAndroid()) return false;
+  const plugin = resolvePlugin();
+  if (plugin) return true;
+
+  if (import.meta.env.DEV && !warnedAboutMissingPlugin) {
+    warnedAboutMissingPlugin = true;
+    // eslint-disable-next-line no-console
+    console.error(
+      '[Nyvessa] Running on Android but NyvessaNative plugin is not registered. ' +
+      'Native features (OCR, biometrics, Keystore) are unavailable. ' +
+      'Check MainActivity registerPlugin() and the installed APK build.'
+    );
+  }
+  return false;
 }

@@ -76,12 +76,18 @@ export const SettingsScreen: React.FC = () => {
   const [isTermsSheetOpen, setIsTermsSheetOpen] = useState(false);
   const [isProfileSheetOpen, setIsProfileSheetOpen] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [biometricStatusMessage, setBiometricStatusMessage] = useState('Checking device…');
   const [googleUser, setGoogleUser] = useState(GoogleDriveService.getCurrentUser());
   const [latestDriveBackup, setLatestDriveBackup] = useState<DriveBackupFile | null>(null);
 
   useEffect(() => {
     BiometricService.checkAvailability().then((status) => {
       setBiometricAvailable(status.isAvailable);
+      setBiometricStatusMessage(
+        status.isAvailable
+          ? 'Fingerprint or Face Unlock'
+          : 'Not available — set up biometrics in Android settings'
+      );
     });
 
     const unsubscribe = GoogleDriveService.subscribe((user) => {
@@ -97,6 +103,41 @@ export const SettingsScreen: React.FC = () => {
 
     return unsubscribe;
   }, []);
+
+  /**
+   * Biometric toggle uses the REAL native flow: availability check →
+   * require a PIN fallback → live BiometricPrompt test → only then persist
+   * the setting. A failed/cancelled prompt never enables the feature.
+   */
+  const handleBiometricToggle = async (enabled: boolean) => {
+    triggerHaptic('light');
+    if (!enabled) {
+      updateSettings({ isBiometricEnabled: false });
+      showToast('Biometric unlock disabled');
+      return;
+    }
+
+    const hasPin = await SecureStorage.hasConfiguredPin();
+    if (!hasPin) {
+      showToast('Set an App Lock PIN first — biometrics need a PIN fallback');
+      return;
+    }
+
+    const status = await BiometricService.checkAvailability();
+    if (!status.isAvailable) {
+      showToast('Biometrics unavailable on this device');
+      return;
+    }
+
+    const test = await BiometricService.authenticate('Confirm to enable biometric unlock');
+    if (!test.success) {
+      showToast(test.error || 'Biometric setup cancelled');
+      return;
+    }
+
+    updateSettings({ isBiometricEnabled: true });
+    showToast('Biometric unlock enabled');
+  };
 
   const handleToggleAppLock = async (enabled: boolean) => {
     triggerHaptic('light');
@@ -286,15 +327,14 @@ export const SettingsScreen: React.FC = () => {
                     Biometric Unlock
                   </div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    {biometricAvailable ? 'Fingerprint or Face Unlock' : 'Device biometrics'}
+                    {biometricStatusMessage}
                   </div>
                 </div>
               </div>
               <Switch
                 checked={settings.isBiometricEnabled}
                 onChange={(checked) => {
-                  triggerHaptic('light');
-                  updateSettings({ isBiometricEnabled: checked });
+                  void handleBiometricToggle(checked);
                 }}
               />
             </div>

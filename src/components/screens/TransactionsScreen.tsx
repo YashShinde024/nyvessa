@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { formatINR, formatTime } from '../../utils/formatters';
+import { useActiveCurrency } from '../../utils/useActiveCurrency';
 import { Transaction, SortOption, TransactionFilter } from '../../types';
 import { FilterSheet } from '../selectors/FilterSheet';
 import { SortSheet } from '../selectors/SortSheet';
@@ -25,8 +26,9 @@ const RENDER_LIMIT_STEP = 120;
 const TransactionRow = React.memo<{
   tx: Transaction;
   categoryName?: string;
+  currency: string;
   onSelect: (tx: Transaction) => void;
-}>(({ tx, categoryName, onSelect }) => {
+}>(({ tx, categoryName, currency, onSelect }) => {
   const isIncome = tx.type === 'income';
   const isTransfer = tx.type === 'transfer';
 
@@ -81,6 +83,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
   const isLoading = useTransactionStore((s) => s.isLoading);
+  // Currency subscription re-formats all amounts when Settings > Currency changes
+  const currency = useActiveCurrency();
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -456,8 +460,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   )}
                 </div>
 
-                {/* Elegant Timeline Rows (Strong financial typography) */}
-                <div className="glass-elevated rounded-3xl px-4 py-1 divide-y divide-slate-100 dark:divide-white/[0.04]">
+                {/* Elegant Timeline Rows (Strong financial typography).
+                    glass-card (not glass-elevated): the list can contain
+                    dozens of groups — blur surfaces here kill scroll FPS. */}
+                <div className="glass-card rounded-3xl px-4 py-1 divide-y divide-slate-100 dark:divide-white/[0.04]">
                   {group.items.map((tx) => {
                     if (!tx) return null;
                     return (
@@ -465,6 +471,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                         key={tx.id}
                         tx={tx}
                         categoryName={tx.categoryId ? categoryMap.get(tx.categoryId) : undefined}
+                        currency={currency}
                         onSelect={handleSelect}
                       />
                     );

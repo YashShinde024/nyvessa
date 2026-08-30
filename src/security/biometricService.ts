@@ -1,19 +1,23 @@
 import { BiometricStatus } from './types';
-import { getNativePlugin } from '../native/nativeBridge';
+import { getNativePlugin, isAndroidNativeReady } from '../native/nativeBridge';
 
 /**
  * Biometric Authentication Service.
- * Uses native Android BiometricPrompt via the NyvessaNative Capacitor plugin.
- * Falls back to the WebAuthn Platform Authenticator on web only.
+ *
+ * Android (primary runtime): native BiometricPrompt via the NyvessaNative
+ * Capacitor plugin. There is NO WebAuthn fallback on Android — if the native
+ * plugin is missing that is a build bug and must surface as an error.
+ *
+ * WebAuthn Platform Authenticator is used only in the browser preview.
  */
 export class BiometricService {
   /**
    * Checks if Biometrics are supported & enrolled on the current device.
    */
   public static async checkAvailability(): Promise<BiometricStatus> {
-    // 1. Native Android BiometricPrompt
-    const native = getNativePlugin();
-    if (native) {
+    // 1. Native Android BiometricPrompt (primary runtime)
+    if (isAndroidNativeReady()) {
+      const native = getNativePlugin()!;
       try {
         const res = await native.isBiometricAvailable();
         const status = res.status || 'unknown';
@@ -23,8 +27,14 @@ export class BiometricService {
           enrolled: status === 'available',
         };
       } catch {
-        // fall through to WebAuthn
+        return { isAvailable: false, biometryType: 'none', enrolled: false };
       }
+    }
+
+    // Android without the native plugin = broken build, not a web device.
+    if (typeof window !== 'undefined' &&
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) {
+      return { isAvailable: false, biometryType: 'none', enrolled: false };
     }
 
     // 2. WebAuthn Platform Authenticator (web preview only)
@@ -58,9 +68,9 @@ export class BiometricService {
    * Prompts user for Biometric authentication.
    */
   public static async authenticate(reason = 'Unlock Nyvessa'): Promise<{ success: boolean; error?: string }> {
-    // 1. Native Android BiometricPrompt
-    const native = getNativePlugin();
-    if (native) {
+    // 1. Native Android BiometricPrompt (primary runtime)
+    if (isAndroidNativeReady()) {
+      const native = getNativePlugin()!;
       try {
         const result = await native.authenticateBiometrics({ reason });
         if (result.success) {
@@ -71,6 +81,12 @@ export class BiometricService {
         const message = err instanceof Error ? err.message : 'Native biometric error';
         return { success: false, error: message };
       }
+    }
+
+    // Android without the native plugin = build bug; do not fake success
+    if (typeof window !== 'undefined' &&
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) {
+      return { success: false, error: 'Native security plugin unavailable on this Android build' };
     }
 
     // 2. WebAuthn Platform Authenticator (web preview only)

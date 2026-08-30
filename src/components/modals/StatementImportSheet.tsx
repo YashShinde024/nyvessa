@@ -157,8 +157,10 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
 
   /**
    * Load synthetic bank statement samples for testing & demonstration.
+   * Hard-gated to development builds only — never available in production.
    */
   const handleLoadSample = async (format: 'hdfc_csv' | 'sbi_csv' | 'axis_csv' | 'icici_xlsx') => {
+    if (!import.meta.env.DEV) return;
     const sampleFile = await createSampleStatementFile(format);
     processFile(sampleFile);
   };
@@ -429,7 +431,9 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
             <span>100% On-Device & Private. Statements are parsed in memory and saved to your local SQLite database.</span>
           </div>
 
-          {/* Quick 1-Tap Sample Statements for Instant Testing */}
+          {/* Quick 1-Tap Sample Statements — development builds only.
+              Production must never ship fake statement data (mission §44). */}
+          {import.meta.env.DEV && (
           <div className="space-y-2 pt-2">
             <div className="text-[11px] font-semibold tracking-wider text-slate-500 dark:text-neutral-400 uppercase">
               Or Try a Sample Bank Statement:
@@ -492,6 +496,7 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
               </button>
             </div>
           </div>
+          )}
         </div>
       )}
 

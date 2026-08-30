@@ -52,8 +52,11 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
   const [isPreparingImage, setIsPreparingImage] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const lastOcrBlobRef = useRef<Blob | null>(null);
-  const paymentSamples = PARSER_FIXTURES.slice(0, 3);
+  // Sample snippets are developer aids only — they must never render in a
+  // production build (zero fake financial content in release, mission §44).
+  const paymentSamples = import.meta.env.DEV ? PARSER_FIXTURES.slice(0, 3) : [];
 
   const handleExtractUPI = async (textToParse: string) => {
     if (!textToParse.trim()) return;
@@ -308,22 +311,49 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
               </div>
             </div>
 
-            {/* Scan Receipt */}
+            {/* Scan Receipt: direct camera + gallery picker */}
             <div
-              onClick={() => {
-                triggerHaptic('selection');
-                fileInputRef.current?.click();
-              }}
               className="glass-card rounded-2xl p-4 cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99]"
             >
-              <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-2.5">
-                <Camera className="w-4 h-4" />
+              <div
+                onClick={() => {
+                  triggerHaptic('selection');
+                  fileInputRef.current?.click();
+                }}
+              >
+                <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-2.5">
+                  <Camera className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                  Scan receipt
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                  On-device OCR extraction
+                </div>
               </div>
-              <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
-                Scan receipt
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                On-device OCR extraction
+              <div className="flex gap-1.5 mt-2.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic('selection');
+                    cameraInputRef.current?.click();
+                  }}
+                  className="flex-1 py-1.5 rounded-lg glass-panel-subtle text-[10px] font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer hover:scale-[1.02] transition-transform"
+                >
+                  Take photo
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic('selection');
+                    fileInputRef.current?.click();
+                  }}
+                  className="flex-1 py-1.5 rounded-lg glass-panel-subtle text-[10px] font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer hover:scale-[1.02] transition-transform"
+                >
+                  Gallery
+                </button>
               </div>
             </div>
 
@@ -348,7 +378,13 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
           </div>
         </div>
 
-        {/* Hidden inputs for OCR */}
+        {/* Hidden inputs for OCR.
+            Two paths with real Android behaviour:
+            - cameraInputRef: capture="environment" launches the SYSTEM CAMERA
+              app via an intent — no CAMERA runtime permission needed and the
+              user gets Google's camera UI with flash/HDR.
+            - fileInputRef: accept="image/*" opens the system photo picker
+              (no storage permission needed on modern Android). */}
         <input
           type="file"
           ref={fileInputRef}
@@ -357,6 +393,19 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) handleOcrFile(f);
+            e.target.value = '';
+          }}
+        />
+        <input
+          type="file"
+          ref={cameraInputRef}
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) handleOcrFile(f);
+            e.target.value = '';
           }}
         />
 
@@ -391,6 +440,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 </div>
               )}
 
+              {import.meta.env.DEV && paymentSamples.length > 0 && (
               <div className="flex items-center justify-between gap-2 pt-1">
                 <div className="text-[11px] text-slate-400 font-medium">
                   Try sample snippet:
@@ -412,6 +462,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   ))}
                 </div>
               </div>
+              )}
 
               <button
                 type="button"

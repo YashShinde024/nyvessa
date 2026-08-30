@@ -75,16 +75,58 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ---------------------------------------------------------------------------
+  // Android Back Button: history guard.
+  // Capacitor's WebView only fires popstate when there is real history depth.
+  // Without this guard, pressing hardware back while any sheet/modal/tab is
+  // open exits the app. We arm one synthetic history entry whenever a closable
+  // surface is open; popstate collapses the topmost surface, and closing a
+  // surface through the UI consumes the guard entry.
+  // ---------------------------------------------------------------------------
+  const anySurfaceOpen =
+    isManualAddOpen || Boolean(selectedTransaction) || isOnboardingOpen || activeTab !== 'dashboard';
+  const backGuardArmed = useRef(false);
+  const suppressNextPop = useRef(false);
+  const prevSurfaceOpen = useRef(anySurfaceOpen);
+
+  // Arm the guard when a surface opens
+  useEffect(() => {
+    if (anySurfaceOpen && !backGuardArmed.current) {
+      window.history.pushState({ nyvessa: Date.now() }, '');
+      backGuardArmed.current = true;
+    }
+  }, [anySurfaceOpen]);
+
+  // Consume the guard when the last surface closes through the UI (not back)
+  useEffect(() => {
+    const wasOpen = prevSurfaceOpen.current;
+    prevSurfaceOpen.current = anySurfaceOpen;
+    if (wasOpen && !anySurfaceOpen && backGuardArmed.current && !suppressNextPop.current) {
+      suppressNextPop.current = true;
+      window.history.back();
+    }
+  }, [anySurfaceOpen]);
+
   // Android Back Button / PopState / Escape Navigation Flow
   useEffect(() => {
     const handlePopState = () => {
+      if (suppressNextPop.current) {
+        // This pop consumed a UI-initiated guard entry — not a hardware back.
+        suppressNextPop.current = false;
+        backGuardArmed.current = false;
+        return;
+      }
+      backGuardArmed.current = false;
       if (isManualAddOpen) {
         setIsManualAddOpen(false);
       } else if (selectedTransaction) {
         setSelectedTransaction(null);
+      } else if (isOnboardingOpen) {
+        setIsOnboardingOpen(false);
       } else if (activeTab !== 'dashboard') {
         setActiveTab('dashboard');
       }
+      // The arm-effect re-pushes the guard if other surfaces remain open.
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {

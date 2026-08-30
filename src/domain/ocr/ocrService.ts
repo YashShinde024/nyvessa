@@ -5,7 +5,7 @@ import { OcrInput, OcrResult, OcrProgressCallback, OcrTransactionResult, OcrErro
 import { suggestCategoryForMerchant } from '../parser/categorySuggester';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { useReviewStore } from '../../store/useReviewStore';
-import { getNativePlugin, isNativeAndroid } from '../../native/nativeBridge';
+import { getNativePlugin, isAndroidNativeReady } from '../../native/nativeBridge';
 import { ExtractedTransaction } from '../../types';
 
 export class OcrError extends Error {
@@ -57,7 +57,7 @@ class OcrServiceSingleton {
     const startTime = performance.now();
     const native = getNativePlugin();
 
-    if (!native || !isNativeAndroid()) {
+    if (!native || !isAndroidNativeReady()) {
       throw new OcrError(
         'unavailable',
         'On-device receipt scanning is available in the Android app. Enter the details manually instead.'
@@ -70,7 +70,7 @@ class OcrServiceSingleton {
       message: 'Preparing receipt image...',
     });
 
-    let dataUrl: string;
+    let dataUrl: string | undefined;
     try {
       if (typeof input === 'string') {
         // Already an encoded image (data URL or remote); pass through as-is
@@ -79,6 +79,11 @@ class OcrServiceSingleton {
         if (input.size > MAX_OCR_IMAGE_BYTES) {
           throw new OcrError('too_large', 'This image is too large. Try a smaller photo of the receipt.');
         }
+        // Android WebView file inputs expose only Blobs to JS — no content://
+        // URI is reachable, and Capacitor Filesystem also transports base64.
+        // The smallest reliable payload is therefore: resize to OCR-friendly
+        // resolution → single JPEG encode → one Base64 trip. The native side
+        // decodes exactly once and owns all further preprocessing.
         dataUrl = await preprocessImageForOcr(input);
       }
     } catch (err) {
@@ -94,7 +99,7 @@ class OcrServiceSingleton {
     let nativeResult: Awaited<ReturnType<typeof native.ocrReceipt>>;
     try {
       nativeResult = await Promise.race([
-        native.ocrReceipt({ base64: dataUrl, maxDim: 2048 }),
+        native.ocrReceipt({ base64: dataUrl!, maxDim: 2048 }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new OcrError('timeout', 'Scanning took too long. Try again.', true)), NATIVE_OCR_TIMEOUT_MS)
         ),
@@ -136,6 +141,8 @@ class OcrServiceSingleton {
       confidence: Math.round(ocrConfidence * 100),
       processingTimeMs,
       usedDevanagari: nativeResult.usedDevanagari,
+      // When the file-URI path was used there is no in-memory dataUrl; the
+      // review thumbnail is generated from the source blob downstream.
       imagePreviewUri: dataUrl,
       imageDimensions: undefined,
     };
@@ -237,6 +244,8 @@ class OcrServiceSingleton {
       try {
         if (ocrResult.imagePreviewUri) {
           extractedTx.imagePreviewUri = await createThumbnail(ocrResult.imagePreviewUri, 512, 0.7);
+        } else if (typeof input !== 'string') {
+          extractedTx.imagePreviewUri = await createThumbnail(input, 512, 0.7);
         }
       } catch {
         // Thumbnail is cosmetic; OCR result stands without it

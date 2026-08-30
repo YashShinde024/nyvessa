@@ -224,6 +224,61 @@ public class NyvessaNativePlugin extends Plugin {
         });
     }
 
+    // ---------------- Report / file sharing (Android share sheet) ----------------
+
+    /**
+     * Shares a file previously written into the app cache directory via the
+     * system share sheet (ACTION_SEND). Used by the PDF/HTML report export,
+     * which cannot rely on blob: URLs or window.print() inside the WebView.
+     */
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String relativePath = call.getString("path");
+        String mimeType = call.getString("mime", "text/html");
+        String title = call.getString("title", "Nyvessa report");
+        if (relativePath == null || relativePath.isEmpty()) {
+            call.reject("path required");
+            return;
+        }
+
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("No activity");
+            return;
+        }
+
+        try {
+            java.io.File cacheDir = getContext().getCacheDir();
+            java.io.File file = new java.io.File(cacheDir, relativePath);
+            if (!file.exists()) {
+                call.reject("File not found: " + relativePath);
+                return;
+            }
+
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                    getContext(),
+                    getContext().getPackageName() + ".fileprovider",
+                    file);
+
+            android.content.Intent share = new android.content.Intent(android.content.Intent.ACTION_SEND);
+            share.setType(mimeType);
+            share.putExtra(android.content.Intent.EXTRA_STREAM, uri);
+            share.putExtra(android.content.Intent.EXTRA_SUBJECT, title);
+            share.putExtra(android.content.Intent.EXTRA_TITLE, title);
+            share.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            android.content.Intent chooser = android.content.Intent.createChooser(share, title);
+            chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(chooser);
+
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Share failed: " + e.getMessage());
+        }
+    }
+
     // ---------------- On-device OCR (Google ML Kit Text Recognition v2) ----------------
 
     private static volatile TextRecognizer latinRecognizer = null;

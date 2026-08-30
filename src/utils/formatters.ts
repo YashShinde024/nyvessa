@@ -1,39 +1,58 @@
+import { getCurrencyConfig, formatCurrencyAmount } from '../constants/currencies';
+
 /**
- * Formats a numeric amount to Indian Rupee (INR) currency format (e.g. ₹1,24,500.00 or ₹350)
+ * Active display currency. Centralized here so every formatINR/formatCompactINR
+ * call site follows the user's Settings currency selection without each screen
+ * needing to thread it through.
  */
-export function formatINR(amount: number, includeDecimals = false): string {
-  if (isNaN(amount)) return '₹0';
-  
-  const absAmount = Math.abs(amount);
-  const isNegative = amount < 0;
-  
-  const formatted = new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    minimumFractionDigits: includeDecimals ? 2 : 0,
-    maximumFractionDigits: includeDecimals ? 2 : 0,
-  }).format(absAmount);
-  
-  return isNegative ? `-${formatted}` : formatted;
+let activeCurrencyCode = 'INR';
+
+export function setActiveCurrency(code?: string): void {
+  activeCurrencyCode = code && code.trim().length >= 3 ? code.trim().toUpperCase() : 'INR';
+}
+
+export function getActiveCurrencyCode(): string {
+  return activeCurrencyCode;
 }
 
 /**
- * Compact Indian currency formatting (e.g. 1.2L, 45K, 2.5Cr)
+ * Formats an amount in the ACTIVE currency (defaults to INR with Indian
+ * grouping, e.g. ₹1,24,500). Despite the legacy name, this is currency-aware:
+ * changing Settings > Currency re-formats the entire app on next render.
+ */
+export function formatINR(amount: number, includeDecimals = false): string {
+  return formatCurrencyAmount(amount, activeCurrencyCode, includeDecimals);
+}
+
+/**
+ * Compact currency formatting in the ACTIVE currency (e.g. 1.2L, 45K, 2.5Cr for INR)
  */
 export function formatCompactINR(amount: number): string {
+  const config = getCurrencyConfig(activeCurrencyCode);
+  const symbol = config.symbol;
   const abs = Math.abs(amount);
   const sign = amount < 0 ? '-' : '';
 
-  if (abs >= 10000000) {
-    return `${sign}₹${(abs / 10000000).toFixed(2)}Cr`;
+  if (config.useIndianGrouping) {
+    if (abs >= 10000000) {
+      return `${sign}${symbol}${(abs / 10000000).toFixed(2)}Cr`;
+    }
+    if (abs >= 100000) {
+      return `${sign}${symbol}${(abs / 100000).toFixed(2)}L`;
+    }
+    if (abs >= 1000) {
+      return `${sign}${symbol}${(abs / 1000).toFixed(1)}k`;
+    }
+    return `${sign}${symbol}${abs.toFixed(0)}`;
   }
-  if (abs >= 100000) {
-    return `${sign}₹${(abs / 100000).toFixed(2)}L`;
+
+  if (abs >= 1000000) {
+    return `${sign}${symbol}${(abs / 1000000).toFixed(2)}M`;
   }
   if (abs >= 1000) {
-    return `${sign}₹${(abs / 1000).toFixed(1)}k`;
+    return `${sign}${symbol}${(abs / 1000).toFixed(1)}k`;
   }
-  return `${sign}₹${abs.toFixed(0)}`;
+  return `${sign}${symbol}${abs.toFixed(0)}`;
 }
 
 /**

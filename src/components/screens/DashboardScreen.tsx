@@ -53,7 +53,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       ? 'Good afternoon'
       : 'Good evening';
   const userName = settings.userName ? settings.userName.trim() : '';
-  const userAvatar = settings.userAvatar || '🪐';
+  const userAvatar = settings.userAvatar || '';
   const todayStr = now.toISOString().split('T')[0];
   const currentMonthFull = now.toLocaleString('en-IN', { month: 'long' });
 

@@ -15,5 +15,17 @@ export default defineConfig(() => {
       port: 3000,
       host: '0.0.0.0',
     },
+    build: {
+      // Split the React runtime out of the app chunk so cold-start parsing
+      // happens across smaller, cacheable files (Android WebView jank control).
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            vendor: ['react', 'react-dom', 'zustand'],
+            motion: ['motion'],
+          },
+        },
+      },
+    },
   };
 });

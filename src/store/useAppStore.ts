@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { ActiveTab, AppSettings, AppTheme } from '../types';
 import { applyThemeToDOM, DEFAULT_CUSTOM_THEME } from '../styles/themeManager';
+import { setActiveCurrency } from '../utils/formatters';
 
 interface AppState {
   activeTab: ActiveTab;
@@ -58,6 +59,9 @@ function loadStoredSettings(): AppSettings {
 export const useAppStore = create<AppState>((set, get) => {
   const initialSettings = loadStoredSettings();
 
+  // Sync the active display currency with stored settings
+  setActiveCurrency(initialSettings.currency);
+
   // Run initial theme application
   const effectiveInitialTheme: AppTheme =
     initialSettings.theme || (initialSettings.darkMode === false ? 'ivory' : 'aurora');
@@ -99,6 +103,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const sanitized = { ...updated };
       delete sanitized.pinHash;
 
+      setActiveCurrency(updated.currency);
       localStorage.setItem('smartexpense_settings', JSON.stringify(sanitized));
       set({ settings: updated });
 
