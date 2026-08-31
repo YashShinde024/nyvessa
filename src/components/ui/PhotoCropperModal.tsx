@@ -97,7 +97,7 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-2xl transition-all">
+    <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-2xl transition-all" style={{ paddingTop: 'max(16px, var(--safe-top))', paddingBottom: 'max(16px, var(--safe-bottom))' }}>
       <div className="relative w-full max-w-sm glass-elevated rounded-3xl p-5 shadow-2xl border border-white/20 dark:border-white/10 space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between">

@@ -58,6 +58,8 @@ import { APP_CONFIG } from '../../constants/appConfig';
 import { CHARACTER_AVATARS, NEUTRAL_AVATAR_PLACEHOLDER } from '../../constants/characterAvatars';
 import { useTranslation } from '../../i18n/useTranslation';
 import { AppLanguage } from '../../types';
+import { getPluginDiagnostics } from '../../native/nativeBridge';
+import { NativeDiagnosticsPanel } from '../settings/NativeDiagnosticsPanel';
 
 export const SettingsScreen: React.FC = () => {
   const { t } = useTranslation();
@@ -76,7 +78,7 @@ export const SettingsScreen: React.FC = () => {
   const [isTermsSheetOpen, setIsTermsSheetOpen] = useState(false);
   const [isProfileSheetOpen, setIsProfileSheetOpen] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
-  const [biometricStatusMessage, setBiometricStatusMessage] = useState('Checking device…');
+  const [biometricStatusMessage, setBiometricStatusMessage] = useState(() => t('checkingDevice'));
   const [googleUser, setGoogleUser] = useState(GoogleDriveService.getCurrentUser());
   const [latestDriveBackup, setLatestDriveBackup] = useState<DriveBackupFile | null>(null);
 
@@ -85,9 +87,15 @@ export const SettingsScreen: React.FC = () => {
       setBiometricAvailable(status.isAvailable);
       setBiometricStatusMessage(
         status.isAvailable
-          ? 'Fingerprint or Face Unlock'
-          : 'Not available — set up biometrics in Android settings'
+          ? t('biometricStatusAvailable')
+          : t('biometricStatusUnavailable')
       );
+      // Reconcile a stale persisted flag: biometrics may have been enabled
+      // earlier and un-enrolled (or the device lost biometric hardware).
+      // The toggle must never read "Enabled" when the native check disagrees.
+      if (!status.isAvailable && useAppStore.getState().settings.isBiometricEnabled) {
+        updateSettings({ isBiometricEnabled: false });
+      }
     });
 
     const unsubscribe = GoogleDriveService.subscribe((user) => {
@@ -113,30 +121,30 @@ export const SettingsScreen: React.FC = () => {
     triggerHaptic('light');
     if (!enabled) {
       updateSettings({ isBiometricEnabled: false });
-      showToast('Biometric unlock disabled');
+      showToast(t('biometricDisabledToast'));
       return;
     }
 
     const hasPin = await SecureStorage.hasConfiguredPin();
     if (!hasPin) {
-      showToast('Set an App Lock PIN first — biometrics need a PIN fallback');
+      showToast(t('biometricNeedPin'));
       return;
     }
 
     const status = await BiometricService.checkAvailability();
     if (!status.isAvailable) {
-      showToast('Biometrics unavailable on this device');
+      showToast(t('biometricUnavailableToast'));
       return;
     }
 
     const test = await BiometricService.authenticate('Confirm to enable biometric unlock');
     if (!test.success) {
-      showToast(test.error || 'Biometric setup cancelled');
+      showToast(test.error || t('biometricSetupCancelled'));
       return;
     }
 
     updateSettings({ isBiometricEnabled: true });
-    showToast('Biometric unlock enabled');
+    showToast(t('biometricEnabledToast'));
   };
 
   const handleToggleAppLock = async (enabled: boolean) => {
@@ -145,7 +153,7 @@ export const SettingsScreen: React.FC = () => {
       const hasPin = await SecureStorage.hasConfiguredPin();
       if (hasPin) {
         updateSettings({ isPinLocked: true });
-        showToast('App Lock enabled');
+        showToast(t('appLockEnabledToast'));
       } else {
         setShowPinSetup(true);
       }
@@ -155,14 +163,14 @@ export const SettingsScreen: React.FC = () => {
         isPinLocked: false,
         pinHash: '',
       });
-      showToast('App Lock disabled');
+      showToast(t('appLockDisabledToast'));
     }
   };
 
   const handleExportCsv = () => {
     triggerHaptic('selection');
     if (!transactions.length) {
-      showToast('No transactions to export');
+      showToast(t('noTransactionsToExport'));
       return;
     }
     const headers = [
@@ -323,9 +331,7 @@ export const SettingsScreen: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <Fingerprint className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">
-                    Biometric Unlock
-                  </div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('biometrics')}</div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
                     {biometricStatusMessage}
                   </div>
@@ -381,7 +387,7 @@ export const SettingsScreen: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <Target className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Monthly Budget Target</div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('monthlyBudgetTarget')}</div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5 font-mono">
                     {settings.monthlyBudget ? `${formatINR(settings.monthlyBudget)} / month` : 'Not set'}
                   </div>
@@ -431,7 +437,7 @@ export const SettingsScreen: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <Coins className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Default Currency</div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('defaultCurrency')}</div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
                     {settings.currency || 'INR'} ({settings.currencySymbol || '₹'})
                   </div>
@@ -468,7 +474,7 @@ export const SettingsScreen: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <Vibrate className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Haptic Feedback</div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('hapticFeedback')}</div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
                     Tactile response on taps and confirmations
                   </div>
@@ -488,7 +494,7 @@ export const SettingsScreen: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <Sparkles className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Smart Category Learning</div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('smartCategoryLearning')}</div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
                     Auto-categorize repeated merchants locally
                   </div>
@@ -530,7 +536,7 @@ export const SettingsScreen: React.FC = () => {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-slate-900 dark:text-neutral-200">
-                      Backup & Sync Center
+                      {t('backupSyncCenter')}
                     </span>
                     {googleUser && (
                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/20">
@@ -578,7 +584,7 @@ export const SettingsScreen: React.FC = () => {
                   <FileSpreadsheet className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Export CSV Spreadsheet</div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('exportCsv')}</div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
                     Excel & Sheets compatible report
                   </div>
@@ -600,7 +606,7 @@ export const SettingsScreen: React.FC = () => {
                   <Trash2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="font-semibold text-rose-600 dark:text-rose-400">Delete Local Data</div>
+                  <div className="font-semibold text-rose-600 dark:text-rose-400">{t('deleteLocalData')}</div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
                     Permanently wipe on-device SQLite database
                   </div>
@@ -611,10 +617,15 @@ export const SettingsScreen: React.FC = () => {
           </div>
         </section>
 
+        {/* DEV-only native diagnostics: real plugin status, real method results */}
+        {import.meta.env.DEV && (
+          <NativeDiagnosticsPanel />
+        )}
+
         {/* 6. HELP, FAQ & ABOUT NYXEN */}
         <section className="space-y-2">
           <div className="text-[11px] font-bold text-slate-400 dark:text-neutral-400 uppercase tracking-wider px-1">
-            Support & About
+            {t('securityAndAbout')}
           </div>
 
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
@@ -632,10 +643,10 @@ export const SettingsScreen: React.FC = () => {
                 </div>
                 <div>
                   <div className="font-semibold text-slate-900 dark:text-neutral-200">
-                    FAQ & Support Center
+                    {t('faqSupportCenter')}
                   </div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Questions, answers & direct email to Nyxen
+                    {t('faqSubtitle')}
                   </div>
                 </div>
               </div>
@@ -655,9 +666,9 @@ export const SettingsScreen: React.FC = () => {
                   <ShieldCheck className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Privacy Architecture</div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('privacyCenter')}</div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Local storage boundaries & zero telemetry
+                    {t('privacySubtitle')}
                   </div>
                 </div>
               </div>
@@ -677,9 +688,9 @@ export const SettingsScreen: React.FC = () => {
                   <FileText className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Terms of Use</div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('termsOfUse')}</div>
                   <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Local software license
+                    {t('termsSubtitle')}
                   </div>
                 </div>
               </div>
@@ -714,6 +725,20 @@ export const SettingsScreen: React.FC = () => {
           <div className="text-[10px] font-medium tracking-wide text-slate-400 dark:text-neutral-500 uppercase">
             Beta v{APP_CONFIG.APP_VERSION_DISPLAY.replace('v', '')} · {APP_CONFIG.APP_NAME} by {APP_CONFIG.APP_COMPANY_NAME}
           </div>
+
+          {/* Native Plugin Diagnostics — development builds only. Reports the
+              exact live state of the Capacitor bridge so a broken native
+              registration is never a mystery on a device. */}
+          {import.meta.env.DEV && (
+            <div className="w-full max-w-xs mt-4 p-3 rounded-2xl bg-amber-500/5 border border-amber-500/20 text-left">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-2">
+                Native Plugin Diagnostics (DEV)
+              </div>
+              <pre className="text-[10px] font-mono leading-relaxed text-slate-600 dark:text-neutral-300 whitespace-pre-wrap break-words">
+                {JSON.stringify(getPluginDiagnostics(), null, 1)}
+              </pre>
+            </div>
+          )}
         </section>
       </div>
 

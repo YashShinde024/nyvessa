@@ -77,7 +77,7 @@ export const InsightsScreen: React.FC = () => {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-neutral-100">
-            Insights
+            {t('navInsights')}
           </h2>
           <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
             Spending patterns & financial trends
@@ -93,7 +93,7 @@ export const InsightsScreen: React.FC = () => {
                 setIsPdfModalOpen(true);
               }}
               className="p-2 rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors flex items-center gap-1 text-xs font-semibold"
-              title="Export PDF Report"
+              title={t('exportReport')}
             >
               <FileText className="w-4 h-4 stroke-[2.2]" />
               <span className="hidden sm:inline">PDF</span>
@@ -103,7 +103,7 @@ export const InsightsScreen: React.FC = () => {
               type="button"
               onClick={handleExportSummary}
               className="p-2 rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors"
-              title="Share summary"
+              title={t('shareSummary')}
             >
               <Share2 className="w-4 h-4 stroke-[2.2]" />
             </button>
@@ -160,7 +160,7 @@ export const InsightsScreen: React.FC = () => {
               }}
               className="px-4 py-2.5 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold shadow-xs cursor-pointer active:scale-95 transition-all"
             >
-              Record an expense
+              {t('recordFirstExpense')}
             </button>
           </div>
         </div>
@@ -216,7 +216,7 @@ export const InsightsScreen: React.FC = () => {
                   {formatINR(topCategory.amount)}
                 </div>
                 <div className="text-[10px] font-semibold text-[var(--color-accent)] flex items-center justify-end gap-0.5">
-                  <span>View</span>
+                  <span>{t('view')}</span>
                   <ArrowRight className="w-3 h-3" />
                 </div>
               </div>
@@ -323,7 +323,7 @@ export const InsightsScreen: React.FC = () => {
           {topMerchants && topMerchants.length > 0 && (
             <div className="glass-card rounded-3xl p-5 space-y-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-                Top Merchants
+                {t('topMerchants')}
               </div>
               <div className="divide-y divide-slate-100 dark:divide-white/[0.04]">
                 {topMerchants.slice(0, 4).map((m) => (

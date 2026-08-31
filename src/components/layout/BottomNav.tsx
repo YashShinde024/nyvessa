@@ -23,7 +23,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 px-4 pb-4 pointer-events-none transition-colors">
+    <nav
+      className="fixed bottom-0 left-0 right-0 z-40 px-4 pointer-events-none transition-colors"
+      // Keep tappable nav above the Android gesture/navigation area
+      style={{ paddingBottom: 'max(16px, var(--safe-bottom))' }}
+    >
       <div className="max-w-md mx-auto pointer-events-auto">
         <div className="glass-elevated rounded-3xl px-3 py-2 flex items-center justify-around">
           {navItems.map((item) => {

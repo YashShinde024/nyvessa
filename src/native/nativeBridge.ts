@@ -1,3 +1,20 @@
+/**
+ * Canonical Android native plugin contract (NyvessaNative).
+ *
+ * JS method name           Android @PluginMethod        Registered by
+ * ------------------------ ---------------------------- --------------------------
+ * secureSet/Get/Delete     secureSet/Get/Delete         NyvessaNativePlugin.java
+ * isKeystoreAvailable      isKeystoreAvailable
+ * isBiometricAvailable     isBiometricAvailable
+ * authenticateBiometrics   authenticateBiometrics
+ * setSecureWindow          setSecureWindow
+ * ocrReceipt               ocrReceipt  (single canonical OCR API — no ocrText alias)
+ * shareFile                shareFile
+ *
+ * MainActivity must call registerPlugin(NyvessaNativePlugin.class) and the
+ * plugin must be annotated @CapacitorPlugin(name = "NyvessaNative") so that
+ * window.Capacitor.Plugins.NyvessaNative resolves inside the APK.
+ */
 type NyvessaNativePlugin = {
   secureSet(opts: { key: string; value: string }): Promise<{ ok?: boolean }>;
   secureGet(opts: { key: string }): Promise<{ value?: string | null }>;
@@ -14,6 +31,21 @@ type NyvessaNativePlugin = {
     processingMs?: number;
   }>;
   shareFile(opts: { path: string; mime?: string; title?: string }): Promise<{ ok?: boolean }>;
+  getDiagnostics(): Promise<{
+    androidSdk?: number;
+    androidVersion?: string;
+    deviceModel?: string;
+    packageName?: string;
+    appVersionName?: string;
+    webViewVersion?: string;
+    biometricStatus?: string;
+    keystoreAvailable?: boolean;
+    mlKitLatin?: boolean;
+    mlKitDevanagari?: boolean;
+  }>;
+  consumePendingShare(): Promise<{ text?: string; imageUri?: string }>;
+  consumePendingOAuthRedirect(): Promise<{ uri?: string }>;
+  renderHtmlToPdf(opts: { html: string; fileName?: string }): Promise<{ path?: string; pages?: number }>;
 };
 
 function resolvePlugin(): NyvessaNativePlugin | null {
@@ -50,6 +82,95 @@ export function isNativeAndroid(): boolean {
 
 let warnedAboutMissingPlugin = false;
 
+export interface NyvessaPluginDiagnostics {
+  platform: string;
+  isNativePlatform: boolean;
+  capacitorVersion?: string;
+  pluginPresent: boolean;
+  methods: Record<string, boolean>;
+  missingReason?: string;
+}
+
+const REQUIRED_METHODS = [
+  'secureSet',
+  'secureGet',
+  'secureDelete',
+  'isKeystoreAvailable',
+  'isBiometricAvailable',
+  'authenticateBiometrics',
+  'setSecureWindow',
+  'ocrReceipt',
+  'shareFile',
+  'getDiagnostics',
+  'consumePendingShare',
+  'consumePendingOAuthRedirect',
+  'renderHtmlToPdf',
+] as const;
+
+/**
+ * Structured diagnostics for the NyvessaNative plugin inside the running
+ * APK. Used by development diagnostics and by user-facing error messages so
+ * a broken registration is never reported as a vague "unavailable".
+ */
+export function getPluginDiagnostics(): NyvessaPluginDiagnostics {
+  const cap = (typeof window !== 'undefined'
+    ? (window as unknown as {
+        Capacitor?: {
+          isNativePlatform?: () => boolean;
+          getPlatform?: () => string;
+          VERSION?: string;
+          Plugins?: Record<string, unknown>;
+        };
+      }).Capacitor
+    : undefined);
+  const platform = cap?.getPlatform?.() || 'web';
+  const isNativePlatform = Boolean(cap?.isNativePlatform?.());
+  const plugin = cap?.Plugins?.NyvessaNative as Record<string, unknown> | undefined;
+
+  const methods: Record<string, boolean> = {};
+  for (const m of REQUIRED_METHODS) {
+    methods[m] = typeof plugin?.[m] === 'function';
+  }
+
+  let missingReason: string | undefined;
+  if (!isNativePlatform) {
+    missingReason = 'not running inside the native app container';
+  } else if (!plugin) {
+    missingReason =
+      'NyvessaNative plugin is NOT registered in this APK (MainActivity must call registerPlugin(NyvessaNativePlugin.class) BEFORE super.onCreate)';
+  } else {
+    const missing = REQUIRED_METHODS.filter((m) => !methods[m]);
+    if (missing.length > 0) {
+      missingReason = `plugin present but methods missing: ${missing.join(', ')}`;
+    }
+  }
+
+  return {
+    platform,
+    isNativePlatform,
+    capacitorVersion: cap?.VERSION,
+    pluginPresent: Boolean(plugin),
+    methods,
+    missingReason,
+  };
+}
+
+/**
+ * Human-readable reason the native plugin is unavailable. Empty string when
+ * the plugin is fully ready. Surfaced verbatim in user-facing errors so a
+ * broken build is never silently reported as "feature unavailable".
+ */
+export function describePluginMissingReason(): string {
+  const diag = getPluginDiagnostics();
+  if (diag.pluginPresent && Object.values(diag.methods).every(Boolean)) {
+    return '';
+  }
+  if (diag.platform === 'web') {
+    return 'running in a browser — use the Android app for on-device scanning.';
+  }
+  return diag.missingReason || 'native plugin unavailable.';
+}
+
 /**
  * Authoritative Android capability check.
  *
@@ -67,9 +188,7 @@ export function isAndroidNativeReady(): boolean {
     warnedAboutMissingPlugin = true;
     // eslint-disable-next-line no-console
     console.error(
-      '[Nyvessa] Running on Android but NyvessaNative plugin is not registered. ' +
-      'Native features (OCR, biometrics, Keystore) are unavailable. ' +
-      'Check MainActivity registerPlugin() and the installed APK build.'
+      `[Nyvessa] Android detected but NyvessaNative plugin unresolved. Reason: ${describePluginMissingReason()}`
     );
   }
   return false;

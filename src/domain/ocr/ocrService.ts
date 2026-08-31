@@ -5,7 +5,7 @@ import { OcrInput, OcrResult, OcrProgressCallback, OcrTransactionResult, OcrErro
 import { suggestCategoryForMerchant } from '../parser/categorySuggester';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { useReviewStore } from '../../store/useReviewStore';
-import { getNativePlugin, isAndroidNativeReady } from '../../native/nativeBridge';
+import { getNativePlugin, isAndroidNativeReady, describePluginMissingReason } from '../../native/nativeBridge';
 import { ExtractedTransaction } from '../../types';
 
 export class OcrError extends Error {
@@ -22,6 +22,14 @@ export class OcrError extends Error {
 
 const NATIVE_OCR_TIMEOUT_MS = 40_000;
 const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
+
+function pluginUnavailableError(): OcrError {
+  return new OcrError(
+    'unavailable',
+    `Receipt scanning is unavailable: ${describePluginMissingReason()}`,
+    false
+  );
+}
 
 function friendlyError(err: unknown): OcrError {
   if (err instanceof OcrError) return err;
@@ -58,10 +66,7 @@ class OcrServiceSingleton {
     const native = getNativePlugin();
 
     if (!native || !isAndroidNativeReady()) {
-      throw new OcrError(
-        'unavailable',
-        'On-device receipt scanning is available in the Android app. Enter the details manually instead.'
-      );
+      throw pluginUnavailableError();
     }
 
     onProgress?.({
@@ -178,6 +183,100 @@ class OcrServiceSingleton {
       };
     }
 
+    return this.finalizeOcr(ocrResult, input);
+  }
+
+  /**
+   * URI-transport OCR entry point (Android content/file URI). Used by the
+   * native Share Sheet image flow: the receiving Activity forwards the shared
+   * content URI directly — no base64, no canvas, no re-encode. Native side
+   * decodes once via OcrEngine.decodeScaledUri (with EXIF rotation).
+   */
+  public async processImageUri(
+    uri: string,
+    onProgress?: OcrProgressCallback
+  ): Promise<OcrTransactionResult> {
+    const native = getNativePlugin();
+    if (!native || !isAndroidNativeReady()) {
+      return {
+        success: false,
+        ocrResult: null,
+        parsedTransaction: null,
+        extractedTransaction: null,
+        isDuplicate: false,
+        errorCode: 'unavailable',
+        error: pluginUnavailableError().message,
+        canRetry: false,
+      };
+    }
+
+    const startTime = performance.now();
+    onProgress?.({ stage: 'recognizing', progress: 0.4, message: 'Reading shared image on-device...' });
+
+    let nativeResult: Awaited<ReturnType<typeof native.ocrReceipt>>;
+    try {
+      nativeResult = await Promise.race([
+        native.ocrReceipt({ uri, maxDim: 2048 }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new OcrError('timeout', 'Scanning took too long. Try again.', true)), NATIVE_OCR_TIMEOUT_MS)
+        ),
+      ]);
+    } catch (err) {
+      const ocrErr = friendlyError(err);
+      return {
+        success: false,
+        ocrResult: null,
+        parsedTransaction: null,
+        extractedTransaction: null,
+        isDuplicate: false,
+        errorCode: ocrErr.code,
+        error: ocrErr.message,
+        canRetry: ocrErr.retryable,
+      };
+    }
+
+    const rawText = (nativeResult.text || '').trim();
+    if (!rawText) {
+      return {
+        success: false,
+        ocrResult: null,
+        parsedTransaction: null,
+        extractedTransaction: null,
+        isDuplicate: false,
+        errorCode: 'no_text',
+        error: "No readable payment details found in this image. Open Nyvessa and scan the receipt, or enter the details manually.",
+        canRetry: false,
+      };
+    }
+
+    onProgress?.({ stage: 'parsing', progress: 0.8, message: 'Extracting financial details...' });
+
+    const ocrConfidence = typeof nativeResult.confidence === 'number' ? nativeResult.confidence : 0.5;
+    const { normalizedText, lines } = normalizeOcrText(rawText);
+    const ocrResult: OcrResult = {
+      rawText,
+      normalizedText,
+      lines,
+      confidence: Math.round(ocrConfidence * 100),
+      processingTimeMs: Math.round(performance.now() - startTime),
+      usedDevanagari: nativeResult.usedDevanagari,
+      imagePreviewUri: undefined,
+      imageDimensions: undefined,
+    };
+
+    onProgress?.({ stage: 'complete', progress: 1, message: 'Extraction complete' });
+    return this.finalizeOcr(ocrResult);
+  }
+
+  /**
+   * Shared post-OCR pipeline: parse -> categorize -> duplicate check ->
+   * Review store. Used by both the camera/gallery path and the Share Sheet
+   * image path so behaviour cannot diverge.
+   */
+  private async finalizeOcr(
+    ocrResult: OcrResult,
+    thumbnailSource?: OcrInput
+  ): Promise<OcrTransactionResult> {
     try {
       const receipt = parseReceipt(ocrResult.rawText, { ocrConfidence: ocrResult.confidence / 100 });
 
@@ -244,8 +343,8 @@ class OcrServiceSingleton {
       try {
         if (ocrResult.imagePreviewUri) {
           extractedTx.imagePreviewUri = await createThumbnail(ocrResult.imagePreviewUri, 512, 0.7);
-        } else if (typeof input !== 'string') {
-          extractedTx.imagePreviewUri = await createThumbnail(input, 512, 0.7);
+        } else if (thumbnailSource !== undefined && typeof thumbnailSource !== 'string') {
+          extractedTx.imagePreviewUri = await createThumbnail(thumbnailSource, 512, 0.7);
         }
       } catch {
         // Thumbnail is cosmetic; OCR result stands without it

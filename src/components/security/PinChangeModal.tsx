@@ -121,7 +121,7 @@ export const PinChangeModal: React.FC<PinChangeModalProps> = ({ isOpen, onClose,
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xl animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xl animate-in fade-in duration-150" style={{ paddingTop: 'max(16px, var(--safe-top))', paddingBottom: 'max(16px, var(--safe-bottom))' }}>
       <div className="w-full max-w-xs glass-elevated rounded-3xl p-6 space-y-5 text-center relative border border-white/[0.1] shadow-2xl">
         <button
           type="button"

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAppStore } from './store/useAppStore';
 import { useTransactionStore } from './store/useTransactionStore';
-import { initShareIntentListener } from './domain/parser/shareReceiver';
+import { initShareIntentListener, consumeNativePendingIntents } from './domain/parser/shareReceiver';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
 import { DashboardScreen } from './components/screens/DashboardScreen';
@@ -39,8 +39,12 @@ export default function App() {
   // One-time startup: initial data load + share listener + OAuth redirect handler + auto-lock lifecycle
   useEffect(() => {
     useTransactionStore.getState().loadAllData();
-    const cleanupShareListener = initShareIntentListener();
     initGoogleOAuthRedirectHandler();
+    const cleanupShareListener = initShareIntentListener();
+    // Pull any share/OAuth payload MainActivity queued while the WebView was
+    // loading (deterministic cold-start handoff — runs after both handlers
+    // above are installed).
+    void consumeNativePendingIntents();
 
     return () => {
       cleanupShareListener();
@@ -197,8 +201,8 @@ export default function App() {
         onLockClick={() => setIsUnlocked(false)}
       />
 
-      {/* Main View Area */}
-      <main className="relative z-10 max-w-md mx-auto pt-2">
+      {/* Main View Area — bottom padding clears the floating nav + gesture inset */}
+      <main className="relative z-10 max-w-md mx-auto pt-2" style={{ paddingBottom: 'calc(96px + var(--safe-bottom))' }}>
         {activeTab === 'dashboard' && (
           <DashboardScreen
             onOpenCapture={() => setActiveTab('capture')}

@@ -111,7 +111,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                       triggerHaptic('light');
                       onClose();
                     }}
-                    className="p-1.5 -mr-1 rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
+                    className="p-2 -mr-1 rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
                     aria-label="Close sheet"
                   >
                     <X className="w-4 h-4" />

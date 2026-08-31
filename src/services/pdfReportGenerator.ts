@@ -26,6 +26,8 @@ export interface ReportGenerationParams {
   accounts: Account[];
   currency: string;
   userName?: string;
+  /** Translated report labels (Hindi/Marathi support). Falls back to English. */
+  labels?: Partial<Record<string, string>>;
 }
 
 export class PdfReportGenerator {
@@ -43,6 +45,9 @@ export class PdfReportGenerator {
       currency,
       userName,
     } = params;
+
+    // Translated label lookup with English fallback (Hindi/Marathi reports)
+    const L = (key: string, fallback: string): string => params.labels?.[key] || fallback;
 
     // Filter transactions strictly within range
     const filteredTxs = transactions.filter((t) => {
@@ -341,28 +346,28 @@ export class PdfReportGenerator {
         <div class="brand-title">${APP_CONFIG.APP_NAME}</div>
         <div class="brand-tagline">${APP_CONFIG.APP_TAGLINE}</div>
         <div style="font-size: 11px; color: #52525B; margin-top: 6px;">
-          ${userName ? `Report prepared for <strong>${escapeHtml(userName)}</strong>` : 'Confidential Financial Statement'}
+          ${userName ? `${escapeHtml(L('reportPreparedFor', 'Report prepared for'))} <strong>${escapeHtml(userName)}</strong>` : escapeHtml(L('reportConfidential', 'Confidential Financial Statement'))}
         </div>
       </div>
       <div class="meta-box">
-        <div><strong>Range:</strong> ${startDate} to ${endDate}</div>
-        <div><strong>Period:</strong> ${periodLabel}</div>
-        <div><strong>Generated:</strong> ${generatedDate}</div>
+        <div><strong>${escapeHtml(L('reportRange', 'Range'))}:</strong> ${startDate} ${escapeHtml(L('reportTo', 'to'))} ${endDate}</div>
+        <div><strong>${escapeHtml(L('reportPeriod', 'Period'))}:</strong> ${escapeHtml(periodLabel)}</div>
+        <div><strong>${escapeHtml(L('reportGenerated', 'Generated'))}:</strong> ${generatedDate}</div>
       </div>
     </div>
 
     <!-- Summary Overview -->
     <div class="summary-grid">
       <div class="summary-card">
-        <div class="summary-label">Total Inflow</div>
+        <div class="summary-label">${escapeHtml(L('totalInflow', 'Total Inflow'))}</div>
         <div class="summary-value income-text">${formatCurrencyAmount(totalIncome, currency)}</div>
       </div>
       <div class="summary-card">
-        <div class="summary-label">Total Outflow</div>
+        <div class="summary-label">${escapeHtml(L('totalOutflow', 'Total Outflow'))}</div>
         <div class="summary-value expense-text">${formatCurrencyAmount(totalExpense, currency)}</div>
       </div>
       <div class="summary-card accent">
-        <div class="summary-label">Net Flow</div>
+        <div class="summary-label">${escapeHtml(L('netFlow', 'Net Flow'))}</div>
         <div class="summary-value ${netCashFlow >= 0 ? 'income-text' : 'expense-text'}">
           ${netCashFlow >= 0 ? '+' : ''}${formatCurrencyAmount(netCashFlow, currency)}
         </div>
@@ -372,8 +377,8 @@ export class PdfReportGenerator {
     <!-- Category Spending Section -->
     ${sortedCategories.length > 0 ? `
     <div class="section-title">
-      <span>Category Distribution</span>
-      <span style="font-size: 10px; font-weight: normal; color: #52525B;">${sortedCategories.length} Categories</span>
+      <span>${escapeHtml(L('categoryDistribution', 'Category Distribution'))}</span>
+      <span style="font-size: 10px; font-weight: normal; color: #52525B;">${sortedCategories.length} ${escapeHtml(L('categories', 'Categories'))}</span>
     </div>
     <div class="category-bar-container">
       <div class="stacked-bar">
@@ -402,7 +407,7 @@ export class PdfReportGenerator {
 
     <!-- Top Merchants -->
     ${sortedMerchants.length > 0 ? `
-    <div class="section-title">Top Payees & Merchants</div>
+    <div class="section-title">${escapeHtml(L('topPayees', 'Top Payees & Merchants'))}</div>
     <div style="background: #FAF8F5; border: 1px solid #E2DCD0; border-radius: 16px; padding: 14px 18px; margin-bottom: 32px;">
       ${sortedMerchants.map((m) => `
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-size: 11px; border-bottom: 1px solid #F4F0E8;">
@@ -415,41 +420,41 @@ export class PdfReportGenerator {
 
     <!-- Itemized Ledger -->
     <div class="section-title">
-      <span>Itemized Transactions</span>
-      <span style="font-size: 10px; font-weight: normal; color: #52525B;">${filteredTxs.length} entries</span>
+      <span>${escapeHtml(L('itemizedTransactions', 'Itemized Transactions'))}</span>
+      <span style="font-size: 10px; font-weight: normal; color: #52525B;">${filteredTxs.length} ${escapeHtml(L('entries', 'entries'))}</span>
     </div>
     <table>
       <thead>
         <tr>
-          <th>Date</th>
-          <th>Merchant / Details</th>
-          <th>Category</th>
-          <th>Type</th>
-          <th>Amount</th>
+          <th>${escapeHtml(L('reportDate', 'Date'))}</th>
+          <th>${escapeHtml(L('reportMerchantDetails', 'Merchant / Details'))}</th>
+          <th>${escapeHtml(L('reportCategory', 'Category'))}</th>
+          <th>${escapeHtml(L('reportType', 'Type'))}</th>
+          <th>${escapeHtml(L('reportAmount', 'Amount'))}</th>
         </tr>
       </thead>
       <tbody>
         ${filteredTxs.length === 0 ? `
           <tr>
             <td colspan="5" style="text-align: center; padding: 24px; color: #52525B;">
-              No transactions recorded for this period.
+              ${escapeHtml(L('noTransactionsInPeriod', 'No transactions recorded for this period.'))}
             </td>
           </tr>
         ` : filteredTxs.map((t) => {
-          const cat = categories.find((c) => c.id === t.categoryId)?.name || 'General';
+          const cat = categories.find((c) => c.id === t.categoryId)?.name || L('reportGeneral', 'General');
           return `
             <tr>
               <td style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #52525B;">
                 ${t.date} ${t.time ? `· ${t.time}` : ''}
               </td>
               <td>
-                <div style="font-weight: 600;">${escapeHtml(t.merchant || 'Direct Transfer')}</div>
+                <div style="font-weight: 600;">${escapeHtml(t.merchant || L('directTransfer', 'Direct Transfer'))}</div>
                 ${t.notes ? `<div style="font-size: 9px; color: #52525B;">${escapeHtml(t.notes)}</div>` : ''}
               </td>
-              <td style="color: #52525B;">${cat}</td>
+              <td style="color: #52525B;">${escapeHtml(cat)}</td>
               <td>
                 <span class="badge ${t.type === 'income' ? 'badge-income' : 'badge-expense'}">
-                  ${t.type}
+                  ${escapeHtml(t.type === 'income' ? L('reportIncome', 'income') : L('reportExpense', 'expense'))}
                 </span>
               </td>
               <td class="amount-mono" style="font-weight: 700; ${t.type === 'income' ? 'color: #008F7A;' : ''}">
@@ -463,8 +468,8 @@ export class PdfReportGenerator {
 
     <!-- Footer -->
     <div class="footer">
-      <div>Nyvessa ${APP_CONFIG.APP_VERSION_DISPLAY} · Private by Default</div>
-      <div>Generated locally on-device. No telemetry.</div>
+      <div>${APP_CONFIG.APP_NAME} ${APP_CONFIG.APP_VERSION_DISPLAY} · ${escapeHtml(L('footerPrivateByDefault', 'Private by Default'))}</div>
+      <div>${escapeHtml(L('footerGeneratedLocally', 'Generated locally on-device. No telemetry.'))}</div>
     </div>
   </div>
 </body>
@@ -474,10 +479,12 @@ export class PdfReportGenerator {
   /**
    * Exports the financial report.
    *
-   * Android (primary runtime): writes the HTML report into the app cache and
-   * opens the SYSTEM SHARE SHEET via the native plugin (ACTION_SEND with a
-   * FileProvider URI). blob: URLs and window.print() do not work inside the
-   * Android WebView, so a native path is mandatory for a working export.
+   * Android (primary runtime): renders a REAL PDF via the native
+   * NyvessaNative.renderHtmlToPdf (offscreen WebView → PdfDocument, A4 pages,
+   * fully on-device — ₹ and Devanagari render exactly as the system fonts do),
+   * then opens the SYSTEM SHARE SHEET via FileProvider (application/pdf).
+   * If the native PDF render fails, falls back to sharing the HTML report so
+   * the export never silently dies.
    *
    * Web preview: opens the report in a new tab with a print dialog, falling
    * back to a download when pop-ups are blocked.
@@ -496,6 +503,31 @@ export class PdfReportGenerator {
       if (!native) {
         throw new Error('Native bridge unavailable — cannot export the report on Android.');
       }
+      const title = `Nyvessa Report ${params.startDate} → ${params.endDate}`;
+
+      // Primary path: genuine PDF, shared as application/pdf.
+      try {
+        // Strip the remote @import so the offscreen WebView never waits on a
+        // network fetch — the report must render identically in airplane mode.
+        const offlineHtml = html.replace(/@import\s+url\([^)]*\)\s*;?/g, '');
+        const rendered = await native.renderHtmlToPdf({
+          html: offlineHtml,
+          fileName: `Nyvessa_Report_${params.startDate}_to_${params.endDate}.pdf`,
+        });
+        const pdfPath = rendered?.path;
+        if (pdfPath) {
+          const res = await native.shareFile({ path: pdfPath, mime: 'application/pdf', title });
+          if (res?.ok) return;
+          throw new Error('Could not open the Android share sheet for the PDF report.');
+        }
+      } catch (pdfErr) {
+        if (import.meta.env.DEV) {
+          // eslint-disable-next-line no-console
+          console.warn('Native PDF render failed, falling back to HTML report:', pdfErr);
+        }
+      }
+
+      // Fallback path: HTML report (still shareable, still offline).
       const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
       const path = `reports/Nyvessa_Report_${params.startDate}_to_${params.endDate}.html`;
       await Filesystem.writeFile({
@@ -508,7 +540,7 @@ export class PdfReportGenerator {
       const res = await native.shareFile({
         path,
         mime: 'text/html',
-        title: `Nyvessa Report ${params.startDate} → ${params.endDate}`,
+        title,
       });
       if (!res?.ok) {
         throw new Error('Could not open the Android share sheet for the report.');
@@ -519,6 +551,10 @@ export class PdfReportGenerator {
     // Web preview path
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
+    // Release the blob URL once the print/download hand-off has completed
+    const revokeLater = () => {
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    };
 
     const printWindow = window.open(url, '_blank');
     if (printWindow) {
@@ -529,6 +565,7 @@ export class PdfReportGenerator {
         } catch {
           // print fallback
         }
+        revokeLater();
       };
     } else {
       const a = document.createElement('a');
@@ -537,6 +574,7 @@ export class PdfReportGenerator {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+      revokeLater();
     }
   }
 }

@@ -22,11 +22,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Receive shared text (UPI payment confirmations etc.) from other apps -->
+            <!-- Receive shared payment text (UPI confirmations) AND payment
+                 screenshots (images) from other apps. Images are handed to the
+                 native OCR pipeline via content URI. Irrelevant file types
+                 (e.g. arbitrary documents) are intentionally not claimed. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
             </intent-filter>
 
             <!-- Google OAuth redirect return (Google Drive backup flow) -->

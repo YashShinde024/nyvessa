@@ -14,6 +14,7 @@ import {
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
 import { formatINR, formatDate, formatTime } from '../../utils/formatters';
+import { useTranslation } from '../../i18n/useTranslation';
 import { Transaction } from '../../types';
 import { BudgetEditSheet } from '../modals/BudgetEditSheet';
 import { AccountsOverviewSheet } from '../modals/AccountsOverviewSheet';
@@ -40,6 +41,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const budgets = useTransactionStore((s) => s.budgets);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const settings = useAppStore((s) => s.settings);
+  const { t } = useTranslation();
 
   const [isBudgetSheetOpen, setIsBudgetSheetOpen] = useState(false);
   const [isAccountsSheetOpen, setIsAccountsSheetOpen] = useState(false);
@@ -48,10 +50,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const currentHour = now.getHours();
   const greeting =
     currentHour < 12
-      ? 'Good morning'
+      ? t('greetingMorning')
       : currentHour < 17
-      ? 'Good afternoon'
-      : 'Good evening';
+      ? t('greetingAfternoon')
+      : t('greetingEvening');
   const userName = settings.userName ? settings.userName.trim() : '';
   const userAvatar = settings.userAvatar || '';
   const todayStr = now.toISOString().split('T')[0];
@@ -224,7 +226,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <div className="absolute top-0 right-0 w-32 h-32 bg-[var(--color-accent)]/10 blur-3xl rounded-full translate-x-1/2 -translate-y-1/2" />
             <div className="space-y-2">
               <span className="text-xs font-semibold text-[var(--color-accent)] tracking-wider uppercase">
-                Welcome to Nyvessa
+                {t('welcomeTitle')}
               </span>
               <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
                 {userName ? `Welcome, ${userName}` : 'Welcome'}
@@ -245,7 +247,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 className="py-3 px-4 rounded-2xl btn-accent-gradient font-bold text-xs flex items-center justify-center gap-2 cursor-pointer focus-ring"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
-                <span>Add your first expense</span>
+                <span>{t('addYourFirstExpense')}</span>
               </button>
 
               <button
@@ -257,7 +259,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 className="py-3 px-4 rounded-2xl glass-panel-subtle text-slate-800 dark:text-neutral-200 hover:text-slate-950 dark:hover:text-white font-semibold text-xs flex items-center justify-center gap-2 border border-slate-200/60 dark:border-white/5 cursor-pointer active:scale-[0.98] transition-all"
               >
                 <Camera className="w-3.5 h-3.5" />
-                <span>Scan or import statement</span>
+                <span>{t('scanOrImport')}</span>
               </button>
             </div>
           </motion.section>
@@ -277,7 +279,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <div className="relative z-10 space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500 dark:text-neutral-400 tracking-wider uppercase">
-                  Available balance
+                  {t('availableBalance')}
                 </span>
                 <span className="text-xs font-medium text-slate-500 dark:text-neutral-400 font-mono">
                   {accounts.length} active
@@ -294,7 +296,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <div className="pt-3 border-t border-slate-200/60 dark:border-white/[0.08] flex items-center justify-between text-xs">
                 <div className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full dot-income" />
-                  <span className="text-slate-500 dark:text-neutral-400 font-medium">Income</span>
+                  <span className="text-slate-500 dark:text-neutral-400 font-medium">{t('incomeLabel')}</span>
                   <span className="font-bold font-mono tabular-nums" style={{ color: 'var(--color-income)' }}>
                     +{formatINR(monthlyIncome)}
                   </span>
@@ -302,7 +304,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
                 <div className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-secondary)]/60" />
-                  <span className="text-slate-500 dark:text-neutral-400 font-medium">Spent</span>
+                  <span className="text-slate-500 dark:text-neutral-400 font-medium">{t('spentLabel')}</span>
                   <span className="font-bold font-mono text-slate-900 dark:text-neutral-100 tabular-nums">
                     −{formatINR(monthlyExpense)}
                   </span>
@@ -325,7 +327,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             className="py-3 px-4 rounded-2xl btn-accent-gradient font-bold text-xs flex items-center justify-center gap-2 cursor-pointer focus-ring"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Add Expense</span>
+            <span>{t('addExpense')}</span>
           </button>
 
           <button
@@ -337,7 +339,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             className="py-3 px-4 rounded-2xl glass-panel-subtle text-slate-800 dark:text-neutral-200 hover:text-slate-950 dark:hover:text-white font-semibold text-xs flex items-center justify-center gap-2 border border-slate-200/60 dark:border-white/5 cursor-pointer active:scale-[0.98] transition-all"
           >
             <Camera className="w-3.5 h-3.5" />
-            <span>Scan Receipt</span>
+            <span>{t('quickScanReceipt')}</span>
           </button>
         </section>
 
@@ -510,7 +512,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-neutral-400">
-                <span>Tap to adjust monthly budget</span>
+                <span>{t('tapToAdjustBudget')}</span>
                 <span className="group-hover:text-slate-900 dark:group-hover:text-white transition-colors font-medium">
                   Adjust ›
                 </span>
@@ -537,7 +539,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <section className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-neutral-400">
-              Recent Activity
+              {t('recentActivity')}
             </span>
             {hasTransactions && (
               <button
@@ -548,7 +550,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 }}
                 className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-neutral-200 transition-colors cursor-pointer"
               >
-                See all ({transactions.length}) ›
+                {t('seeAll')} ({transactions.length}) ›
               </button>
             )}
           </div>
@@ -576,7 +578,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-semibold shadow-xs cursor-pointer active:scale-95"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Add first expense</span>
+                <span>{t('addFirstExpenseShort')}</span>
               </button>
             </div>
           ) : (

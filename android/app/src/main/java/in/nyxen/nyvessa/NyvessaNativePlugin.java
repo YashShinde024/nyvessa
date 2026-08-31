@@ -2,9 +2,19 @@ package in.nyxen.nyvessa;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.pdf.PdfDocument;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 import android.view.WindowManager;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
@@ -24,14 +34,90 @@ import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.security.KeyStore;
 import java.util.concurrent.Executor;
 
-    @CapacitorPlugin(name = "NyvessaNative")
+@CapacitorPlugin(name = "NyvessaNative")
 public class NyvessaNativePlugin extends Plugin {
 
     private static final String PREFS_FILE = "nyvessa_secure_vault";
     private android.content.SharedPreferences securePrefs = null;
+
+    // ---------------- Pending intent queue (cold-start handoff) ----------------
+    //
+    // ACTION_SEND / OAuth deep links can arrive before the WebView has loaded
+    // the app. MainActivity queues the payload here; the JS layer pulls it once
+    // its handlers are installed (consumePendingShare / consumePendingOAuth).
+    // This replaces fragile evaluateJavascript retry loops on cold start.
+
+    private static final Object INTENT_LOCK = new Object();
+    private static String pendingShareText = null;
+    private static String pendingShareImageUri = null;
+    private static String pendingOAuthRedirect = null;
+
+    static void queueShareText(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        synchronized (INTENT_LOCK) {
+            pendingShareText = text;
+        }
+    }
+
+    static void queueShareImage(String uri) {
+        if (uri == null || uri.trim().isEmpty()) return;
+        synchronized (INTENT_LOCK) {
+            pendingShareImageUri = uri;
+        }
+    }
+
+    static void queueOAuthRedirect(String uri) {
+        if (uri == null || uri.trim().isEmpty()) return;
+        synchronized (INTENT_LOCK) {
+            pendingOAuthRedirect = uri;
+        }
+    }
+
+    static void clearPendingShare() {
+        synchronized (INTENT_LOCK) {
+            pendingShareText = null;
+            pendingShareImageUri = null;
+        }
+    }
+
+    static void clearPendingOAuthRedirect() {
+        synchronized (INTENT_LOCK) {
+            pendingOAuthRedirect = null;
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingShare(PluginCall call) {
+        String text;
+        String image;
+        synchronized (INTENT_LOCK) {
+            text = pendingShareText;
+            pendingShareText = null;
+            image = pendingShareImageUri;
+            pendingShareImageUri = null;
+        }
+        JSObject ret = new JSObject();
+        if (text != null) ret.put("text", text);
+        if (image != null) ret.put("imageUri", image);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void consumePendingOAuthRedirect(PluginCall call) {
+        String uri;
+        synchronized (INTENT_LOCK) {
+            uri = pendingOAuthRedirect;
+            pendingOAuthRedirect = null;
+        }
+        JSObject ret = new JSObject();
+        if (uri != null) ret.put("uri", uri);
+        call.resolve(ret);
+    }
 
     // ---------------- Secure Storage (Android Keystore + EncryptedSharedPreferences) ----------------
 
@@ -310,6 +396,7 @@ public class NyvessaNativePlugin extends Plugin {
     private static class PassResult {
         String text = "";
         float confidence = 0f;
+        String error = null;
         Bitmap source;
     }
 
@@ -325,7 +412,10 @@ public class NyvessaNativePlugin extends Plugin {
                 result.text = visionText.getText() == null ? "" : visionText.getText().trim();
             }
         } catch (Exception e) {
+            // Propagate the real cause (e.g. missing Play Services / ML Kit
+            // model download failure) instead of silently reporting "no text".
             result.text = "";
+            result.error = e.getClass().getSimpleName() + ": " + e.getMessage();
         }
         result.confidence = OcrEngine.estimateTextConfidence(result.text);
         return result;
@@ -378,9 +468,11 @@ public class NyvessaNativePlugin extends Plugin {
             ownedBest = original;
             String bestText = "";
             float bestConf = 0f;
+            String firstEngineError = null;
 
             TextRecognizer latin = getLatinRecognizer();
             PassResult pass1 = runRecognition(latin, original);
+            firstEngineError = pass1.error;
             bestText = pass1.text;
             bestConf = pass1.confidence;
 
@@ -476,6 +568,13 @@ public class NyvessaNativePlugin extends Plugin {
                 }
             }
 
+            // No text at all + a real engine failure = diagnosable error, not
+            // a silent "no text" (e.g. ML Kit missing on the device).
+            if (bestText.isEmpty() && firstEngineError != null) {
+                call.reject("OCR engine failed: " + firstEngineError);
+                return;
+            }
+
             JSObject ret = new JSObject();
             ret.put("text", bestText);
             com.getcapacitor.JSArray linesArr = new com.getcapacitor.JSArray();
@@ -500,5 +599,227 @@ public class NyvessaNativePlugin extends Plugin {
 
     private static Bitmap copyOf(Bitmap src) {
         return src.copy(Bitmap.Config.ARGB_8888, false);
+    }
+
+    // ---------------- Diagnostics (DEV + user-facing error detail) ----------------
+
+    private static String biometricStatusCode(android.content.Context ctx) {
+        try {
+            BiometricManager bm = BiometricManager.from(ctx);
+            int canAuth = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK);
+            switch (canAuth) {
+                case BiometricManager.BIOMETRIC_SUCCESS: return "available";
+                case BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED: return "noneEnrolled";
+                case BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE: return "noHardware";
+                case BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE: return "hwUnavailable";
+                default: return "unknown";
+            }
+        } catch (Throwable t) {
+            return "error: " + t.getClass().getSimpleName();
+        }
+    }
+
+    private static boolean classAvailable(String name) {
+        try {
+            Class.forName(name);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * Real device/runtime facts for the diagnostics screen. Every field is
+     * measured live; nothing is hardcoded as "ok".
+     */
+    @PluginMethod
+    public void getDiagnostics(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("androidSdk", Build.VERSION.SDK_INT);
+        ret.put("androidVersion", Build.VERSION.RELEASE);
+        ret.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
+        ret.put("packageName", getContext().getPackageName());
+        try {
+            ret.put("appVersionName", getContext().getPackageManager()
+                    .getPackageInfo(getContext().getPackageName(), 0).versionName);
+        } catch (Exception e) {
+            ret.put("appVersionName", "unknown");
+        }
+        try {
+            android.content.pm.PackageInfo wvPkg = WebView.getCurrentWebViewPackage();
+            ret.put("webViewVersion", wvPkg != null ? wvPkg.versionName : "unknown");
+        } catch (Throwable t) {
+            ret.put("webViewVersion", "unavailable on this Android version");
+        }
+        ret.put("biometricStatus", biometricStatusCode(getContext()));
+        boolean keystore;
+        try {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            keystore = true;
+        } catch (Throwable t) {
+            keystore = false;
+        }
+        ret.put("keystoreAvailable", keystore);
+        ret.put("mlKitLatin", classAvailable("com.google.mlkit.vision.text.TextRecognition"));
+        ret.put("mlKitDevanagari", classAvailable("com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions"));
+        call.resolve(ret);
+    }
+
+    // ---------------- Real PDF rendering (HTML -> PDF, on-device) ----------------
+    //
+    // Renders the report HTML in a short-lived offscreen WebView and writes a
+    // genuine A4 PDF (android.graphics.pdf.PdfDocument) into the app cache.
+    // Raster-based, so every script the device can display (₹, Devanagari,
+    // Marathi) renders exactly as the WebView would, fully offline.
+
+    private static final int A4_WIDTH_PT = 595;
+    private static final int A4_HEIGHT_PT = 842;
+    private static final int RENDER_WIDTH_PX = 794; // A4 @ 96dpi
+    private static final float PX_TO_PT = A4_WIDTH_PT / (float) RENDER_WIDTH_PX;
+
+    @PluginMethod
+    public void renderHtmlToPdf(final PluginCall call) {
+        final String html = call.getString("html");
+        String fileName = call.getString("fileName");
+        if (html == null || html.isEmpty()) {
+            call.reject("html required");
+            return;
+        }
+        if (fileName == null || fileName.isEmpty()) {
+            fileName = "Nyvessa_Report.pdf";
+        }
+        if (!fileName.endsWith(".pdf")) {
+            fileName = fileName + ".pdf";
+        }
+        final String outFileName = fileName;
+        final Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("No activity");
+            return;
+        }
+
+        final long deadline = android.os.SystemClock.elapsedRealtime() + 25_000L;
+        final Handler handler = new Handler(Looper.getMainLooper());
+
+        activity.runOnUiThread(() -> {
+            try {
+                final WebView webView = new WebView(activity);
+                webView.setBackgroundColor(Color.WHITE);
+                webView.getSettings().setJavaScriptEnabled(true);
+                webView.setWillNotDraw(false);
+
+                webView.setWebViewClient(new WebViewClient() {
+                    private int measureAttempts = 0;
+
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        try {
+                            view.evaluateJavascript(
+                                    "document.documentElement ? document.documentElement.scrollHeight : 0",
+                                    value -> {
+                                        int contentH = 0;
+                                        try {
+                                            contentH = Integer.parseInt(
+                                                    value == null ? "0" : value.replaceAll("[^0-9]", ""));
+                                        } catch (NumberFormatException ignored) {
+                                        }
+                                        if (contentH < 50) {
+                                            if (android.os.SystemClock.elapsedRealtime() > deadline
+                                                    || ++measureAttempts > 12) {
+                                                cleanupAndReject(webView, call,
+                                                        "Could not measure report content (height=" + contentH + ")");
+                                                return;
+                                            }
+                                            handler.postDelayed(() -> view.reload(), 350);
+                                            return;
+                                        }
+                                        renderPdfPages(webView, contentH, outFileName, getContext(), call);
+                                    });
+                        } catch (Throwable t) {
+                            cleanupAndReject(webView, call, "measure failed: " + t.getMessage());
+                        }
+                    }
+                });
+
+                webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+            } catch (Throwable t) {
+                call.reject("PDF render setup failed: " + t.getMessage());
+            }
+        });
+    }
+
+    /** Must run on the UI thread once content height is known. */
+    private static void renderPdfPages(WebView webView, int contentH, String fileName,
+                                       android.content.Context ctx, PluginCall call) {
+        FileOutputStream fos = null;
+        PdfDocument doc = null;
+        try {
+            webView.enableSlowWholeDocumentDraw();
+            webView.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(RENDER_WIDTH_PX, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(contentH, android.view.View.MeasureSpec.EXACTLY));
+            webView.layout(0, 0, RENDER_WIDTH_PX, contentH);
+
+            int sliceH = Math.round(A4_HEIGHT_PT / PX_TO_PT); // ~1123px per A4 page
+            int pageCount = Math.max(1, (int) Math.ceil(contentH / (double) sliceH));
+
+            doc = new PdfDocument();
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+            for (int p = 0; p < pageCount; p++) {
+                int top = p * sliceH;
+                int h = Math.min(sliceH, contentH - top);
+                if (h <= 0) break;
+
+                Bitmap slice = Bitmap.createBitmap(RENDER_WIDTH_PX, sliceH, Bitmap.Config.ARGB_8888);
+                Canvas sliceCanvas = new Canvas(slice);
+                sliceCanvas.drawColor(Color.WHITE);
+                sliceCanvas.translate(0, -top);
+                webView.draw(sliceCanvas);
+
+                PdfDocument.Page page = doc.startPage(
+                        new PdfDocument.PageInfo.Builder(A4_WIDTH_PT, A4_HEIGHT_PT, p + 1).create());
+                Canvas pageCanvas = page.getCanvas();
+                pageCanvas.drawColor(Color.WHITE);
+                RectF dest = new RectF(0, 0, A4_WIDTH_PT, A4_HEIGHT_PT);
+                pageCanvas.drawBitmap(slice, null, dest, paint);
+                doc.finishPage(page);
+                slice.recycle();
+            }
+
+            File dir = new File(ctx.getCacheDir(), "reports");
+            if (!dir.exists()) dir.mkdirs();
+            File outFile = new File(dir, fileName);
+            fos = new FileOutputStream(outFile);
+            doc.writeTo(fos);
+
+            webView.destroy();
+
+            JSObject ret = new JSObject();
+            ret.put("path", "reports/" + fileName);
+            ret.put("pages", pageCount);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            try {
+                webView.destroy();
+            } catch (Throwable ignored) {
+            }
+            call.reject("PDF render failed: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        } finally {
+            try {
+                if (fos != null) fos.close();
+            } catch (Exception ignored) {
+            }
+            if (doc != null) doc.close();
+        }
+    }
+
+    private static void cleanupAndReject(WebView webView, PluginCall call, String message) {
+        try {
+            webView.destroy();
+        } catch (Throwable ignored) {
+        }
+        call.reject("PDF render failed: " + message);
     }
 }

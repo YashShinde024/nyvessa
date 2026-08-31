@@ -26,6 +26,7 @@ import { rotateImageBlob, autoTrimBorders, createThumbnail } from '../../domain/
 import { TransactionType } from '../../types';
 import { StatementImportSheet } from '../modals/StatementImportSheet';
 import { triggerHaptic } from '../../utils/haptics';
+import { useTranslation } from '../../i18n/useTranslation';
 
 interface CaptureScreenProps {
   onClose: () => void;
@@ -33,6 +34,7 @@ interface CaptureScreenProps {
 }
 
 export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenManualAdd }) => {
+  const { t } = useTranslation();
   const { setPendingTransaction } = useReviewStore();
   const [activeChannel, setActiveChannel] = useState<'hub' | 'paste'>('hub');
   const [pastedText, setPastedText] = useState('');
@@ -57,6 +59,17 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
   // Sample snippets are developer aids only — they must never render in a
   // production build (zero fake financial content in release, mission §44).
   const paymentSamples = import.meta.env.DEV ? PARSER_FIXTURES.slice(0, 3) : [];
+
+  // Translate OCR error codes at display time; unknown codes fall back to
+  // the generic localized failure message.
+  const ocrErrText = (code: string | undefined, fallback: string) =>
+    ({
+      unavailable: t('ocrErrUnavailable'),
+      invalid_image: t('ocrErrInvalidImage'),
+      timeout: t('ocrErrTimeout'),
+      no_text: t('ocrErrNoText'),
+      too_large: t('ocrErrTooLarge'),
+    } as Record<string, string>)[code ?? ''] ?? t('ocrErrFailed');
 
   const handleExtractUPI = async (textToParse: string) => {
     if (!textToParse.trim()) return;
@@ -104,7 +117,12 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
       });
 
       if (!result.success || !result.extractedTransaction) {
-        setOcrError(result.error || "Couldn't read this receipt. Try another image or enter manually.");
+        setOcrError(
+          ocrErrText(
+            result.errorCode,
+            result.error || "Couldn't read this receipt. Try another image or enter manually."
+          )
+        );
         setCanRetryOcr(!!result.canRetry);
         setIsScanningReceipt(false);
         triggerHaptic('error');
@@ -119,7 +137,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
       if (import.meta.env.DEV) {
         console.error('OCR error:', err instanceof Error ? err.message : err);
       }
-      setOcrError("Couldn't read this receipt. Try another image or enter manually.");
+      setOcrError(ocrErrText(undefined, "Couldn't read this receipt. Try another image or enter manually."));
       setCanRetryOcr(true);
       setIsScanningReceipt(false);
       triggerHaptic('error');
@@ -132,7 +150,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
     // Guard against oversized images that could freeze or OOM low-memory devices
     const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
     if (file.size > MAX_OCR_IMAGE_BYTES) {
-      setOcrError('This image is too large. Try a smaller photo of the receipt.');
+      setOcrError(t('ocrErrTooLarge'));
       setCanRetryOcr(false);
       triggerHaptic('error');
       return;
@@ -190,23 +208,23 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
             Spatial Capture
           </div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-neutral-100">
-            What happened?
+            {t('whatHappened')}
           </h2>
           <p className="text-xs text-slate-500 dark:text-neutral-400">
-            Record money movement in seconds or capture from receipts and notifications.
+            {t('captureSubtitle')}
           </p>
         </div>
 
         <button type="button" onClick={() => { triggerHaptic('medium'); setIsSplitBillOpen(true); }} className="glass-card w-full rounded-3xl p-4 flex items-center gap-3 text-left hover:scale-[1.01] active:scale-[.99] transition-transform">
           <span className="w-11 h-11 rounded-2xl bg-[var(--color-accent-muted)] text-[var(--color-accent)] flex items-center justify-center"><UsersRound className="w-5 h-5" /></span>
-          <span className="flex-1"><span className="block text-sm font-bold text-[var(--text-primary)]">Split a bill</span><span className="block text-xs text-[var(--text-secondary)] mt-0.5">Settle your share and keep the expense connected.</span></span>
+          <span className="flex-1"><span className="block text-sm font-bold text-[var(--text-primary)]">{t('quickSplitBill')}</span><span className="block text-xs text-[var(--text-secondary)] mt-0.5">{t('settleShare')}</span></span>
           <ArrowRight className="w-4 h-4 text-[var(--text-secondary)]" />
         </button>
 
         {/* 1. MONEY MOVEMENT SECTION (Primary Spatial Actions) */}
         <div className="space-y-2.5">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400 px-1">
-            Money Movement
+            {t('moneyMovement')}
           </div>
 
           <div className="grid grid-cols-1 gap-2.5">
@@ -286,7 +304,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
         {/* 2. AUTOMATED CAPTURE CHANNELS */}
         <div className="space-y-2.5">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400 px-1">
-            Capture Automatically
+            {t('captureAutomatically')}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -304,10 +322,10 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 <QrCode className="w-4 h-4" />
               </div>
               <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
-                Share payment
+                {t('sharePayment')}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                Paste UPI notice or SMS
+                {t('pasteUpiDesc')}
               </div>
             </div>
 
@@ -325,10 +343,10 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   <Camera className="w-4 h-4" />
                 </div>
                 <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
-                  Scan receipt
+                  {t('scanReceipt')}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                  On-device OCR extraction
+                  {t('ocrDesc')}
                 </div>
               </div>
               <div className="flex gap-1.5 mt-2.5">
@@ -369,10 +387,10 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 <FileText className="w-4 h-4" />
               </div>
               <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
-                Import statement
+                {t('importStatement')}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                PDF & CSV statement parser
+                {t('statementDesc')}
               </div>
             </div>
           </div>
@@ -473,7 +491,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 {isProcessing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Extracting...</span>
+                    <span>{t('extracting')}</span>
                   </>
                 ) : (
                   <>
@@ -522,7 +540,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   onClick={() => { triggerHaptic('selection'); handleRotatePending(); }}
                   className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer hover:scale-[1.01] transition-transform"
                 >
-                  <RotateCw className="w-3.5 h-3.5" /> Rotate
+                  <RotateCw className="w-3.5 h-3.5" /> {t('rotateImage')}
                 </button>
                 <button
                   type="button"
@@ -530,7 +548,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   onClick={() => { triggerHaptic('selection'); handleTrimPending(); }}
                   className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer hover:scale-[1.01] transition-transform"
                 >
-                  <Crop className="w-3.5 h-3.5" /> Trim
+                  <Crop className="w-3.5 h-3.5" /> {t('trimImage')}
                 </button>
                 <button
                   type="button"
@@ -538,7 +556,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   onClick={() => { triggerHaptic('selection'); fileInputRef.current?.click(); }}
                   className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer hover:scale-[1.01] transition-transform"
                 >
-                  <Camera className="w-3.5 h-3.5" /> Retake
+                  <Camera className="w-3.5 h-3.5" /> {t('retakePhoto')}
                 </button>
               </div>
 
@@ -551,12 +569,12 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 {isPreparingImage ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Preparing...</span>
+                    <span>{t('preparingImage')}</span>
                   </>
                 ) : (
                   <>
                     <ScanLine className="w-4 h-4" />
-                    <span>Scan receipt</span>
+                    <span>{t('scanReceipt')}</span>
                   </>
                 )}
               </button>
@@ -574,7 +592,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   Scanning receipt on-device
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  {ocrProgress.message}
+                  {ocrProgress.stage === 'preprocessing' ? t('preparingImage') : t('extracting')}
                 </div>
               </div>
             </div>

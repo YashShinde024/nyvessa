@@ -26,7 +26,9 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onLockClick }) 
   return (
     <header
       id="app-main-header"
-      className="sticky top-0 z-30 w-full bg-[var(--bg-glass)] backdrop-blur-[var(--glass-blur,16px)] px-5 py-3 border-b border-[var(--border-glass)] transition-colors"
+      className="sticky top-0 z-30 w-full bg-[var(--bg-glass)] backdrop-blur-[var(--glass-blur,16px)] px-5 pb-3 border-b border-[var(--border-glass)] transition-colors"
+      // Begin below the Android status bar (edge-to-edge WebView, SDK 35+)
+      style={{ paddingTop: 'max(12px, var(--safe-top))' }}
     >
       <div className="max-w-md mx-auto flex items-center justify-between">
         {/* Left: Brand + Screen Title */}

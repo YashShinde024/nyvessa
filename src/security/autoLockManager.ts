@@ -1,6 +1,6 @@
 import { AutoLockInterval } from './types';
 
-const LAST_ACTIVE_KEY = 'luma_security_last_active_ts';
+const LAST_ACTIVE_KEY = 'nyvessa_security_last_active_ts';
 
 export class AutoLockManager {
   private static onLockCallback: (() => void) | null = null;

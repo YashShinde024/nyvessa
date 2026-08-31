@@ -1,8 +1,10 @@
-import { StoredPinHash, SecurityConfig } from './types';
-import { CryptoService } from './cryptoService';
+import { StoredPinHash } from './types';
 import { getNativePlugin } from '../native/nativeBridge';
 
-const SECURE_VAULT_KEY = 'luma_secure_auth_vault_v1';
+const PIN_KEY = 'nyvessa_pin_hash';
+const LEGACY_PIN_KEY = 'luma_pin_hash';
+const VAULT_KEY = 'nyvessa_secure_auth_vault_v1';
+const LEGACY_VAULT_KEY = 'luma_secure_auth_vault_v1';
 
 declare global {
   interface Window {
@@ -19,7 +21,10 @@ declare global {
 
 /**
  * Secure Platform Storage.
- * Abstracts Android Keystore / Expo SecureStore with isolated cryptographic storage fallback.
+ * Android: Keystore-backed EncryptedSharedPreferences via the NyvessaNative
+ * plugin. Web preview only: localStorage fallback (never used on Android).
+ * Legacy `luma_*` keys are migrated to the `nyvessa_*` namespace on first
+ * read so existing installs keep their PIN.
  */
 export class SecureStorage {
   /**
@@ -31,33 +36,46 @@ export class SecureStorage {
     const native = getNativePlugin();
     if (native) {
       try {
-        await native.secureSet({ key: 'luma_pin_hash', value: serialized });
+        await native.secureSet({ key: PIN_KEY, value: serialized });
         return;
       } catch {}
     }
 
     try {
-      localStorage.setItem(SECURE_VAULT_KEY, serialized);
+      localStorage.setItem(VAULT_KEY, serialized);
     } catch {}
   }
 
   /**
-   * Retrieves stored PIN hash.
+   * Retrieves stored PIN hash, migrating legacy keys transparently.
    */
   public static async getPinHash(): Promise<StoredPinHash | null> {
     const native = getNativePlugin();
     if (native) {
       try {
-        const res = await native.secureGet({ key: 'luma_pin_hash' });
+        const res = await native.secureGet({ key: PIN_KEY });
         if (res.value) {
           return JSON.parse(res.value) as StoredPinHash;
+        }
+        // One-time migration from the legacy key
+        const legacy = await native.secureGet({ key: LEGACY_PIN_KEY });
+        if (legacy.value) {
+          try {
+            await native.secureSet({ key: PIN_KEY, value: legacy.value });
+            await native.secureDelete({ key: LEGACY_PIN_KEY });
+          } catch {}
+          return JSON.parse(legacy.value) as StoredPinHash;
         }
       } catch {}
     }
 
     try {
-      const val = localStorage.getItem(SECURE_VAULT_KEY);
+      const val = localStorage.getItem(VAULT_KEY) || localStorage.getItem(LEGACY_VAULT_KEY);
       if (val) {
+        try {
+          localStorage.setItem(VAULT_KEY, val);
+          localStorage.removeItem(LEGACY_VAULT_KEY);
+        } catch {}
         return JSON.parse(val) as StoredPinHash;
       }
     } catch {}
@@ -66,18 +84,22 @@ export class SecureStorage {
   }
 
   /**
-   * Removes PIN hash completely.
+   * Removes PIN hash completely (current + legacy keys).
    */
   public static async removePinHash(): Promise<void> {
     const native = getNativePlugin();
     if (native) {
       try {
-        await native.secureDelete({ key: 'luma_pin_hash' });
+        await native.secureDelete({ key: PIN_KEY });
+      } catch {}
+      try {
+        await native.secureDelete({ key: LEGACY_PIN_KEY });
       } catch {}
     }
 
     try {
-      localStorage.removeItem(SECURE_VAULT_KEY);
+      localStorage.removeItem(VAULT_KEY);
+      localStorage.removeItem(LEGACY_VAULT_KEY);
     } catch {}
   }
 

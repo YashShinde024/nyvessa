@@ -227,7 +227,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--bg-canvas)]/95 backdrop-blur-3xl transition-all duration-300">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--bg-canvas)]/95 backdrop-blur-3xl transition-all duration-300"
+      // Respect Android status bar and gesture navigation area (edge-to-edge)
+      style={{ paddingTop: 'max(12px, var(--safe-top))', paddingBottom: 'max(12px, var(--safe-bottom))' }}
+    >
       {/* Flowing Nyvessa Dynamic Wave Background */}
       <FlowingWaveBackground step={step} />
 
@@ -814,8 +818,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
 
       {/* Currency Selection Bottom Sheet */}
       {isCurrencySheetOpen && (
-        <div className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-md">
-          <div className="w-full max-w-sm glass-elevated rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-[var(--border-glass)] space-y-4 max-h-[80vh] flex flex-col">
+        <div className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-md" style={{ paddingTop: 'max(0px, var(--safe-top))', paddingBottom: 'max(0px, var(--safe-bottom))' }}>
+          <div className="w-full max-w-sm glass-elevated rounded-t-3xl sm:rounded-3xl p-5 pb-safe shadow-2xl border border-[var(--border-glass)] space-y-4 max-h-[80vh] flex flex-col">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-[var(--text-primary)]">
@@ -881,7 +885,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
 
       {/* Embedded Legal Document Viewer Modal */}
       {viewingLegalDoc && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xl">
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xl" style={{ paddingTop: 'max(16px, var(--safe-top))', paddingBottom: 'max(16px, var(--safe-bottom))' }}>
           <div className="relative w-full max-w-md glass-elevated rounded-3xl p-6 shadow-2xl border border-white/10 space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-3">
               <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100">

@@ -318,9 +318,19 @@ export class TransactionRepository {
       }
     });
 
-    const results = await this.getTransactions();
-    const idSet = new Set(createdIds);
-    return results.filter((t) => idSet.has(t.id));
+    // Targeted fetch: only the rows we just inserted (never a full-table scan)
+    const results: Transaction[] = [];
+    const CHUNK = 200;
+    for (let i = 0; i < createdIds.length; i += CHUNK) {
+      const chunk = createdIds.slice(i, i + CHUNK);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await SQLiteEngine.query<SQLiteTransactionRow>(
+        `SELECT * FROM transactions WHERE id IN (${placeholders})`,
+        chunk
+      );
+      results.push(...rows.map(mapRowToTransaction));
+    }
+    return results;
   }
 
   /**

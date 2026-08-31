@@ -41,9 +41,23 @@ const DEFAULT_SETTINGS: AppSettings = {
   customThemeConfig: DEFAULT_CUSTOM_THEME,
 };
 
+const SETTINGS_KEY = 'nyvessa_settings';
+const LEGACY_SETTINGS_KEY = 'smartexpense_settings';
+
 function loadStoredSettings(): AppSettings {
   try {
-    const saved = localStorage.getItem('smartexpense_settings');
+    let saved = localStorage.getItem(SETTINGS_KEY);
+    if (!saved) {
+      // One-time migration from the legacy product namespace
+      const legacy = localStorage.getItem(LEGACY_SETTINGS_KEY);
+      if (legacy) {
+        try {
+          localStorage.setItem(SETTINGS_KEY, legacy);
+          localStorage.removeItem(LEGACY_SETTINGS_KEY);
+        } catch {}
+        saved = legacy;
+      }
+    }
     if (saved) {
       const parsed = JSON.parse(saved);
       // Strip plaintext PIN if ever present
@@ -104,7 +118,7 @@ export const useAppStore = create<AppState>((set, get) => {
       delete sanitized.pinHash;
 
       setActiveCurrency(updated.currency);
-      localStorage.setItem('smartexpense_settings', JSON.stringify(sanitized));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(sanitized));
       set({ settings: updated });
 
       // Always apply theme

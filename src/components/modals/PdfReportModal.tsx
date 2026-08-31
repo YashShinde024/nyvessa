@@ -85,7 +85,7 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
 
   const handleGenerate = async () => {
     if (!isRangeValid) {
-      showToast('Start date must be before end date');
+      showToast(t('startDateBeforeEnd'));
       return;
     }
 
@@ -102,13 +102,41 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
         accounts: accounts || [],
         currency: settings.currency || 'INR',
         userName: settings.userName,
+        labels: {
+          reportPreparedFor: t('reportPreparedFor'),
+          reportConfidential: t('reportConfidential'),
+          reportRange: t('reportRange'),
+          reportTo: t('reportTo'),
+          reportPeriod: t('reportPeriod'),
+          reportGenerated: t('reportGenerated'),
+          totalInflow: t('totalInflow'),
+          totalOutflow: t('totalOutflow'),
+          netFlow: t('netFlow'),
+          categoryDistribution: t('categoryDistribution'),
+          categories: t('categories'),
+          topPayees: t('topPayees'),
+          itemizedTransactions: t('itemizedTransactions'),
+          entries: t('entries'),
+          reportDate: t('reportDate'),
+          reportMerchantDetails: t('reportMerchantDetails'),
+          reportCategory: t('reportCategory'),
+          reportType: t('reportType'),
+          reportAmount: t('reportAmount'),
+          noTransactionsInPeriod: t('noTransactionsInPeriod'),
+          directTransfer: t('directTransfer'),
+          reportGeneral: t('reportGeneral'),
+          reportIncome: t('reportIncome'),
+          reportExpense: t('reportExpense'),
+          footerPrivateByDefault: t('footerPrivateByDefault'),
+          footerGeneratedLocally: t('footerGeneratedLocally'),
+        },
       });
 
-      showToast('Report generated successfully');
+      showToast(t('reportGeneratedToast'));
       triggerHaptic('success');
       onClose();
     } catch (err: any) {
-      showToast(err?.message || 'Could not export report');
+      showToast(err?.message || t('couldNotExport'));
       triggerHaptic('error');
     } finally {
       setIsGenerating(false);
@@ -120,13 +148,13 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
       isOpen={isOpen}
       onClose={onClose}
       title={t('exportReport')}
-      subtitle="Generate on-device statement with itemized ledger"
+      subtitle={t('pdfSubtitle')}
     >
       <div className="space-y-5 pb-6">
         {/* Period Selector Pills */}
         <div className="space-y-1.5">
           <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] px-1">
-            Choose Period
+            {t('choosePeriod')}
           </div>
           <div className="grid grid-cols-2 gap-2">
             {[
@@ -192,7 +220,7 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
           {!isRangeValid && (
             <div className="flex items-center gap-1.5 text-xs text-rose-500 font-semibold pt-1">
               <AlertCircle className="w-3.5 h-3.5" />
-              <span>Start date must be on or before end date.</span>
+              <span>{t('startDateBeforeEnd')}</span>
             </div>
           )}
         </div>
@@ -200,17 +228,17 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
         {/* Summary Card Preview */}
         <div className="glass-panel-subtle rounded-2xl p-4 space-y-2 border border-[var(--border-glass)]">
           <div className="text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">
-            Statement Preview ({matchingTxs.length} Transactions)
+            {t('statementPreview')} ({t('transactionsCount', { n: matchingTxs.length })})
           </div>
           <div className="grid grid-cols-2 gap-3 pt-1">
             <div>
-              <span className="text-[10px] text-[var(--text-secondary)] block">Inflow</span>
+              <span className="text-[10px] text-[var(--text-secondary)] block">{t('inflow')}</span>
               <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400">
                 {formatCurrencyAmount(totalIncome, settings.currency || 'INR')}
               </span>
             </div>
             <div>
-              <span className="text-[10px] text-[var(--text-secondary)] block">Outflow</span>
+              <span className="text-[10px] text-[var(--text-secondary)] block">{t('outflow')}</span>
               <span className="text-sm font-bold font-mono text-rose-600 dark:text-rose-400">
                 {formatCurrencyAmount(totalExpense, settings.currency || 'INR')}
               </span>

@@ -931,7 +931,7 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
 
       {/* QUICK EDIT MODAL */}
       {editingRow && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" style={{ paddingTop: 'max(16px, var(--safe-top))', paddingBottom: 'max(16px, var(--safe-bottom))' }}>
           <div className="bg-white dark:bg-[#161822] rounded-2xl p-5 w-full max-w-sm border border-slate-200 dark:border-white/10 shadow-xl space-y-4">
             <div className="flex items-center justify-between">
               <div className="text-sm font-semibold text-slate-900 dark:text-neutral-100">

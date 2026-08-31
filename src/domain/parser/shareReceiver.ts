@@ -2,7 +2,11 @@ import { TransactionParser } from './transactionParser';
 import { SharedPaymentInput, ParsedTransaction, ConfidenceLevel } from './types';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { useReviewStore } from '../../store/useReviewStore';
+import { useToastStore } from '../../store/useToastStore';
 import { ExtractedTransaction } from '../../types';
+import { OcrService } from '../ocr/ocrService';
+import { getNativePlugin, isAndroidNativeReady } from '../../native/nativeBridge';
+import { en } from '../../i18n/en';
 
 function confidenceLevelToNumber(level: ConfidenceLevel): number {
   switch (level) {
@@ -41,7 +45,7 @@ export async function processSharedPayment(
       success: false,
       parsedTransaction: null,
       isDuplicate: false,
-      error: 'No shared payment text received',
+      error: en.shareNothingReceived,
     };
   }
 
@@ -53,7 +57,7 @@ export async function processSharedPayment(
       success: false,
       parsedTransaction: parsed,
       isDuplicate: false,
-      error: 'Could not detect a valid transaction amount from the shared content.',
+      error: en.shareParseFailed,
     };
   }
 
@@ -122,6 +126,30 @@ export async function processSharedPayment(
 }
 
 /**
+ * Handles an image shared from another Android app (e.g. a UPI payment
+ * screenshot from Google Pay / PhonePe / Paytm). Routes the content URI
+ * through the native URI-transport OCR pipeline and opens the Review sheet.
+ */
+async function processSharedReceiptImage(uri: string): Promise<void> {
+  if (!uri || !uri.startsWith('content://')) {
+    useToastStore.getState().showToast(
+      uri ? en.shareImageUnreadable : en.shareNothingReceived,
+      { type: 'error', duration: 5000 }
+    );
+    return;
+  }
+  const { showToast } = useToastStore.getState();
+  showToast(en.scanningSharedImage, { type: 'info', duration: 2500 });
+
+  const result = await OcrService.processImageUri(uri);
+  if (result.success) {
+    showToast(en.receiptExtracted, { type: 'success' });
+  } else {
+    showToast(result.error || "Couldn't read the shared image", { type: 'error', duration: 6000 });
+  }
+}
+
+/**
  * Initializes listeners for Web Share Target, URL intent query parameters,
  * and Android webview bridge calls.
  */
@@ -163,12 +191,24 @@ export function initShareIntentListener(): () => void {
     rawText: string,
     sourceApp?: string
   ) => {
-    processSharedPayment({
+    void processSharedPayment({
       rawText,
       contentType: 'text/plain',
       receivedAt: Date.now(),
       sourceApplication: sourceApp || 'Android Native Share Sheet',
+    }).then((result) => {
+      if (!result.success && result.error) {
+        // Parse failures must be visible to the user, never silent.
+        useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
+      }
     });
+  };
+
+  // Expose image-share bridge: native side forwards shared image content URIs
+  (window as unknown as { __handleAndroidShareImage?: (uri: string) => void }).__handleAndroidShareImage = (
+    uri: string
+  ) => {
+    void processSharedReceiptImage(uri);
   };
 
   // Message event listener for Web Share Target from Service Worker or iframe
@@ -194,4 +234,47 @@ export function initShareIntentListener(): () => void {
   return () => {
     window.removeEventListener('message', messageHandler);
   };
+}
+
+/**
+ * Cold-start intent handoff: MainActivity queues ACTION_SEND payloads and
+ * OAuth deep links natively (no timing dependency on page load). Called once
+ * AFTER the bridge handlers and the OAuth handler are installed so anything
+ * queued while the WebView was loading is processed exactly once.
+ */
+export async function consumeNativePendingIntents(): Promise<void> {
+  const native = getNativePlugin();
+  if (!native || !isAndroidNativeReady()) return;
+
+  try {
+    const pending = await native.consumePendingShare();
+    if (pending?.imageUri) {
+      await processSharedReceiptImage(pending.imageUri);
+    } else if (pending?.text) {
+      const result = await processSharedPayment({
+        rawText: pending.text,
+        contentType: 'text/plain',
+        receivedAt: Date.now(),
+        sourceApplication: 'Android Native Share Sheet',
+      });
+      if (!result.success && result.error) {
+        useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
+      }
+    }
+  } catch {
+    // Pull is best-effort; the warm-start push path still exists.
+  }
+
+  try {
+    const oauth = await native.consumePendingOAuthRedirect();
+    if (oauth?.uri) {
+      const handler = (window as unknown as { __handleNyvessaOAuthRedirect?: (raw: string) => void })
+        .__handleNyvessaOAuthRedirect;
+      if (typeof handler === 'function') {
+        handler(oauth.uri);
+      }
+    }
+  } catch {
+    // Pull is best-effort.
+  }
 }

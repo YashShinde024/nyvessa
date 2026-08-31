@@ -27,10 +27,12 @@ import { formatINR, formatDate, formatTime } from '../../utils/formatters';
 import { saveMerchantCorrection } from '../../domain/ocr/merchantDictionary';
 import { PaymentMethod, TransactionType } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
+import { useTranslation } from '../../i18n/useTranslation';
 
 const LOW_CONFIDENCE_THRESHOLD = 0.6;
 
 export const ReviewModal: React.FC = () => {
+  const { t } = useTranslation();
   const { pendingTransaction, isOpen, clear } = useReviewStore();
   const { categories, accounts, addTransaction } = useTransactionStore();
   const { showToast } = useToastStore();
@@ -461,7 +463,7 @@ export const ReviewModal: React.FC = () => {
               className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSaving ? (
-                <span>Saving...</span>
+                <span>{t('saving')}</span>
               ) : (
                 <>
                   <Check className="w-4 h-4 stroke-[2.5]" />

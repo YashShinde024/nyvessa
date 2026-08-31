@@ -130,6 +130,7 @@ export const SecurityLockScreen: React.FC = () => {
     <div
       id="security-vault-lock-screen"
       className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/80 backdrop-blur-2xl p-6 animate-in fade-in duration-200"
+      style={{ paddingTop: 'max(24px, var(--safe-top))', paddingBottom: 'max(24px, var(--safe-bottom))' }}
     >
       <div className="w-full max-w-xs space-y-6 text-center glass-elevated p-6 rounded-3xl border border-white/[0.1] shadow-2xl">
         {/* Security Vault Emblem */}

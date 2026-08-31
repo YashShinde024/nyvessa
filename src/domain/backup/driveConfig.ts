@@ -13,10 +13,23 @@ export interface GoogleDriveConfig {
   appName: string;
 }
 
+// Vite statically replaces import.meta.env.* at build time. The previous
+// `process.env` guard never matched under Vite, so the client ID was always
+// undefined at runtime and Drive reported "not configured" in every build.
+function readViteEnv(key: string): string | undefined {
+  try {
+    const value = (import.meta.env as Record<string, string | undefined>)[key];
+    return value && value.trim().length > 0 ? value.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const GOOGLE_DRIVE_CONFIG: GoogleDriveConfig = {
-  // Configured via environment variable or native wrapper bridge
-  clientId: typeof process !== 'undefined' && process.env?.VITE_GOOGLE_CLIENT_ID ? process.env.VITE_GOOGLE_CLIENT_ID : undefined,
-  apiKey: typeof process !== 'undefined' && process.env?.VITE_GOOGLE_API_KEY ? process.env.VITE_GOOGLE_API_KEY : undefined,
+  // Configured via VITE_GOOGLE_CLIENT_ID at build time (Nyvessa's own Google
+  // Cloud OAuth client — never Firebase, never another project's client).
+  clientId: readViteEnv('VITE_GOOGLE_CLIENT_ID'),
+  apiKey: readViteEnv('VITE_GOOGLE_API_KEY'),
   scopes: [
     'https://www.googleapis.com/auth/drive.file',
     'https://www.googleapis.com/auth/drive.appdata',
