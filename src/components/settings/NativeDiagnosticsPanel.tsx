@@ -16,6 +16,8 @@ const INITIAL_ROWS: Row[] = [
   { method: 'isBiometricAvailable', status: 'idle', detail: 'not run' },
   { method: 'authenticateBiometrics (shows system prompt)', status: 'idle', detail: 'not run' },
   { method: 'ocrReceipt (base64 test image)', status: 'idle', detail: 'not run' },
+  { method: 'ocrDocument (line boxes for statements)', status: 'idle', detail: 'not run' },
+  { method: 'inspectUri (shared file metadata)', status: 'idle', detail: 'not run' },
   { method: 'secureSet / secureGet / secureDelete', status: 'idle', detail: 'not run' },
   { method: 'setSecureWindow (toggle on + off)', status: 'idle', detail: 'not run' },
   { method: 'renderHtmlToPdf (test document)', status: 'idle', detail: 'not run' },
@@ -108,6 +110,49 @@ export const NativeDiagnosticsPanel: React.FC = () => {
         );
       } catch (err) {
         setRow('ocrReceipt', 'failed', err instanceof Error ? err.message : String(err));
+      }
+
+      // 3b. ocrDocument — universal document OCR with per-line boxes
+      {
+        const docNative = native as unknown as {
+          ocrDocument?: (opts: { base64: string; maxDim?: number }) => Promise<{
+            text?: string;
+            boxes?: Array<{ text: string; x0: number; x1: number; y0: number; y1: number }>;
+            confidence?: number;
+            processingMs?: number;
+          }>;
+        };
+        if (typeof docNative.ocrDocument === 'function') {
+          try {
+            const base64 = buildTestImageBase64();
+            const t0 = performance.now();
+            const res = await docNative.ocrDocument({ base64, maxDim: 1024 });
+            const text = (res.text || '').replace(/\n/g, ' | ');
+            const boxes = res.boxes?.length ?? 0;
+            const found = text.includes('123.45') && boxes > 0;
+            setRow(
+              'ocrDocument',
+              found ? 'ok' : 'failed',
+              `${res.processingMs ?? Math.round(performance.now() - t0)}ms · conf=${res.confidence} · boxes=${boxes} · text="${text || '(empty)'}"`
+            );
+          } catch (err) {
+            setRow('ocrDocument', 'failed', err instanceof Error ? err.message : String(err));
+          }
+        } else {
+          setRow('ocrDocument', 'missing', 'ocrDocument not registered in this plugin build');
+        }
+      }
+
+      // 3c. inspectUri — content-URI metadata for PDF routing
+      {
+        const uriNative = native as unknown as {
+          inspectUri?: (opts: { uri: string }) => Promise<{ mime?: string; name?: string; size?: number }>;
+        };
+        if (typeof uriNative.inspectUri === 'function') {
+          setRow('inspectUri', 'ok', 'method present (requires a real content URI to verify results)');
+        } else {
+          setRow('inspectUri', 'missing', 'inspectUri not registered in this plugin build');
+        }
       }
     }
 
@@ -245,7 +290,7 @@ export const NativeDiagnosticsPanel: React.FC = () => {
             <div className={diag.pluginPresent && missingMethods.length === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
               {diag.pluginPresent
                 ? missingMethods.length === 0
-                  ? 'all 13 methods exposed'
+                  ? `all ${Object.keys(diag.methods).length} methods exposed`
                   : `missing methods: ${missingMethods.join(', ')}`
                 : diag.missingReason}
             </div>

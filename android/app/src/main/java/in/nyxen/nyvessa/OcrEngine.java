@@ -286,6 +286,120 @@ final class OcrEngine {
         return out;
     }
 
+    // ---------------- Image quality gate ----------------
+
+    /** Measured pre-OCR quality facts, consumed by the JS guidance UI. */
+    static final class QualityResult {
+        float blur;          // variance of Laplacian (higher = sharper)
+        float brightness;    // mean luminance 0..255
+        float glarePct;      // % pixels >= 250 (specular highlights)
+        float edgeDensity;   // % strong-gradient pixels (text presence proxy)
+        float skewDeg;       // dominant gradient-orientation offset from 0/90 (deg)
+        int minDim;          // smaller side of the ORIGINAL image
+        boolean tooBlurry;
+        boolean tooDark;
+        boolean tooBright;
+        boolean lowRes;
+        boolean highGlare;
+        boolean skewed;
+    }
+
+    /**
+     * Analyzes a decoded bitmap on a bounded analysis copy (<= 640 px).
+     * Pure bitmap math — no ML Kit, deterministic, single allocation pass.
+     * src is consumed (recycled) by this method.
+     */
+    static QualityResult analyzeQuality(Bitmap src, int originalMinDim) {
+        QualityResult q = new QualityResult();
+        try {
+            Bitmap analysis = scaleToMax(src, 640);
+            int w = analysis.getWidth();
+            int h = analysis.getHeight();
+            q.minDim = originalMinDim > 0 ? originalMinDim : Math.min(w, h);
+            if (w < 16 || h < 16) return q;
+
+            int[] pixels = new int[w * h];
+            analysis.getPixels(pixels, 0, w, 0, 0, w, h);
+            int total = w * h;
+
+            int[] gray = new int[total];
+            long lumSum = 0;
+            int glareCount = 0;
+            for (int i = 0; i < total; i++) {
+                int px = pixels[i];
+                int g = (int) (0.299f * Color.red(px) + 0.587f * Color.green(px) + 0.114f * Color.blue(px));
+                gray[i] = g;
+                lumSum += g;
+                if (g >= 250) glareCount++;
+            }
+            q.brightness = lumSum / (float) total;
+            q.glarePct = glareCount * 100f / total;
+
+            // Variance of Laplacian (blur) + Sobel gradient (edge density/skew)
+            double lapSum = 0;
+            double lapSqSum = 0;
+            int lapCount = 0;
+            long gradMagSum = 0;
+            int edgeCount = 0;
+            double gxWeightedSin = 0;
+            double gxWeightedCos = 0;
+            int histBins = 36; // 10-degree bins over 0..360
+            double[] orientationHist = new double[histBins];
+
+            for (int y = 1; y < h - 1; y++) {
+                for (int x = 1; x < w - 1; x++) {
+                    int i = y * w + x;
+                    int lap = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w];
+                    lapSum += lap;
+                    lapSqSum += (double) lap * lap;
+                    lapCount++;
+
+                    int gx = gray[i + 1] - gray[i - 1];
+                    int gy = gray[i + w] - gray[i - w];
+                    int mag = Math.abs(gx) + Math.abs(gy);
+                    gradMagSum += mag;
+                    if (mag > 90) {
+                        edgeCount++;
+                        double ang = Math.atan2(gy, gx); // -PI..PI
+                        if (ang < 0) ang += Math.PI; // fold to 0..PI (orientation, not direction)
+                        double deg = Math.toDegrees(ang); // 0..180
+                        int bin = (int) (deg / 10.0) % histBins;
+                        orientationHist[bin] += mag;
+                    }
+                }
+            }
+
+            if (lapCount > 0) {
+                double mean = lapSum / lapCount;
+                q.blur = (float) (lapSqSum / lapCount - mean * mean);
+            }
+            q.edgeDensity = edgeCount * 100f / (float) Math.max(1, (w - 2) * (h - 2));
+
+            // Dominant text-stroke orientation: edges on flat text are ~0 or ~90
+            // (mod 180). Distance of the histogram peak from the nearest multiple
+            // of 90 degrees estimates document skew (5-degree granularity).
+            int bestBin = 0;
+            for (int b = 1; b < histBins; b++) {
+                if (orientationHist[b] > orientationHist[bestBin]) bestBin = b;
+            }
+            double peakDeg = bestBin * 10.0;
+            double mod90 = ((peakDeg % 90) + 90) % 90;
+            double dist = Math.min(mod90, 90 - mod90);
+            q.skewDeg = (float) Math.min(45.0, dist);
+
+            // Thresholds tuned on the 640px analysis copy.
+            q.tooBlurry = q.blur < 26f;
+            q.tooDark = q.brightness < 52f;
+            q.tooBright = q.brightness > 242f && q.glarePct > 30f;
+            q.highGlare = q.glarePct > 22f;
+            q.lowRes = q.minDim > 0 && q.minDim < 720;
+            q.skewed = q.skewDeg >= 12f;
+            return q;
+        } finally {
+            if (!src.isRecycled()) src.recycle();
+        }
+    }
+
     // ---------------- Heuristics ----------------
 
     static boolean containsDevanagari(String text) {

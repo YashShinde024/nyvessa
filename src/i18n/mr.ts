@@ -230,6 +230,16 @@ export const mr: Record<TranslationKey, string> = {
   ocrErrNoText: 'वाचण्यायोग्य मजकूर सापडला नाही. स्पष्ट फोटो वापरा किंवा तपशील स्वतः भरा.',
   ocrErrTooLarge: 'ही प्रतिमा खूप मोठी आहे. रसीदीचा लहान फोटो वापरा.',
   ocrErrFailed: 'ही रसीद वाचता आली नाही. स्पष्ट प्रतिमा वापरा किंवा तपशील स्वतः भरा.',
+
+  // Image quality gate (pre-OCR guidance)
+  qualityCheckTitle: 'प्रतिमेची गुणवत्ता',
+  qualityIssueBlur: 'रसीद अस्पष्ट आहे — स्थिर रहा, जवळ जा',
+  qualityIssueDark: 'खूप गडद आहे — उजेड वाढवा',
+  qualityIssueBright: 'खूप उजळ आहे — थेट प्रकाश कमी करा',
+  qualityIssueGlare: 'चमक आहे — रसीद थोडी तिरकी धरा',
+  qualityIssueLowRes: 'रसीदीजवळ जा',
+  qualityIssueSkew: 'रसीद सपाट आणि सरळ ठेवा',
+  qualityScanAnyway: 'तरीही स्कॅन करा',
   shareParseFailed: 'सामायिक मजकुरातून वैध व्यवहार रक्कम सापडली नाही.',
   shareImageUnreadable: 'सामायिक प्रतिमा Nyvessa मध्ये उघडता आली नाही',
   shareNothingReceived: 'काहीही सामायिक करण्यायोग्य मिळाले नाही',

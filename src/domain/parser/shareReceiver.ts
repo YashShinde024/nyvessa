@@ -128,7 +128,8 @@ export async function processSharedPayment(
 /**
  * Handles an image shared from another Android app (e.g. a UPI payment
  * screenshot from Google Pay / PhonePe / Paytm). Routes the content URI
- * through the native URI-transport OCR pipeline and opens the Review sheet.
+ * through the native URI-transport document pipeline: classification decides
+ * receipt-review vs statement preview; on-device only.
  */
 async function processSharedReceiptImage(uri: string): Promise<void> {
   if (!uri || !uri.startsWith('content://')) {
@@ -141,11 +142,44 @@ async function processSharedReceiptImage(uri: string): Promise<void> {
   const { showToast } = useToastStore.getState();
   showToast(en.scanningSharedImage, { type: 'info', duration: 2500 });
 
-  const result = await OcrService.processImageUri(uri);
-  if (result.success) {
+  const { DocumentScannerService } = await import('../document/documentScanner');
+  const result = await DocumentScannerService.scan(uri, { sourceName: 'Shared image' });
+
+  if (result.kind === 'receipt_like') {
+    showToast(en.receiptExtracted, { type: 'success' });
+  } else if (result.kind === 'statement') {
+    showToast(`Found ${result.summary.totalFound} transactions — open Capture to review the import`, { type: 'success', duration: 6000 });
+    const { useStatementImportRequestStore } = await import('../../store/useStatementImportRequestStore');
+    useStatementImportRequestStore.getState().request(result.parseResult);
+  } else {
+    showToast(result.error.message || "Couldn't read the shared image", { type: 'error', duration: 6000 });
+  }
+}
+
+/**
+ * Handles a PDF shared from another Android app (bank statement / invoice).
+ * Runs the document pipeline: text-first extraction, page-by-page OCR for
+ * scanned pages, statement preview via the import-request store.
+ */
+async function processSharedPdf(uri: string): Promise<void> {
+  if (!uri || !uri.startsWith('content://')) {
+    useToastStore.getState().showToast(en.shareImageUnreadable, { type: 'error', duration: 5000 });
+    return;
+  }
+  const { showToast } = useToastStore.getState();
+  showToast('Reading shared PDF on-device...', { type: 'info', duration: 2500 });
+
+  const { DocumentScannerService } = await import('../document/documentScanner');
+  const result = await DocumentScannerService.scan(uri, { sourceName: 'Shared PDF' });
+
+  if (result.kind === 'statement') {
+    showToast(`Found ${result.summary.totalFound} transactions — open Capture to review the import`, { type: 'success', duration: 6000 });
+    const { useStatementImportRequestStore } = await import('../../store/useStatementImportRequestStore');
+    useStatementImportRequestStore.getState().request(result.parseResult);
+  } else if (result.kind === 'receipt_like') {
     showToast(en.receiptExtracted, { type: 'success' });
   } else {
-    showToast(result.error || "Couldn't read the shared image", { type: 'error', duration: 6000 });
+    showToast(result.error.message || "Couldn't read the shared PDF", { type: 'error', duration: 6000 });
   }
 }
 
@@ -211,6 +245,14 @@ export function initShareIntentListener(): () => void {
     void processSharedReceiptImage(uri);
   };
 
+  // Expose PDF-share bridge: native side forwards shared PDF content URIs
+  // (bank statements, invoices) into the document pipeline.
+  (window as unknown as { __handleAndroidSharePdf?: (uri: string) => void }).__handleAndroidSharePdf = (
+    uri: string
+  ) => {
+    void processSharedPdf(uri);
+  };
+
   // Message event listener for Web Share Target from Service Worker or iframe
   const messageHandler = (event: MessageEvent) => {
     if (
@@ -248,7 +290,9 @@ export async function consumeNativePendingIntents(): Promise<void> {
 
   try {
     const pending = await native.consumePendingShare();
-    if (pending?.imageUri) {
+    if (pending?.pdfUri) {
+      await processSharedPdf(pending.pdfUri);
+    } else if (pending?.imageUri) {
       await processSharedReceiptImage(pending.imageUri);
     } else if (pending?.text) {
       const result = await processSharedPayment({

@@ -62,7 +62,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
                   triggerHaptic('selection');
                   setActiveTab(item.id);
                 }}
-                className={`flex flex-col items-center justify-center py-1.5 px-3 rounded-2xl transition-all cursor-pointer ${
+                className={`flex min-h-[44px] min-w-[48px] flex-col items-center justify-center py-1.5 px-3 rounded-2xl transition-all cursor-pointer ${
                   isActive
                     ? 'text-[var(--text-primary)] font-semibold'
                     : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
@@ -82,7 +82,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
                     />
                   )}
                 </div>
-                <span className="text-[10px] mt-1.5 tracking-tight font-normal">{item.label}</span>
+                <span className="text-[10px] mt-1.5 tracking-tight font-normal tabular-nums">{item.label}</span>
               </button>
             );
           })}

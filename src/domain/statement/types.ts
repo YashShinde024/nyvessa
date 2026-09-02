@@ -117,6 +117,7 @@ export interface StatementParseResult {
   sampleRows?: Record<string, string | number>[];
   transactions: NormalizedStatementTransaction[];
   summary: StatementParseSummary;
+  documentKind?: string;
   error?: string;
 }
 

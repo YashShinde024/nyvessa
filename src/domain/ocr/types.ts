@@ -9,7 +9,9 @@ export type OcrErrorCode =
   | 'too_large'
   | 'no_text'
   | 'timeout'
-  | 'failed';
+  | 'failed'
+  | 'low_confidence'
+  | 'parser_failure';
 
 export interface OcrProcessingProgress {
   stage: 'idle' | 'preprocessing' | 'recognizing' | 'parsing' | 'complete' | 'error';

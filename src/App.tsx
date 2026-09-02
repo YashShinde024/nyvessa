@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { useAppStore } from './store/useAppStore';
 import { useTransactionStore } from './store/useTransactionStore';
 import { initShareIntentListener, consumeNativePendingIntents } from './domain/parser/shareReceiver';
@@ -22,6 +23,7 @@ import { ScreenPrivacyManager } from './security/screenPrivacyManager';
 import { AutoLockInterval } from './security/types';
 import { useTranslation } from './i18n/useTranslation';
 import { initGoogleOAuthRedirectHandler } from './domain/backup/googleDriveService';
+import { closeTopBackSurface, subscribeBackSurfaces, backSurfaceCount } from './utils/backSurface';
 
 export default function App() {
   const { t } = useTranslation();
@@ -86,9 +88,17 @@ export default function App() {
   // open exits the app. We arm one synthetic history entry whenever a closable
   // surface is open; popstate collapses the topmost surface, and closing a
   // surface through the UI consumes the guard entry.
+  //
+  // Surfaces come from two sources:
+  //   1. App-level state (manual add, transaction detail, onboarding, tab)
+  //   2. The back-surface registry — sheets/modals anywhere in the tree that
+  //      registered themselves via useBackSurface (closes topmost first)
   // ---------------------------------------------------------------------------
+  const [registryDepth, setRegistryDepth] = useState(0);
+  useEffect(() => subscribeBackSurfaces(() => setRegistryDepth(backSurfaceCount())), []);
+
   const anySurfaceOpen =
-    isManualAddOpen || Boolean(selectedTransaction) || isOnboardingOpen || activeTab !== 'dashboard';
+    isManualAddOpen || Boolean(selectedTransaction) || isOnboardingOpen || activeTab !== 'dashboard' || registryDepth > 0;
   const backGuardArmed = useRef(false);
   const suppressNextPop = useRef(false);
   const prevSurfaceOpen = useRef(anySurfaceOpen);
@@ -121,6 +131,11 @@ export default function App() {
         return;
       }
       backGuardArmed.current = false;
+      // Registered surfaces (sheets/modals) close topmost-first before the
+      // App-level cascade.
+      if (closeTopBackSurface()) {
+        return; // arm-effect re-pushes the guard if surfaces remain open
+      }
       if (isManualAddOpen) {
         setIsManualAddOpen(false);
       } else if (selectedTransaction) {
@@ -135,6 +150,7 @@ export default function App() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (closeTopBackSurface()) return;
         if (isManualAddOpen) {
           setIsManualAddOpen(false);
         } else if (selectedTransaction) {
@@ -201,33 +217,42 @@ export default function App() {
         onLockClick={() => setIsUnlocked(false)}
       />
 
-      {/* Main View Area — bottom padding clears the floating nav + gesture inset */}
+      {/* Main View Area — bottom padding clears the floating nav + gesture inset.
+          Each tab mounts with a short transform/opacity entrance (no exit) so
+          navigation feels connected without delaying the switch. */}
       <main className="relative z-10 max-w-md mx-auto pt-2" style={{ paddingBottom: 'calc(96px + var(--safe-bottom))' }}>
-        {activeTab === 'dashboard' && (
-          <DashboardScreen
-            onOpenCapture={() => setActiveTab('capture')}
-            onOpenManualAdd={() => handleOpenManualAdd('expense')}
-            onSelectTransaction={(tx) => setSelectedTransaction(tx)}
-          />
-        )}
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: [0.22, 0.68, 0.3, 1] }}
+        >
+          {activeTab === 'dashboard' && (
+            <DashboardScreen
+              onOpenCapture={() => setActiveTab('capture')}
+              onOpenManualAdd={() => handleOpenManualAdd('expense')}
+              onSelectTransaction={(tx) => setSelectedTransaction(tx)}
+            />
+          )}
 
-        {activeTab === 'transactions' && (
-          <TransactionsScreen
-            onSelectTransaction={(tx) => setSelectedTransaction(tx)}
-            onOpenCapture={() => handleOpenManualAdd('expense')}
-          />
-        )}
+          {activeTab === 'transactions' && (
+            <TransactionsScreen
+              onSelectTransaction={(tx) => setSelectedTransaction(tx)}
+              onOpenCapture={() => handleOpenManualAdd('expense')}
+            />
+          )}
 
-        {activeTab === 'capture' && (
-          <CaptureScreen
-            onClose={() => setActiveTab('dashboard')}
-            onOpenManualAdd={handleOpenManualAdd}
-          />
-        )}
+          {activeTab === 'capture' && (
+            <CaptureScreen
+              onClose={() => setActiveTab('dashboard')}
+              onOpenManualAdd={handleOpenManualAdd}
+            />
+          )}
 
-        {activeTab === 'insights' && <InsightsScreen />}
+          {activeTab === 'insights' && <InsightsScreen />}
 
-        {activeTab === 'settings' && <SettingsScreen />}
+          {activeTab === 'settings' && <SettingsScreen />}
+        </motion.div>
       </main>
 
       {/* Persistent Floating Glass Dock */}

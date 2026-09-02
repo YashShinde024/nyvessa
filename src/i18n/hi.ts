@@ -230,6 +230,16 @@ export const hi: Record<TranslationKey, string> = {
   ocrErrNoText: 'कोई पठनीय टेक्स्ट नहीं मिला। स्पष्ट फोटो आज़माएँ या विवरण मैन्युअली भरें।',
   ocrErrTooLarge: 'यह चित्र बहुत बड़ा है। रसीद का छोटा फोटो आज़माएँ।',
   ocrErrFailed: 'यह रसीद पढ़ी नहीं जा सकी। स्पष्ट चित्र आज़माएँ या विवरण मैन्युअली भरें।',
+
+  // Image quality gate (pre-OCR guidance)
+  qualityCheckTitle: 'इमेज क्वालिटी',
+  qualityIssueBlur: 'रसीद धुंधली है — स्थिर रहें, करीब जाएँ',
+  qualityIssueDark: 'बहुत अंधेरा है — रोशनी बढ़ाएँ',
+  qualityIssueBright: 'बहुत चमकीला है — सीधी रोशनी कम करें',
+  qualityIssueGlare: 'चमक (ग्लेयर) है — रसीद को थोड़ा झुकाएँ',
+  qualityIssueLowRes: 'रसीद के करीब जाएँ',
+  qualityIssueSkew: 'रसीद को सपाट और सीधा रखें',
+  qualityScanAnyway: 'फिर भी स्कैन करें',
   shareParseFailed: 'साझा किए गए कंटेंट से कोई वैध लेनदेन राशि नहीं मिली।',
   shareImageUnreadable: 'साझा की गई छवि Nyvessa में नहीं खुली',
   shareNothingReceived: 'साझा करने योग्य कोई सामग्री नहीं मिली',

@@ -8,7 +8,8 @@
  * isBiometricAvailable     isBiometricAvailable
  * authenticateBiometrics   authenticateBiometrics
  * setSecureWindow          setSecureWindow
- * ocrReceipt               ocrReceipt  (single canonical OCR API — no ocrText alias)
+ * ocrReceipt               ocrReceipt  (single canonical receipt OCR API — no ocrText alias)
+ * ocrDocument              ocrDocument (universal document OCR with line boxes)
  * shareFile                shareFile
  *
  * MainActivity must call registerPlugin(NyvessaNativePlugin.class) and the
@@ -23,9 +24,32 @@ type NyvessaNativePlugin = {
   isBiometricAvailable(): Promise<{ status?: string }>;
   authenticateBiometrics(opts: { reason?: string }): Promise<{ success?: boolean; canceled?: boolean; error?: string }>;
   setSecureWindow(opts: { enable?: boolean }): Promise<{ ok?: boolean }>;
-  ocrReceipt(opts: { uri?: string; base64?: string; maxDim?: number }): Promise<{
+  haptic?(opts: { type: 'selection' | 'light' | 'medium' | 'success' | 'warning' | 'error' }): Promise<{ ok?: boolean; reason?: string }>;
+  analyzeImageQuality?(opts: { uri?: string; base64?: string; maxDim?: number }): Promise<{
+    blur?: number;
+    brightness?: number;
+    glarePct?: number;
+    edgeDensity?: number;
+    skewDeg?: number;
+    minDim?: number;
+    tooBlurry?: boolean;
+    tooDark?: boolean;
+    tooBright?: boolean;
+    highGlare?: boolean;
+    lowRes?: boolean;
+    skewed?: boolean;
+  }>;
+  ocrReceipt(opts: { uri?: string; base64?: string; maxDim?: number; mode?: 'receipt' | 'screenshot' }): Promise<{
     text?: string;
     lines?: string[];
+    confidence?: number;
+    usedDevanagari?: boolean;
+    processingMs?: number;
+  }>;
+  ocrDocument?(opts: { uri?: string; base64?: string; maxDim?: number; mode?: 'receipt' | 'screenshot' }): Promise<{
+    text?: string;
+    lines?: string[];
+    boxes?: Array<{ text: string; x0: number; x1: number; y0: number; y1: number }>;
     confidence?: number;
     usedDevanagari?: boolean;
     processingMs?: number;
@@ -43,8 +67,9 @@ type NyvessaNativePlugin = {
     mlKitLatin?: boolean;
     mlKitDevanagari?: boolean;
   }>;
-  consumePendingShare(): Promise<{ text?: string; imageUri?: string }>;
+  consumePendingShare(): Promise<{ text?: string; imageUri?: string; pdfUri?: string }>;
   consumePendingOAuthRedirect(): Promise<{ uri?: string }>;
+  inspectUri?(opts: { uri: string }): Promise<{ mime?: string; name?: string; size?: number }>;
   renderHtmlToPdf(opts: { html: string; fileName?: string }): Promise<{ path?: string; pages?: number }>;
 };
 
@@ -99,11 +124,15 @@ const REQUIRED_METHODS = [
   'isBiometricAvailable',
   'authenticateBiometrics',
   'setSecureWindow',
+  'haptic',
+  'analyzeImageQuality',
   'ocrReceipt',
+  'ocrDocument',
   'shareFile',
   'getDiagnostics',
   'consumePendingShare',
   'consumePendingOAuthRedirect',
+  'inspectUri',
   'renderHtmlToPdf',
 ] as const;
 

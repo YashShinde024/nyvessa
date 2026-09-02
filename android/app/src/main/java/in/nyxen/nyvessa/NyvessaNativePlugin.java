@@ -55,6 +55,7 @@ public class NyvessaNativePlugin extends Plugin {
     private static final Object INTENT_LOCK = new Object();
     private static String pendingShareText = null;
     private static String pendingShareImageUri = null;
+    private static String pendingSharePdfUri = null;
     private static String pendingOAuthRedirect = null;
 
     static void queueShareText(String text) {
@@ -71,6 +72,13 @@ public class NyvessaNativePlugin extends Plugin {
         }
     }
 
+    static void queueSharePdf(String uri) {
+        if (uri == null || uri.trim().isEmpty()) return;
+        synchronized (INTENT_LOCK) {
+            pendingSharePdfUri = uri;
+        }
+    }
+
     static void queueOAuthRedirect(String uri) {
         if (uri == null || uri.trim().isEmpty()) return;
         synchronized (INTENT_LOCK) {
@@ -82,6 +90,7 @@ public class NyvessaNativePlugin extends Plugin {
         synchronized (INTENT_LOCK) {
             pendingShareText = null;
             pendingShareImageUri = null;
+            pendingSharePdfUri = null;
         }
     }
 
@@ -95,16 +104,70 @@ public class NyvessaNativePlugin extends Plugin {
     public void consumePendingShare(PluginCall call) {
         String text;
         String image;
+        String pdf;
         synchronized (INTENT_LOCK) {
             text = pendingShareText;
             pendingShareText = null;
             image = pendingShareImageUri;
             pendingShareImageUri = null;
+            pdf = pendingSharePdfUri;
+            pendingSharePdfUri = null;
         }
         JSObject ret = new JSObject();
         if (text != null) ret.put("text", text);
         if (image != null) ret.put("imageUri", image);
+        if (pdf != null) ret.put("pdfUri", pdf);
         call.resolve(ret);
+    }
+
+    /**
+     * Content-URI metadata for the document pipeline: MIME type, display name
+     * and size. Lets JS decide PDF vs image routing without a full read.
+     */
+    @PluginMethod
+    public void inspectUri(PluginCall call) {
+        String uriStr = call.getString("uri");
+        if (uriStr == null || uriStr.isEmpty()) {
+            call.reject("uri required");
+            return;
+        }
+        try {
+            android.net.Uri uri = android.net.Uri.parse(uriStr);
+            android.content.Context ctx = getContext();
+            android.content.ContentResolver cr = ctx.getContentResolver();
+            android.database.Cursor cursor = cr.query(
+                    uri,
+                    new String[]{
+                            android.provider.OpenableColumns.DISPLAY_NAME,
+                            android.provider.OpenableColumns.SIZE,
+                    },
+                    null, null, null);
+            String name = null;
+            long size = -1;
+            if (cursor != null) {
+                try {
+                    if (cursor.moveToFirst()) {
+                        int nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (nameIdx >= 0) name = cursor.getString(nameIdx);
+                        int sizeIdx = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx);
+                    }
+                } finally {
+                    cursor.close();
+                }
+            }
+            String mime = cr.getType(uri);
+            if (mime == null && name != null && name.toLowerCase().endsWith(".pdf")) {
+                mime = "application/pdf";
+            }
+            JSObject ret = new JSObject();
+            ret.put("mime", mime);
+            ret.put("name", name);
+            ret.put("size", size);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("inspectUri failed: " + t.getMessage());
+        }
     }
 
     @PluginMethod
@@ -310,6 +373,110 @@ public class NyvessaNativePlugin extends Plugin {
         });
     }
 
+    // ---------------- Real Android haptics (Vibrator / VibrationEffect) ----------------
+    //
+    // Genuine device vibration with per-intensity envelopes — not a JS timer
+    // and not a Webview stub. Fire-and-forget by contract: every failure
+    // resolves (never rejects) so a missing/broken vibrator can never block
+    // the calling UI action.
+
+    @PluginMethod
+    public void haptic(PluginCall call) {
+        String type = call.getString("type", "selection");
+        android.os.Vibrator vibrator = null;
+        try {
+            android.content.Context ctx = getContext();
+            if (Build.VERSION.SDK_INT >= 31) {
+                android.os.VibratorManager vm =
+                        (android.os.VibratorManager) ctx.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) vibrator = vm.getDefaultVibrator();
+            } else {
+                vibrator = (android.os.Vibrator) ctx.getSystemService(android.content.Context.VIBRATOR_SERVICE);
+            }
+        } catch (Throwable ignored) {
+        }
+
+        JSObject ret = new JSObject();
+        if (vibrator == null || !vibrator.hasVibrator()) {
+            ret.put("ok", false);
+            ret.put("reason", "no_vibrator");
+            call.resolve(ret);
+            return;
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                // Predefined system effects give consistent, well-tuned haptics.
+                int effect;
+                switch (type) {
+                    case "light":
+                    case "selection":
+                        effect = android.os.VibrationEffect.EFFECT_TICK;
+                        break;
+                    case "medium":
+                        effect = android.os.VibrationEffect.EFFECT_CLICK;
+                        break;
+                    case "success":
+                        effect = android.os.VibrationEffect.EFFECT_DOUBLE_CLICK;
+                        break;
+                    case "error":
+                        effect = android.os.VibrationEffect.EFFECT_HEAVY_CLICK;
+                        break;
+                    default:
+                        effect = android.os.VibrationEffect.EFFECT_TICK;
+                }
+                if ("warning".equals(type)) {
+                    // Distinct double-pulse: pause between two medium hits.
+                    vibrator.vibrate(android.os.VibrationEffect.createWaveform(
+                            new long[]{0, 45, 70, 45}, new int[]{0, 140, 0, 200}, -1));
+                } else {
+                    vibrator.vibrate(android.os.VibrationEffect.createPredefined(effect));
+                }
+            } else if (Build.VERSION.SDK_INT >= 26) {
+                long[] timing;
+                int[] amplitudes;
+                switch (type) {
+                    case "medium":
+                        timing = new long[]{0, 28};
+                        amplitudes = new int[]{0, 180};
+                        break;
+                    case "success":
+                        timing = new long[]{0, 30, 60, 30};
+                        amplitudes = new int[]{0, 160, 0, 160};
+                        break;
+                    case "warning":
+                        timing = new long[]{0, 45, 70, 45};
+                        amplitudes = new int[]{0, 140, 0, 200};
+                        break;
+                    case "error":
+                        timing = new long[]{0, 60, 50, 60, 50, 60};
+                        amplitudes = new int[]{0, 220, 0, 220, 0, 220};
+                        break;
+                    default: // light / selection
+                        timing = new long[]{0, 14};
+                        amplitudes = new int[]{0, 120};
+                }
+                vibrator.vibrate(android.os.VibrationEffect.createWaveform(timing, amplitudes, -1));
+            } else {
+                // API 24-25: duration only.
+                long ms;
+                switch (type) {
+                    case "medium": ms = 30; break;
+                    case "success": ms = 60; break;
+                    case "warning": ms = 45; break;
+                    case "error": ms = 70; break;
+                    default: ms = 14;
+                }
+                vibrator.vibrate(ms);
+            }
+            ret.put("ok", true);
+        } catch (Throwable t) {
+            ret.put("ok", false);
+            ret.put("reason", t.getClass().getSimpleName());
+        }
+        call.resolve(ret);
+    }
+
     // ---------------- Report / file sharing (Android share sheet) ----------------
 
     /**
@@ -421,50 +588,41 @@ public class NyvessaNativePlugin extends Plugin {
         return result;
     }
 
+    private static class MultiPassOutcome {
+        String text = "";
+        float conf = 0f;
+        boolean usedDevanagari = false;
+        String firstEngineError = null;
+        java.util.List<JSObject> lineBoxes = new java.util.ArrayList<>();
+    }
+
     /**
-     * Receipt OCR entry point. Accepts a local content/file URI (preferred) or
-     * a JPEG base64 payload. Runs a bounded multi-pass pipeline:
+     * Shared bounded multi-pass receipt/document pipeline:
      * 1) scaled original  2) grayscale + contrast stretch + sharpen
-     * 3) adaptive threshold (auto-invert for thermal) with rotation rescue.
+     * 3) adaptive threshold (auto-invert for thermal) with rotation rescue,
+     * then Devanagari merge. When collectLines is true, per-line bounding
+     * boxes (normalized 0..1 page fractions) are harvested from the best
+     * frame — used by the statement table reconstructor. Bitmap ownership
+     * stays inside: the best frame is recycled before returning.
      */
-    @PluginMethod
-    public void ocrReceipt(PluginCall call) {
-        String base64 = call.getString("base64");
-        String uriStr = call.getString("uri");
-        Integer maxDim = call.getInt("maxDim", 2048);
-        if (maxDim == null || maxDim < 640) maxDim = 2048;
-        if (maxDim > 2560) maxDim = 2560;
+    private static MultiPassOutcome runMultiPassPipeline(Bitmap original, boolean collectLines) {
+        return runMultiPassPipeline(original, collectLines, "receipt");
+    }
 
-        if ((base64 == null || base64.isEmpty()) && (uriStr == null || uriStr.isEmpty())) {
-            call.reject("base64 image or uri required");
-            return;
-        }
-
-        long startMs = android.os.SystemClock.elapsedRealtime();
+    /**
+     * @param mode "receipt" runs the full aggressive pass ladder (grayscale,
+     *             contrast stretch, adaptive threshold, rotation rescue).
+     *             "screenshot" preserves digital-cleanliness: only pass 1 on
+     *             the original frame (plus rotation rescue fallback if pass 1
+     *             reads nothing). No grayscale, no thresholding — screenshots
+     *             render with dark UI cards and colored chips that aggressive
+     *             binarization destroys.
+     */
+    private static MultiPassOutcome runMultiPassPipeline(Bitmap original, boolean collectLines, String mode) {
+        MultiPassOutcome out = new MultiPassOutcome();
         Bitmap ownedBest = null;
+        boolean screenshotMode = "screenshot".equals(mode);
         try {
-            Bitmap original;
-            if (uriStr != null && !uriStr.isEmpty()) {
-                original = OcrEngine.decodeScaledUri(getContext(), Uri.parse(uriStr), maxDim);
-            } else {
-                int commaIdx = base64.indexOf(',');
-                if (commaIdx >= 0 && base64.startsWith("data:")) {
-                    base64 = base64.substring(commaIdx + 1);
-                }
-                byte[] imageBytes;
-                try {
-                    imageBytes = Base64.decode(base64, Base64.DEFAULT);
-                } catch (IllegalArgumentException e) {
-                    call.reject("Invalid base64 image");
-                    return;
-                }
-                original = OcrEngine.decodeScaledBytes(imageBytes, maxDim);
-            }
-            if (original == null) {
-                call.reject("Could not decode image");
-                return;
-            }
-
             ownedBest = original;
             String bestText = "";
             float bestConf = 0f;
@@ -476,7 +634,7 @@ public class NyvessaNativePlugin extends Plugin {
             bestText = pass1.text;
             bestConf = pass1.confidence;
 
-            if (bestConf < 0.72f) {
+            if (!screenshotMode && bestConf < 0.72f) {
                 Bitmap gray = OcrEngine.toGrayscaleContrastStretch(copyOf(original));
                 try {
                     Bitmap pass2 = OcrEngine.sharpen(copyOf(gray));
@@ -508,7 +666,8 @@ public class NyvessaNativePlugin extends Plugin {
             }
 
             // Rotation rescue: virtually no text recognized -> try 90/270
-            if (bestText.length() < 12) {
+            // (skipped in screenshot mode — digital captures are never sideways)
+            if (bestText.length() < 12 && !screenshotMode) {
                 Bitmap rotatedWinner = null;
                 String rotatedText = bestText;
                 float rotatedConf = bestConf;
@@ -534,7 +693,6 @@ public class NyvessaNativePlugin extends Plugin {
 
             // Devanagari (Hindi/Marathi) support: re-recognize the best frame
             // when Devanagari codepoints are present, merge recovered lines.
-            boolean usedDevanagari = false;
             if (OcrEngine.containsDevanagari(bestText)) {
                 Bitmap devCopy = copyOf(ownedBest);
                 PassResult devResult;
@@ -545,7 +703,7 @@ public class NyvessaNativePlugin extends Plugin {
                     devResult = null;
                 }
                 if (devResult != null) {
-                    usedDevanagari = true;
+                    out.usedDevanagari = true;
                     devCopy.recycle();
                     if (devResult.text.length() > 0) {
                         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>();
@@ -568,37 +726,259 @@ public class NyvessaNativePlugin extends Plugin {
                 }
             }
 
+            out.text = bestText;
+            out.conf = bestConf;
+            out.firstEngineError = firstEngineError;
+
+            if (collectLines && ownedBest != null && !ownedBest.isRecycled()) {
+                try {
+                    InputImage lineImage = InputImage.fromBitmap(ownedBest, 0);
+                    com.google.android.gms.tasks.Task<com.google.mlkit.vision.text.Text> lineTask =
+                            latin.process(lineImage);
+                    com.google.mlkit.vision.text.Text visionText =
+                            com.google.android.gms.tasks.Tasks.await(lineTask, 25, java.util.concurrent.TimeUnit.SECONDS);
+                    if (visionText != null && visionText.getTextBlocks() != null) {
+                        int w = ownedBest.getWidth();
+                        int h = ownedBest.getHeight();
+                        if (w > 0 && h > 0) {
+                            for (com.google.mlkit.vision.text.Text.TextBlock block : visionText.getTextBlocks()) {
+                                if (block.getLines() == null) continue;
+                                for (com.google.mlkit.vision.text.Text.Line line : block.getLines()) {
+                                    android.graphics.Rect r = line.getBoundingBox();
+                                    String t = line.getText() == null ? "" : line.getText().trim();
+                                    if (r == null || t.isEmpty()) continue;
+                                    JSObject lo = new JSObject();
+                                    lo.put("text", t);
+                                    lo.put("x0", Math.max(0f, r.left / (float) w));
+                                    lo.put("x1", Math.min(1f, r.right / (float) w));
+                                    lo.put("y0", Math.max(0f, r.top / (float) h));
+                                    lo.put("y1", Math.min(1f, r.bottom / (float) h));
+                                    out.lineBoxes.add(lo);
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable t) {
+                    // Line boxes are an enhancement; the text-only result stands
+                }
+            }
+
+            return out;
+        } finally {
+            if (ownedBest != null && !ownedBest.isRecycled()) {
+                ownedBest.recycle();
+            }
+        }
+    }
+
+    private Bitmap decodeOcrInput(PluginCall call) {
+        String base64 = call.getString("base64");
+        String uriStr = call.getString("uri");
+        Integer maxDim = call.getInt("maxDim", 2048);
+        if (maxDim == null || maxDim < 640) maxDim = 2048;
+        if (maxDim > 2560) maxDim = 2560;
+
+        if ((base64 == null || base64.isEmpty()) && (uriStr == null || uriStr.isEmpty())) {
+            return null;
+        }
+
+        if (uriStr != null && !uriStr.isEmpty()) {
+            return OcrEngine.decodeScaledUri(getContext(), Uri.parse(uriStr), maxDim);
+        }
+        int commaIdx = base64.indexOf(',');
+        if (commaIdx >= 0 && base64.startsWith("data:")) {
+            base64 = base64.substring(commaIdx + 1);
+        }
+        byte[] imageBytes;
+        try {
+            imageBytes = Base64.decode(base64, Base64.DEFAULT);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        return OcrEngine.decodeScaledBytes(imageBytes, maxDim);
+    }
+
+    /**
+     * Receipt OCR entry point. Accepts a local content/file URI (preferred) or
+     * a JPEG base64 payload. Runs the shared bounded multi-pass pipeline.
+     *
+     * mode: "receipt" (default, aggressive multi-pass) or "screenshot"
+     * (single-pass, preserves digital cleanliness — used for payment/banking
+     * app screenshots which must never be binarized).
+     */
+    @PluginMethod
+    public void ocrReceipt(PluginCall call) {
+        String base64 = call.getString("base64");
+        String uriStr = call.getString("uri");
+        if ((base64 == null || base64.isEmpty()) && (uriStr == null || uriStr.isEmpty())) {
+            call.reject("base64 image or uri required");
+            return;
+        }
+
+        long startMs = android.os.SystemClock.elapsedRealtime();
+        Bitmap original;
+        try {
+            original = decodeOcrInput(call);
+        } catch (Throwable t) {
+            call.reject("OCR failed: " + t.getMessage());
+            return;
+        }
+        if (original == null) {
+            call.reject("Could not decode image");
+            return;
+        }
+
+        String mode = call.getString("mode", "receipt");
+        try {
+            MultiPassOutcome outcome = runMultiPassPipeline(original, false, mode);
+
             // No text at all + a real engine failure = diagnosable error, not
             // a silent "no text" (e.g. ML Kit missing on the device).
-            if (bestText.isEmpty() && firstEngineError != null) {
-                call.reject("OCR engine failed: " + firstEngineError);
+            if (outcome.text.isEmpty() && outcome.firstEngineError != null) {
+                call.reject("OCR engine failed: " + outcome.firstEngineError);
                 return;
             }
 
             JSObject ret = new JSObject();
-            ret.put("text", bestText);
+            ret.put("text", outcome.text);
             com.getcapacitor.JSArray linesArr = new com.getcapacitor.JSArray();
-            for (String l : bestText.split("\n")) {
+            for (String l : outcome.text.split("\n")) {
                 String t = l.trim();
                 if (!t.isEmpty()) linesArr.put(t);
             }
             ret.put("lines", linesArr);
-            ret.put("confidence", Math.round(bestConf * 100f) / 100.0);
-            ret.put("usedDevanagari", usedDevanagari);
+            ret.put("confidence", Math.round(outcome.conf * 100f) / 100.0);
+            ret.put("usedDevanagari", outcome.usedDevanagari);
             ret.put("processingMs", android.os.SystemClock.elapsedRealtime() - startMs);
             call.resolve(ret);
         } catch (Throwable t) {
             call.reject("OCR failed: " + t.getMessage());
-        } finally {
-            if (ownedBest != null) {
-                ownedBest.recycle();
-                ownedBest = null;
+        }
+    }
+
+    /**
+     * Universal document OCR entry point (bank statements, invoices, payment
+     * screenshots). Same input contract as ocrReceipt; additionally returns a
+     * "boxes" array of per-line bounding boxes (normalized 0..1 page
+     * fractions) for layout-aware table reconstruction. On-device ML Kit
+     * only — no cloud, no uploads.
+     */
+    @PluginMethod
+    public void ocrDocument(PluginCall call) {
+        String base64 = call.getString("base64");
+        String uriStr = call.getString("uri");
+        if ((base64 == null || base64.isEmpty()) && (uriStr == null || uriStr.isEmpty())) {
+            call.reject("base64 image or uri required");
+            return;
+        }
+
+        long startMs = android.os.SystemClock.elapsedRealtime();
+        Bitmap original;
+        try {
+            original = decodeOcrInput(call);
+        } catch (Throwable t) {
+            call.reject("OCR failed: " + t.getMessage());
+            return;
+        }
+        if (original == null) {
+            call.reject("Could not decode image");
+            return;
+        }
+
+        String mode = call.getString("mode", "receipt");
+        try {
+            MultiPassOutcome outcome = runMultiPassPipeline(original, true, mode);
+
+            if (outcome.text.isEmpty() && outcome.firstEngineError != null) {
+                call.reject("OCR engine failed: " + outcome.firstEngineError);
+                return;
             }
+
+            JSObject ret = new JSObject();
+            ret.put("text", outcome.text);
+            com.getcapacitor.JSArray linesArr = new com.getcapacitor.JSArray();
+            for (String l : outcome.text.split("\n")) {
+                String t = l.trim();
+                if (!t.isEmpty()) linesArr.put(t);
+            }
+            ret.put("lines", linesArr);
+            com.getcapacitor.JSArray boxesArr = new com.getcapacitor.JSArray();
+            for (JSObject box : outcome.lineBoxes) {
+                boxesArr.put(box);
+            }
+            ret.put("boxes", boxesArr);
+            ret.put("confidence", Math.round(outcome.conf * 100f) / 100.0);
+            ret.put("usedDevanagari", outcome.usedDevanagari);
+            ret.put("processingMs", android.os.SystemClock.elapsedRealtime() - startMs);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("OCR failed: " + t.getMessage());
         }
     }
 
     private static Bitmap copyOf(Bitmap src) {
         return src.copy(Bitmap.Config.ARGB_8888, false);
+    }
+
+    /**
+     * Pre-OCR image quality gate. Decodes bounded (<=1080 px), measures blur
+     * (variance of Laplacian), brightness, glare, edge density, skew and
+     * resolution on a <=640 px analysis copy, and returns actionable facts the
+     * JS layer converts into guidance ("Move closer", "Too dark"...). Never
+     * performs OCR and never uploads anything.
+     */
+    @PluginMethod
+    public void analyzeImageQuality(PluginCall call) {
+        String base64 = call.getString("base64");
+        String uriStr = call.getString("uri");
+        if ((base64 == null || base64.isEmpty()) && (uriStr == null || uriStr.isEmpty())) {
+            call.reject("base64 image or uri required");
+            return;
+        }
+    try {
+        // Analysis-only decode: cap the dimension well below OCR needs.
+        Integer requestedMaxDim = call.getInt("maxDim", 1080);
+        if (requestedMaxDim == null || requestedMaxDim < 480) requestedMaxDim = 1080;
+        int maxDim = Math.min(requestedMaxDim, 1080);
+        Bitmap bmp;
+        String qUri = call.getString("uri");
+        String qBase64 = call.getString("base64");
+        if (qUri != null && !qUri.isEmpty()) {
+            bmp = OcrEngine.decodeScaledUri(getContext(), Uri.parse(qUri), maxDim);
+        } else {
+            byte[] qBytes;
+            try {
+                qBytes = Base64.decode(qBase64, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                call.reject("Could not decode image");
+                return;
+            }
+            bmp = OcrEngine.decodeScaledBytes(qBytes, maxDim);
+        }
+        if (bmp == null) {
+            call.reject("Could not decode image");
+            return;
+        }
+        int minDim = Math.min(bmp.getWidth(), bmp.getHeight());
+        OcrEngine.QualityResult q = OcrEngine.analyzeQuality(bmp, minDim);
+
+            JSObject ret = new JSObject();
+            ret.put("blur", Math.round(q.blur * 10f) / 10f);
+            ret.put("brightness", Math.round(q.brightness));
+            ret.put("glarePct", Math.round(q.glarePct * 10f) / 10f);
+            ret.put("edgeDensity", Math.round(q.edgeDensity * 10f) / 10f);
+            ret.put("skewDeg", Math.round(q.skewDeg));
+            ret.put("minDim", q.minDim);
+            ret.put("tooBlurry", q.tooBlurry);
+            ret.put("tooDark", q.tooDark);
+            ret.put("tooBright", q.tooBright);
+            ret.put("highGlare", q.highGlare);
+            ret.put("lowRes", q.lowRes);
+            ret.put("skewed", q.skewed);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("Quality analysis failed: " + t.getMessage());
+        }
     }
 
     // ---------------- Diagnostics (DEV + user-facing error detail) ----------------

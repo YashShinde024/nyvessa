@@ -115,6 +115,19 @@ public class MainActivity extends BridgeActivity {
             return;
         }
 
+        // Bank statements / invoices shared as PDFs route into the document
+        // pipeline (text extraction first, page-by-page OCR fallback).
+        if (type.equalsIgnoreCase("application/pdf")) {
+            Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream != null) {
+                NyvessaNativePlugin.queueSharePdf(stream.toString());
+                if (!coldStart) {
+                    postSharePdfWithRetry(stream.toString(), 0);
+                }
+            }
+            return;
+        }
+
         if (!type.startsWith("text/")) return;
 
         String text = intent.getStringExtra(Intent.EXTRA_TEXT);
@@ -147,6 +160,29 @@ public class MainActivity extends BridgeActivity {
                                 NyvessaNativePlugin.clearPendingShare();
                             } else {
                                 postShareImageWithRetry(imageUri, attempt + 1);
+                            }
+                        });
+            });
+        }, PUSH_RETRY_DELAY_MS);
+    }
+
+    private void postSharePdfWithRetry(final String pdfUri, int attempt) {
+        if (isFinishing() || attempt > PUSH_RETRY_MAX_ATTEMPTS) return;
+        pushHandler.postDelayed(() -> {
+            if (isFinishing()) return;
+            runOnUiThread(() -> {
+                if (getBridge() == null || getBridge().getWebView() == null) {
+                    postSharePdfWithRetry(pdfUri, attempt + 1);
+                    return;
+                }
+                getBridge().getWebView().evaluateJavascript(
+                        "(function(){var f=window.__handleAndroidSharePdf;if(typeof f==='function'){f(" +
+                                jsString(pdfUri) + ");return true;}return false;})()",
+                        value -> {
+                            if (value != null && value.contains("true")) {
+                                NyvessaNativePlugin.clearPendingShare();
+                            } else {
+                                postSharePdfWithRetry(pdfUri, attempt + 1);
                             }
                         });
             });

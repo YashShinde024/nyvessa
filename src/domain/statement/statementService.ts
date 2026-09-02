@@ -100,6 +100,54 @@ export class StatementService {
         };
       }
 
+      // 3-5. Enrich with learned categories, evaluate duplicates, build summary
+      const { result } = await StatementService.processParsedTransactions(rawTransactions, {
+        sourceName: fileName,
+        fileType,
+      });
+      return {
+        ...result,
+        sheets,
+        selectedSheet,
+        detectedColumns,
+        requiresColumnMapping,
+        rawHeaders,
+        sampleRows,
+      };
+    } catch (err: any) {
+      if (import.meta.env.DEV) {
+        console.error('Error processing statement file:', err?.message || err);
+      }
+      return {
+        success: false,
+        fileName,
+        fileType,
+        fileSizeBytes,
+        transactions: [],
+        summary: createEmptySummary(),
+        error:
+          err?.message ||
+          'Failed to process statement. The file may be corrupt or encrypted.',
+      };
+    }
+  }
+
+  /**
+   * Shared enrichment pipeline used by BOTH file imports and the document
+   * scanner (OCR statements): learned category rules, duplicate evaluation
+   * against SQLite + intra-batch, and summary generation. Single source of
+   * truth so OCR-sourced and file-sourced rows cannot diverge.
+   */
+  public static async processParsedTransactions(
+    rawTransactions: NormalizedStatementTransaction[],
+    meta: {
+      sourceName: string;
+      fileType: StatementFileType;
+      documentKind?: string;
+      fileSizeBytes?: number;
+    }
+  ): Promise<{ result: StatementParseResult }> {
+    try {
       // 3. Enrich with learned merchant rules from SQLite
       for (const tx of rawTransactions) {
         if (tx.merchant) {
@@ -136,34 +184,30 @@ export class StatementService {
       // 5. Generate Summary
       const summary = computeSummary(processedTransactions);
 
-      return {
+      const result: StatementParseResult = {
         success: true,
-        fileName,
-        fileType,
-        fileSizeBytes,
-        sheets,
-        selectedSheet,
-        detectedColumns,
-        requiresColumnMapping,
-        rawHeaders,
-        sampleRows,
+        fileName: meta.sourceName,
+        fileType: meta.fileType,
+        fileSizeBytes: meta.fileSizeBytes ?? 0,
         transactions: processedTransactions,
         summary,
+        documentKind: meta.documentKind,
       };
+      return { result };
     } catch (err: any) {
       if (import.meta.env.DEV) {
-        console.error('Error processing statement file:', err?.message || err);
+        console.error('Error enriching parsed statement transactions:', err?.message || err);
       }
       return {
-        success: false,
-        fileName,
-        fileType,
-        fileSizeBytes,
-        transactions: [],
-        summary: createEmptySummary(),
-        error:
-          err?.message ||
-          'Failed to process statement. The file may be corrupt or encrypted.',
+        result: {
+          success: false,
+          fileName: meta.sourceName,
+          fileType: meta.fileType,
+          fileSizeBytes: meta.fileSizeBytes ?? 0,
+          transactions: [],
+          summary: createEmptySummary(),
+          error: err?.message || 'Failed to process statement transactions.',
+        },
       };
     }
   }

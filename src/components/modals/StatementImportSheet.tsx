@@ -41,6 +41,8 @@ import { createSampleStatementFile } from '../../domain/statement/fixtures';
 interface StatementImportSheetProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Pre-parsed statement result (e.g. from the document scanner OCR path). */
+  preParsed?: StatementParseResult | null;
 }
 
 type FilterTab = 'all' | 'new' | 'duplicates' | 'expenses' | 'income' | 'transfers';
@@ -48,6 +50,7 @@ type FilterTab = 'all' | 'new' | 'duplicates' | 'expenses' | 'income' | 'transfe
 export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
   isOpen,
   onClose,
+  preParsed,
 }) => {
   const { categories, accounts, addBulkTransactions } = useTransactionStore();
   const { showToast } = useToastStore();
@@ -86,7 +89,8 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Reset on modal open
+  // Reset on modal open; jump straight to preview when a pre-parsed result
+  // (e.g. scanned/OCR statement from the document scanner) was supplied.
   useEffect(() => {
     if (isOpen) {
       setStep('upload');
@@ -101,8 +105,16 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
       if (accounts.length > 0 && !selectedAccountId) {
         setSelectedAccountId(accounts[0].id);
       }
+      if (preParsed && preParsed.success && preParsed.transactions.length > 0) {
+        setParseResult(preParsed);
+        setRows(preParsed.transactions);
+        if (preParsed.selectedSheet) setSelectedSheet(preParsed.selectedSheet);
+        if (preParsed.detectedColumns) setCustomMapping(preParsed.detectedColumns);
+        setStep('preview');
+        triggerHaptic('success');
+      }
     }
-  }, [isOpen, accounts]);
+  }, [isOpen, accounts, preParsed]);
 
   /**
    * Processes a statement file through the local pipeline.

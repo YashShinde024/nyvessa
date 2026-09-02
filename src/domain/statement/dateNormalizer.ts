@@ -32,6 +32,39 @@ export interface NormalizedDateResult {
   isValid: boolean;
 }
 
+const INVALID_RESULT = (): NormalizedDateResult => ({
+  date: '1970-01-01',
+  time: '12:00',
+  timestamp: 0,
+  isAmbiguous: false,
+  isValid: false,
+});
+
+/** Strict calendar validation: rejects 2026-13-32, 31/02/2026, etc. */
+function validatedDate(yStr: string, mStr: string, dStr: string, time: string): NormalizedDateResult | null {
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  const d = parseInt(dStr, 10);
+  if (!isFinite(y) || !isFinite(m) || !isFinite(d)) return null;
+  if (y < 1900 || y > 2200) return null;
+  if (m < 1 || m > 12) return null;
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  if (d < 1 || d > daysInMonth) return null;
+  const formatted = `${yStr.padStart(4, '0')}-${mStr.padStart(2, '0')}-${dStr.padStart(2, '0')}`;
+  const ts = new Date(`${formatted}T${time}:00`).getTime();
+  return {
+    date: formatted,
+    time,
+    timestamp: isNaN(ts) ? fallbackTimestampSafe() : ts,
+    isAmbiguous: false,
+    isValid: true,
+  };
+}
+
+function fallbackTimestampSafe(): number {
+  return Date.now();
+}
+
 export class DateNormalizer {
   /**
    * Normalizes any statement date string or Excel serial number to YYYY-MM-DD format.
@@ -118,18 +151,9 @@ export class DateNormalizer {
     // 4. Pattern: YYYY-MM-DD or YYYY/MM/DD
     const isoMatch = str.match(/^(\d{4})[-/. ](\d{1,2})[-/. ](\d{1,2})/);
     if (isoMatch) {
-      const y = isoMatch[1];
-      const m = isoMatch[2].padStart(2, '0');
-      const d = isoMatch[3].padStart(2, '0');
-      const formatted = `${y}-${m}-${d}`;
-      const ts = new Date(`${formatted}T${extractedTime}:00`).getTime();
-      return {
-        date: formatted,
-        time: extractedTime,
-        timestamp: isNaN(ts) ? fallbackTimestamp : ts,
-        isAmbiguous: false,
-        isValid: true,
-      };
+      const validated = validatedDate(isoMatch[1], isoMatch[2].padStart(2, '0'), isoMatch[3].padStart(2, '0'), extractedTime);
+      if (validated) return validated;
+      return INVALID_RESULT();
     }
 
     // 5. Pattern: DD MMM YYYY or DD-MMM-YYYY or DD-MMM-YY (e.g. 15-AUG-2026, 04 Jan 26)
@@ -145,15 +169,9 @@ export class DateNormalizer {
 
       const m = MONTH_MAP[monthStr];
       if (m) {
-        const formatted = `${yearStr}-${m}-${d}`;
-        const ts = new Date(`${formatted}T${extractedTime}:00`).getTime();
-        return {
-          date: formatted,
-          time: extractedTime,
-          timestamp: isNaN(ts) ? fallbackTimestamp : ts,
-          isAmbiguous: false,
-          isValid: true,
-        };
+        const validated = validatedDate(yearStr, m, d, extractedTime);
+        if (validated) return validated;
+        return INVALID_RESULT();
       }
     }
 
@@ -187,15 +205,12 @@ export class DateNormalizer {
         isAmbiguous = true;
       }
 
-      const formatted = `${yearStr}-${m}-${d}`;
-      const ts = new Date(`${formatted}T${extractedTime}:00`).getTime();
-      return {
-        date: formatted,
-        time: extractedTime,
-        timestamp: isNaN(ts) ? fallbackTimestamp : ts,
-        isAmbiguous,
-        isValid: true,
-      };
+      const validated = validatedDate(yearStr, m, d, extractedTime);
+      if (validated) {
+        return { ...validated, isAmbiguous };
+      }
+      // Impossible date (e.g. 32/13/2026) must never validate
+      return INVALID_RESULT();
     }
 
     // 7. Fallback parsing using JavaScript Date parser

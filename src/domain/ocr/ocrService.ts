@@ -1,12 +1,8 @@
-import { preprocessImageForOcr, createThumbnail } from './preprocessor';
+import { preprocessImageForOcr } from './preprocessor';
 import { normalizeOcrText } from './ocrNormalizer';
-import { parseReceipt } from './receiptParser';
 import { OcrInput, OcrResult, OcrProgressCallback, OcrTransactionResult, OcrErrorCode } from './types';
-import { suggestCategoryForMerchant } from '../parser/categorySuggester';
-import { TransactionRepository } from '../../database/repositories/TransactionRepository';
-import { useReviewStore } from '../../store/useReviewStore';
+import { finalizeReceiptForReview } from '../document/receiptFinalizer';
 import { getNativePlugin, isAndroidNativeReady, describePluginMissingReason } from '../../native/nativeBridge';
-import { ExtractedTransaction } from '../../types';
 
 export class OcrError extends Error {
   code: OcrErrorCode;
@@ -270,137 +266,44 @@ class OcrServiceSingleton {
 
   /**
    * Shared post-OCR pipeline: parse -> categorize -> duplicate check ->
-   * Review store. Used by both the camera/gallery path and the Share Sheet
-   * image path so behaviour cannot diverge.
+   * Review store. Delegates to the canonical receipt finalizer (also used by
+   * the universal document scanner) so the two pipelines cannot diverge.
    */
   private async finalizeOcr(
     ocrResult: OcrResult,
     thumbnailSource?: OcrInput
   ): Promise<OcrTransactionResult> {
-    try {
-      const receipt = parseReceipt(ocrResult.rawText, { ocrConfidence: ocrResult.confidence / 100 });
+    const finalize = await finalizeReceiptForReview({
+      rawText: ocrResult.rawText,
+      ocrConfidence: ocrResult.confidence / 100,
+      usedDevanagari: ocrResult.usedDevanagari,
+      processingMs: ocrResult.processingTimeMs,
+      sourceType: 'receipt',
+      appSource: 'Scan',
+      thumbnailSource: ocrResult.imagePreviewUri ?? (thumbnailSource !== undefined && typeof thumbnailSource !== 'string' ? thumbnailSource : null),
+    });
 
-      if (receipt.total.value === undefined || receipt.total.value <= 0) {
-        return {
-          success: false,
-          ocrResult,
-          parsedTransaction: null,
-          extractedTransaction: null,
-          isDuplicate: false,
-          errorCode: 'no_text',
-          error:
-            receipt.merchant.value || receipt.lines.length > 0
-              ? "Couldn't confidently identify the total. Enter the amount manually or retry with a clearer photo."
-              : "Couldn't read this receipt. Try a clearer image or enter the details manually.",
-          canRetry: true,
-        };
-      }
-
-      const category = await suggestCategoryForMerchant(receipt.merchant.value || '');
-
-      const now = new Date();
-      const extractedTx: ExtractedTransaction = {
-        amount: receipt.total.value,
-        amountPaise: Math.round(receipt.total.value * 100),
-        merchant: receipt.merchant.value || '',
-        type: 'expense',
-        suggestedCategoryId: category.categoryId,
-        suggestedSubcategoryId: category.subcategoryId,
-        paymentMethod: receipt.paymentMethod.value || 'Other',
-        date: receipt.date.value || now.toISOString().split('T')[0],
-        time: receipt.time.value || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
-        isDateDetected: receipt.date.value !== undefined,
-        isTimeDetected: receipt.time.value !== undefined,
-        referenceNumber: receipt.referenceNumber.value,
-        upiId: receipt.upiId.value,
-        paymentApp: receipt.paymentApp.value,
-        appSource: 'Scan',
-        confidence: receipt.overallConfidence,
-        confidenceDetails: {
-          amount: receipt.total.confidence,
-          merchant: receipt.merchant.confidence,
-          date: receipt.date.confidence,
-          time: receipt.time.confidence,
-          payment: receipt.paymentMethod.confidence,
-          reference: receipt.referenceNumber.confidence,
-        },
-        rawText: ocrResult.rawText,
-        imagePreviewUri: undefined,
-        receiptMeta: {
-          sourceType: receipt.sourceType,
-          subtotal: receipt.subtotal.value,
-          tax: receipt.tax.value,
-          discount: receipt.discount.value,
-          gstin: receipt.gstin.value,
-          invoiceNumber: receipt.invoiceNumber.value,
-          ocrConfidence: ocrResult.confidence / 100,
-          usedDevanagari: ocrResult.usedDevanagari,
-          processingMs: ocrResult.processingTimeMs,
-        },
-      };
-
-      // Small thumbnail only; the full-res image is never retained in state
-      try {
-        if (ocrResult.imagePreviewUri) {
-          extractedTx.imagePreviewUri = await createThumbnail(ocrResult.imagePreviewUri, 512, 0.7);
-        } else if (thumbnailSource !== undefined && typeof thumbnailSource !== 'string') {
-          extractedTx.imagePreviewUri = await createThumbnail(thumbnailSource, 512, 0.7);
-        }
-      } catch {
-        // Thumbnail is cosmetic; OCR result stands without it
-      }
-
-      const existing = await TransactionRepository.findPossibleDuplicate({
-        referenceNumber: receipt.referenceNumber.value,
-        amountPaise: extractedTx.amountPaise,
-        amount: extractedTx.amount,
-        merchant: extractedTx.merchant,
-        date: extractedTx.date,
-      });
-
-      const isDuplicate = !!existing;
-      let duplicateMessage: string | undefined;
-      if (existing) {
-        if (receipt.referenceNumber.value && existing.referenceNumber === receipt.referenceNumber.value) {
-          duplicateMessage = `A transaction with reference ${receipt.referenceNumber.value} already exists (${existing.merchant}, ₹${existing.amount}).`;
-        } else if (existing.merchant && extractedTx.merchant &&
-          existing.merchant.toLowerCase() === extractedTx.merchant.toLowerCase()) {
-          duplicateMessage = `₹${existing.amount} at ${existing.merchant} on ${existing.date} is already saved.`;
-        } else {
-          duplicateMessage = `₹${existing.amount} on ${existing.date} is already saved as "${existing.merchant}".`;
-        }
-      }
-      extractedTx.isDuplicate = isDuplicate;
-      extractedTx.duplicateOfId = existing?.id;
-      extractedTx.duplicateMessage = duplicateMessage;
-
-      useReviewStore.getState().setPendingTransaction(extractedTx);
-
-      return {
-        success: true,
-        ocrResult,
-        parsedTransaction: null,
-        extractedTransaction: extractedTx,
-        isDuplicate,
-        duplicateMessage,
-      };
-    } catch (err: unknown) {
-      const ocrErr = friendlyError(err);
-      if (import.meta.env.DEV) {
-        // eslint-disable-next-line no-console
-        console.warn('OCR post-processing failed:', ocrErr.message);
-      }
+    if (!finalize.success) {
       return {
         success: false,
         ocrResult,
         parsedTransaction: null,
         extractedTransaction: null,
         isDuplicate: false,
-        errorCode: ocrErr.code,
-        error: ocrErr.message,
-        canRetry: ocrErr.retryable,
+        errorCode: finalize.errorCode === 'no_text' ? 'no_text' : 'low_confidence',
+        error: finalize.error,
+        canRetry: finalize.canRetry,
       };
     }
+
+    return {
+      success: true,
+      ocrResult,
+      parsedTransaction: null,
+      extractedTransaction: finalize.extracted ?? null,
+      isDuplicate: !!finalize.extracted?.isDuplicate,
+      duplicateMessage: finalize.extracted?.duplicateMessage,
+    };
   }
 
   /**

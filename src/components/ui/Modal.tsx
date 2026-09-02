@@ -1,5 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { useBackSurface } from '../../utils/backSurface';
+import { triggerHaptic } from '../../utils/haptics';
 
 interface ModalProps {
   isOpen: boolean;
@@ -9,7 +11,11 @@ interface ModalProps {
   children: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'full';
   showClose?: boolean;
+  /** Stable identity for the back-surface registry (must be unique per usage site). */
+  surfaceId?: string;
 }
+
+let modalCounter = 0;
 
 export const Modal: React.FC<ModalProps> = ({
   isOpen,
@@ -19,20 +25,40 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = 'md',
   showClose = true,
+  surfaceId,
 }) => {
+  const [autoId] = useState(() => `modal-${++modalCounter}`);
+  useBackSurface(isOpen, surfaceId ?? autoId, onClose);
+
+  // Keyboard inset: keep the modal panel above the IME (transform on the
+  // panel, since it is not motion-animated).
+  const [keyboardInset, setKeyboardInset] = useState(0);
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    if (!isOpen || typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const update = () => {
+      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardInset(Math.round(kb));
     };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, [isOpen]);
+
+  // (Escape and hardware back are handled by the back-surface registry in App.tsx)
+
+  useEffect(() => {
     if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
       document.body.style.overflow = 'hidden';
     }
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = '';
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -46,11 +72,17 @@ export const Modal: React.FC<ModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200"
-      onClick={onClose}
+      onClick={() => {
+        triggerHaptic('light');
+        onClose();
+      }}
     >
       <div
         className={`w-full ${maxWidthStyles[maxWidth]} glass-elevated border border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col`}
-        style={{ paddingBottom: 'max(20px, var(--safe-bottom))' }}
+        style={{
+          paddingBottom: 'max(20px, var(--safe-bottom))',
+          transform: keyboardInset > 0 ? `translateY(-${Math.round(keyboardInset / 2)}px)` : undefined,
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         {(title || showClose) && (
@@ -68,11 +100,14 @@ export const Modal: React.FC<ModalProps> = ({
             {showClose && (
               <button
                 type="button"
-                onClick={onClose}
-                className="p-2 rounded-xl text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onClose();
+                }}
+                className="-mr-1.5 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)] active:scale-95 transition-all cursor-pointer"
                 aria-label="Close"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             )}
           </div>

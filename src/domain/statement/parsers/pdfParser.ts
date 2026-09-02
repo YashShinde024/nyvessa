@@ -161,11 +161,18 @@ function extractTransactionsFromPdfLines(
     const amountsFound = restOfLine.match(amountPattern) || [];
     if (amountsFound.length === 0) continue;
 
-    // Filter amounts that are pure amounts (skip 4-digit years or reference numbers)
+    // Filter amounts that are pure amounts (skip date fragments / IDs)
     const validAmounts = amountsFound.filter((a) => {
       const cleaned = a.replace(/[^0-9.]/g, '');
       const num = parseFloat(cleaned);
-      return !isNaN(num) && num > 0 && num !== 2024 && num !== 2025 && num !== 2026;
+      if (isNaN(num) || num <= 0) return false;
+      // Bare 4-digit numbers are ambiguous with years — but only treat them
+      // as years when they are standalone (no decimals, no thousands
+      // grouping). 2,024.00 and 20,24 are genuine amounts; 2024 alone is not.
+      if (!cleaned.includes('.') && !cleaned.includes(',') && num >= 1900 && num <= 2100) {
+        return false;
+      }
+      return true;
     });
 
     if (validAmounts.length === 0) continue;

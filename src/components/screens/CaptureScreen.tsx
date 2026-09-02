@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Camera,
@@ -22,9 +22,13 @@ import { processSharedPayment } from '../../domain/parser/shareReceiver';
 import { PARSER_FIXTURES } from '../../domain/parser/fixtures';
 import { OcrService } from '../../domain/ocr/ocrService';
 import { OcrProcessingProgress } from '../../domain/ocr/types';
-import { rotateImageBlob, autoTrimBorders, createThumbnail } from '../../domain/ocr/preprocessor';
+import { rotateImageBlob, autoTrimBorders, createThumbnail, preprocessImageForOcr } from '../../domain/ocr/preprocessor';
+import { analyzeImageQuality, qualityToAdvice, QualityAdvice } from '../../domain/document/qualityGate';
 import { TransactionType } from '../../types';
 import { StatementImportSheet } from '../modals/StatementImportSheet';
+import { DocumentScannerService } from '../../domain/document/documentScanner';
+import { ScanProgress, StatementScanOutcome } from '../../domain/document/types';
+import { useStatementImportRequestStore } from '../../store/useStatementImportRequestStore';
 import { triggerHaptic } from '../../utils/haptics';
 import { useTranslation } from '../../i18n/useTranslation';
 
@@ -36,6 +40,7 @@ interface CaptureScreenProps {
 export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenManualAdd }) => {
   const { t } = useTranslation();
   const { setPendingTransaction } = useReviewStore();
+  const requestCounter = useStatementImportRequestStore((s) => s.requestCounter);
   const [activeChannel, setActiveChannel] = useState<'hub' | 'paste'>('hub');
   const [pastedText, setPastedText] = useState('');
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
@@ -49,9 +54,26 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [canRetryOcr, setCanRetryOcr] = useState(false);
 
+  // Universal document scanner state (PDFs + statement-like images)
+  const [preParsedStatement, setPreParsedStatement] = useState<StatementScanOutcome['parseResult'] | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
   // Pre-check state: pending receipt image before running OCR
   const [pendingImage, setPendingImage] = useState<{ blob: Blob; preview: string } | null>(null);
   const [isPreparingImage, setIsPreparingImage] = useState(false);
+  // Pre-OCR quality gate: measured native facts -> advisory guidance card.
+  const [qualityAdvice, setQualityAdvice] = useState<QualityAdvice | null>(null);
+
+  /** Analyzes the current pending image natively (advisory only, never blocks). */
+  const refreshQuality = async (blob: Blob) => {
+    setQualityAdvice(null);
+    try {
+      const q = await analyzeImageQuality({ base64: await preprocessImageForOcr(blob) });
+      setQualityAdvice(qualityToAdvice(q));
+    } catch {
+      // advisory only
+    }
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -59,6 +81,19 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
   // Sample snippets are developer aids only — they must never render in a
   // production build (zero fake financial content in release, mission §44).
   const paymentSamples = import.meta.env.DEV ? PARSER_FIXTURES.slice(0, 3) : [];
+
+  // Statement scans produced outside this screen (e.g. a shared PDF handled
+  // by the document scanner) open the import preview here when the Capture
+  // hub is the surface the user returns to.
+  useEffect(() => {
+    if (requestCounter > 0) {
+      const pending = useStatementImportRequestStore.getState().consume();
+      if (pending) {
+        setPreParsedStatement(pending);
+        setIsStatementImportOpen(true);
+      }
+    }
+  }, [requestCounter]);
 
   // Translate OCR error codes at display time; unknown codes fall back to
   // the generic localized failure message.
@@ -101,51 +136,22 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
   };
 
   const runOcrOnBlob = async (blob: Blob) => {
-    lastOcrBlobRef.current = blob;
-    setIsScanningReceipt(true);
-    setOcrError(null);
-    setOcrProgress({ stage: 'preprocessing', progress: 0.1, message: 'Processing image...' });
-    triggerHaptic('medium');
-
-    try {
-      const result = await OcrService.processScreenshot(blob, (progress) => {
-        setOcrProgress({
-          stage: progress.stage as OcrProcessingProgress['stage'],
-          progress: Math.round(progress.progress * 100) / 100,
-          message: progress.message,
-        });
-      });
-
-      if (!result.success || !result.extractedTransaction) {
-        setOcrError(
-          ocrErrText(
-            result.errorCode,
-            result.error || "Couldn't read this receipt. Try another image or enter manually."
-          )
-        );
-        setCanRetryOcr(!!result.canRetry);
-        setIsScanningReceipt(false);
-        triggerHaptic('error');
-        return;
-      }
-
-      triggerHaptic('success');
-      setIsScanningReceipt(false);
-      setPendingImage(null);
-      onClose();
-    } catch (err: unknown) {
-      if (import.meta.env.DEV) {
-        console.error('OCR error:', err instanceof Error ? err.message : err);
-      }
-      setOcrError(ocrErrText(undefined, "Couldn't read this receipt. Try another image or enter manually."));
-      setCanRetryOcr(true);
-      setIsScanningReceipt(false);
-      triggerHaptic('error');
-    }
+    // Routed through the universal document pipeline: images classified as
+    // receipts/screenshots land in the review flow; statement-like images go
+    // to the statement preview. OcrService remains for share-intent callers.
+    await runDocumentScan(blob, 'captured_image');
   };
 
   const handleOcrFile = async (file: File) => {
     if (!file) return;
+
+    // PDFs go through the universal document pipeline (page-by-page,
+    // text-first with native OCR fallback for scanned pages).
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (isPdf) {
+      await runDocumentScan(file, file.name);
+      return;
+    }
 
     // Guard against oversized images that could freeze or OOM low-memory devices
     const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -161,12 +167,81 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
     try {
       const preview = await createThumbnail(file, 720, 0.8);
       setPendingImage({ blob: file, preview });
+      void refreshQuality(file);
     } catch {
       // Preview generation failed; run OCR directly on the original file
       await runOcrOnBlob(file);
     } finally {
       setIsPreparingImage(false);
     }
+  };
+
+  /**
+   * Universal document scan: PDF or image -> on-device classify -> receipt
+   * review OR statement preview. Real stage/page progress, cancellable.
+   */
+  const runDocumentScan = async (input: File | Blob, sourceName: string) => {
+    lastOcrBlobRef.current = input instanceof Blob ? input : null;
+    setIsScanningReceipt(true);
+    setOcrError(null);
+    setOcrProgress({ stage: 'preprocessing', progress: 0.05, message: 'Preparing document...' });
+    triggerHaptic('medium');
+
+    const abort = new AbortController();
+    abortRef.current = abort;
+
+    const result = await DocumentScannerService.scan(input, {
+      sourceName,
+      signal: abort.signal,
+      onProgress: (p: ScanProgress) => {
+        setOcrProgress({
+          stage: (p.stage === 'complete' ? 'complete' : 'parsing') as OcrProcessingProgress['stage'],
+          progress: p.progress < 0 ? 0.1 : Math.round(p.progress * 100) / 100,
+          message: p.message,
+        });
+      },
+    });
+
+    abortRef.current = null;
+
+    if (result.kind === 'error') {
+      if (result.error.code === 'CANCELLED') {
+        setIsScanningReceipt(false);
+        setOcrProgress(null);
+        return;
+      }
+      setOcrError(result.error.message);
+      setCanRetryOcr(result.error.canRetry);
+      setIsScanningReceipt(false);
+      triggerHaptic('error');
+      return;
+    }
+
+    if (result.kind === 'statement') {
+      // Statement preview: table with row selection + duplicate flags.
+      setPreParsedStatement(result.parseResult);
+      setIsScanningReceipt(false);
+      setOcrProgress(null);
+      setIsStatementImportOpen(true);
+      triggerHaptic('success');
+      return;
+    }
+
+    // Receipt-like outcome: the shared finalizer already pushed the
+    // transaction into the review store.
+    setIsScanningReceipt(false);
+    setOcrProgress(null);
+    triggerHaptic('success');
+    onClose();
+  };
+
+  const handleCancelScan = () => {
+    DocumentScannerService.cancelActiveScan();
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setIsScanningReceipt(false);
+    setOcrProgress(null);
+    triggerHaptic('selection');
   };
 
   const handleRotatePending = async () => {
@@ -176,6 +251,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
       const rotated = await rotateImageBlob(pendingImage.blob, 90);
       const preview = await createThumbnail(rotated, 720, 0.8);
       setPendingImage({ blob: rotated, preview });
+      void refreshQuality(rotated);
     } finally {
       setIsPreparingImage(false);
     }
@@ -188,6 +264,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
       const trimmed = await autoTrimBorders(pendingImage.blob);
       const preview = await createThumbnail(trimmed, 720, 0.8);
       setPendingImage({ blob: trimmed, preview });
+      void refreshQuality(trimmed);
     } finally {
       setIsPreparingImage(false);
     }
@@ -348,6 +425,9 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
                   {t('ocrDesc')}
                 </div>
+                <div className="text-[10px] text-slate-400 dark:text-neutral-500 mt-0.5">
+                  Receipts · statements · invoices · PDFs
+                </div>
               </div>
               <div className="flex gap-1.5 mt-2.5">
                 <button
@@ -396,17 +476,18 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
           </div>
         </div>
 
-        {/* Hidden inputs for OCR.
+        {/* Hidden inputs for scanning.
             Two paths with real Android behaviour:
             - cameraInputRef: capture="environment" launches the SYSTEM CAMERA
               app via an intent — no CAMERA runtime permission needed and the
               user gets Google's camera UI with flash/HDR.
-            - fileInputRef: accept="image/*" opens the system photo picker
-              (no storage permission needed on modern Android). */}
+            - fileInputRef: accept="image/*,application/pdf" opens the system
+              photo picker / document picker (no storage permission needed on
+              modern Android). PDFs route into the document pipeline. */}
         <input
           type="file"
           ref={fileInputRef}
-          accept="image/*"
+          accept="image/*,application/pdf,.pdf"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -560,10 +641,29 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 </button>
               </div>
 
+              {/* Pre-OCR quality guidance — measured, advisory, never blocking */}
+              {qualityAdvice && qualityAdvice.severity === 'warn' && (
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                      {t('qualityCheckTitle')}
+                    </span>
+                  </div>
+                  <ul className="space-y-0.5 pl-1">
+                    {qualityAdvice.issues.map((issue) => (
+                      <li key={issue} className="text-[11px] text-amber-700/90 dark:text-amber-400/90 leading-snug">
+                        • {t(issue as never)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={isPreparingImage}
-                onClick={() => { triggerHaptic('medium'); runOcrOnBlob(pendingImage.blob); }}
+                onClick={() => { triggerHaptic('medium'); setQualityAdvice(null); runOcrOnBlob(pendingImage.blob); }}
                 className="w-full py-3 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer shadow-sm hover:scale-[1.01] active:scale-[0.99] transition-all"
               >
                 {isPreparingImage ? (
@@ -574,7 +674,9 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 ) : (
                   <>
                     <ScanLine className="w-4 h-4" />
-                    <span>{t('scanReceipt')}</span>
+                    <span>
+                      {qualityAdvice?.severity === 'warn' ? t('qualityScanAnyway') : t('scanReceipt')}
+                    </span>
                   </>
                 )}
               </button>
@@ -587,20 +689,28 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
           <div className="glass-card rounded-3xl p-5 space-y-3">
             <div className="flex items-center gap-3">
               <Loader2 className="w-5 h-5 text-emerald-500 animate-spin" />
-              <div>
+              <div className="flex-1">
                 <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
-                  Scanning receipt on-device
+                  Scanning document on-device
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  {ocrProgress.stage === 'preprocessing' ? t('preparingImage') : t('extracting')}
+                  {ocrProgress.message || (ocrProgress.stage === 'preprocessing' ? t('preparingImage') : t('extracting'))}
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={handleCancelScan}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-neutral-200 cursor-pointer"
+                aria-label="Cancel scan"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
             <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
               <div
                 className="h-full bg-emerald-500 transition-all duration-300"
-                style={{ width: `${Math.round(ocrProgress.progress * 100)}%` }}
+                style={{ width: `${Math.round(Math.max(0, Math.min(1, ocrProgress.progress)) * 100)}%` }}
               />
             </div>
           </div>
@@ -634,10 +744,14 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
         )}
       </div>
 
-      {/* Statement Import Sheet */}
+      {/* Statement Import Sheet (file import + scanned statement preview) */}
       <StatementImportSheet
         isOpen={isStatementImportOpen}
-        onClose={() => setIsStatementImportOpen(false)}
+        onClose={() => {
+          setIsStatementImportOpen(false);
+          setPreParsedStatement(null);
+        }}
+        preParsed={preParsedStatement}
       />
       <SplitBillModal isOpen={isSplitBillOpen} onClose={() => setIsSplitBillOpen(false)} />
     </>

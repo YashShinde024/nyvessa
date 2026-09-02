@@ -26,9 +26,12 @@ export function detectTransactionType(text: string): TypeDetectionResult {
     return { type: 'transfer', confidence: 'high' };
   }
 
-  // Income / Received
+  // Income / Received. The amount may sit between the verb and "from"
+  // ("Received ₹85,000.00 from Acme Corp"), so the pattern must tolerate
+  // digits, currency tokens, commas and decimal points in between.
   if (
-    lower.includes('received from') ||
+    /\breceived\b[^.]{0,60}?\bfrom\b/i.test(text) ||
+    /\breceived\b[^f]{0,80}?\bfrom\b/i.test(text) ||
     lower.includes('credited to') ||
     lower.includes('has been credited') ||
     lower.includes('money added') ||

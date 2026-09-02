@@ -228,6 +228,16 @@ export const en = {
   ocrErrNoText: 'No readable text found. Try a brighter, sharper photo or enter details manually.',
   ocrErrTooLarge: 'This image is too large. Try a smaller photo of the receipt.',
   ocrErrFailed: "Couldn't read this receipt. Try a clearer image or enter the details manually.",
+
+  // Image quality gate (pre-OCR guidance)
+  qualityCheckTitle: 'Image quality',
+  qualityIssueBlur: 'Receipt is out of focus — hold steady, move closer',
+  qualityIssueDark: 'Too dark — add light or move to a brighter spot',
+  qualityIssueBright: 'Too bright — reduce direct light',
+  qualityIssueGlare: 'Glare detected — tilt the receipt slightly',
+  qualityIssueLowRes: 'Move closer to the receipt',
+  qualityIssueSkew: 'Keep the receipt flat and square',
+  qualityScanAnyway: 'Scan anyway',
   shareParseFailed: 'Could not detect a valid transaction amount from the shared content.',
   shareImageUnreadable: 'The shared image could not be opened by Nyvessa',
   shareNothingReceived: 'Nothing shareable was received',

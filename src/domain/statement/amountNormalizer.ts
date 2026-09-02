@@ -49,9 +49,11 @@ export class AmountNormalizer {
     const isNegative = isParenthesesNegative || isNegativeSign || isExplicitDebit;
 
     // 3. Strip currency symbols, commas, spaces, letters, parentheses
+    //    NOTE: "Rs." must consume its trailing dot, otherwise ".799" is
+    //    misparsed as 0.799 (regression: "Rs. 799" -> 0.80).
     let cleaned = rawStr
       .replace(/[₹$€£¥]/g, '')
-      .replace(/\b(?:INR|Rs\.?|RUPEES?)\b/gi, '')
+      .replace(/\b(?:INR|RUPEES?|RS)\.?\s*/gi, '')
       .replace(/[()]/g, '')
       .replace(/\s+/g, '')
       .trim();
