@@ -72,6 +72,90 @@ export async function preprocessImageForOcr(source: File | Blob | string): Promi
   }
 }
 
+export interface ImageModeAnalysis {
+  meanLuminance: number;
+  darkPixelPct: number;
+  brightPixelPct: number;
+  foregroundContrast: number;
+  edgeDensity: number;
+  isDarkScreenshot: boolean;
+}
+
+/**
+ * Pixel-based light/dark screenshot detector (Phase 2.2). Mirrors the native
+ * OcrEngine.analyzeLuminance thresholds: dark screenshots are dominated by a
+ * dark background with bright text standing out and real edge structure.
+ * Conservative — normal receipts/photos of paper never satisfy all signals,
+ * so they keep the receipt OCR ladder.
+ */
+export async function analyzeImageMode(source: File | Blob | string): Promise<ImageModeAnalysis> {
+  const result: ImageModeAnalysis = {
+    meanLuminance: 255,
+    darkPixelPct: 0,
+    brightPixelPct: 0,
+    foregroundContrast: 0,
+    edgeDensity: 0,
+    isDarkScreenshot: false,
+  };
+  try {
+    const { img, objectUrl } = await loadImage(source);
+    try {
+      const canvas = drawScaled(img, 480);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return result;
+
+      const { width: w, height: h } = canvas;
+      const data = ctx.getImageData(0, 0, w, h).data;
+      const total = w * h;
+      if (total === 0) return result;
+
+      let lumSum = 0;
+      let darkCount = 0;
+      let brightCount = 0;
+      let brightLumSum = 0;
+      const gray = new Uint8ClampedArray(total);
+      for (let i = 0; i < total; i++) {
+        const o = i * 4;
+        const g = (0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2]) | 0;
+        gray[i] = g;
+        lumSum += g;
+        if (g < 60) darkCount++;
+        else if (g > 200) {
+          brightCount++;
+          brightLumSum += g;
+        }
+      }
+
+      result.meanLuminance = lumSum / total;
+      result.darkPixelPct = (darkCount * 100) / total;
+      result.brightPixelPct = (brightCount * 100) / total;
+      result.foregroundContrast = brightCount > 0 ? brightLumSum / brightCount - result.meanLuminance : 0;
+
+      let edgeCount = 0;
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * w + x;
+          const gx = gray[i + 1] - gray[i - 1];
+          const gy = gray[i + w] - gray[i - w];
+          if (Math.abs(gx) + Math.abs(gy) > 90) edgeCount++;
+        }
+      }
+      result.edgeDensity = (edgeCount * 100) / Math.max(1, (w - 2) * (h - 2));
+
+      result.isDarkScreenshot =
+        result.darkPixelPct >= 45 &&
+        result.brightPixelPct >= 1.5 &&
+        result.foregroundContrast >= 70 &&
+        result.edgeDensity >= 0.4;
+      return result;
+    } finally {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return result;
+  }
+}
+
 /** Small preview thumbnail for the review sheet (never full-res). */
 export async function createThumbnail(source: string | File | Blob, maxDim = 512, quality = 0.7): Promise<string> {
   const { img, objectUrl } = await loadImage(source);

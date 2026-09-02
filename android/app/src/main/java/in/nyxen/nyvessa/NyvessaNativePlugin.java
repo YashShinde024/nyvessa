@@ -612,11 +612,12 @@ public class NyvessaNativePlugin extends Plugin {
     /**
      * @param mode "receipt" runs the full aggressive pass ladder (grayscale,
      *             contrast stretch, adaptive threshold, rotation rescue).
-     *             "screenshot" preserves digital-cleanliness: only pass 1 on
-     *             the original frame (plus rotation rescue fallback if pass 1
-     *             reads nothing). No grayscale, no thresholding — screenshots
-     *             render with dark UI cards and colored chips that aggressive
-     *             binarization destroys.
+     *             "screenshot" preserves digital cleanliness: the original
+     *             frame first, then — only when the first pass is weak —
+     *             non-destructive contrast enhancement and (for dark
+     *             screenshots) an intelligently inverted candidate. No
+     *             binarization — screenshots render with dark UI cards and
+     *             colored chips that aggressive thresholding destroys.
      */
     private static MultiPassOutcome runMultiPassPipeline(Bitmap original, boolean collectLines, String mode) {
         MultiPassOutcome out = new MultiPassOutcome();
@@ -633,6 +634,51 @@ public class NyvessaNativePlugin extends Plugin {
             firstEngineError = pass1.error;
             bestText = pass1.text;
             bestConf = pass1.confidence;
+
+            // Shared dark-screenshot candidate ladder: original → contrast
+            // enhancement → intelligent inversion. Runs when the first pass
+            // is weak, gated by MEASURED luminance signals (never by
+            // keywords), so dark payment/banking screenshots read well in
+            // every transport (base64, URI, share sheet) regardless of how
+            // they were routed into the pipeline. Non-destructive: no
+            // binarization, the original stays the source of truth.
+            if (bestConf < 0.72f) {
+                // analyzeLuminance scales its input internally (and recycles
+                // it), so it must own a copy — never the pipeline's original.
+                OcrEngine.LuminanceProfile profile =
+                        OcrEngine.analyzeLuminance(copyOf(original));
+                boolean dark = OcrEngine.isDarkScreenshot(profile);
+
+                // Candidate B: non-destructive contrast enhancement (safe for
+                // both light and dark screenshots; recovers grey text).
+                Bitmap contrast = OcrEngine.enhanceForDarkScreenshot(copyOf(original));
+                PassResult r2 = runRecognition(latin, contrast);
+                if (r2.confidence > bestConf) {
+                    ownedBest.recycle();
+                    ownedBest = contrast;
+                    bestText = r2.text;
+                    bestConf = r2.confidence;
+                } else {
+                    contrast.recycle();
+                }
+
+                // Candidate C: intelligently inverted representation — only
+                // for genuinely dark screenshots where light-on-dark text
+                // reads poorly for the recognizer. Already-clean light
+                // screenshots are never inverted.
+                if (dark && bestConf < 0.72f) {
+                    Bitmap inverted = OcrEngine.invertGrayscale(copyOf(original));
+                    PassResult r3 = runRecognition(latin, inverted);
+                    if (r3.confidence > bestConf) {
+                        ownedBest.recycle();
+                        ownedBest = inverted;
+                        bestText = r3.text;
+                        bestConf = r3.confidence;
+                    } else {
+                        inverted.recycle();
+                    }
+                }
+            }
 
             if (!screenshotMode && bestConf < 0.72f) {
                 Bitmap gray = OcrEngine.toGrayscaleContrastStretch(copyOf(original));

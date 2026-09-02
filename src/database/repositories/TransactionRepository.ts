@@ -594,6 +594,10 @@ export class TransactionRepository {
 
   /**
    * Suggests category from learned merchant rules.
+   *
+   * Exact matches are trusted. Substring matching is bounded: the stored
+   * pattern must be at least 4 characters so a short or OCR-noisy pattern
+   * (e.g. "in", "pay") can never hijack an unrelated merchant.
    */
   public static async getLearnedCategory(merchant: string): Promise<string | null> {
     const pattern = merchant.toLowerCase().trim();
@@ -606,9 +610,14 @@ export class TransactionRepository {
     );
     if (exact) return exact.category_id;
 
-    // 2. Substring search
+    // 2. Bounded substring search (min pattern length guards against
+    // unsafe fuzzy replacements on weak matches)
+    const MIN_PATTERN_LENGTH = 4;
     const partial = await SQLiteEngine.queryOne<{ category_id: string }>(
-      `SELECT category_id FROM merchant_rules WHERE ? LIKE '%' || merchant_pattern || '%' OR merchant_pattern LIKE '%' || ? || '%' ORDER BY match_count DESC LIMIT 1`,
+      `SELECT category_id FROM merchant_rules
+       WHERE LENGTH(merchant_pattern) >= ${MIN_PATTERN_LENGTH}
+         AND (? LIKE '%' || merchant_pattern || '%' OR merchant_pattern LIKE '%' || ? || '%')
+       ORDER BY match_count DESC LIMIT 1`,
       [pattern, pattern]
     );
     return partial?.category_id || null;

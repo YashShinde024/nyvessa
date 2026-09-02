@@ -358,7 +358,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2.2]" />
           <input
-            type="text"
+            type="search"
+            enterKeyHint="search"
+            autoComplete="off"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search merchant, notes, UPI, ref, amount..."

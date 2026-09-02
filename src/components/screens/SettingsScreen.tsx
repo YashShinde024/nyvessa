@@ -58,7 +58,6 @@ import { APP_CONFIG } from '../../constants/appConfig';
 import { CHARACTER_AVATARS, NEUTRAL_AVATAR_PLACEHOLDER } from '../../constants/characterAvatars';
 import { useTranslation } from '../../i18n/useTranslation';
 import { AppLanguage } from '../../types';
-import { getPluginDiagnostics } from '../../native/nativeBridge';
 import { NativeDiagnosticsPanel } from '../settings/NativeDiagnosticsPanel';
 
 export const SettingsScreen: React.FC = () => {
@@ -617,11 +616,6 @@ export const SettingsScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* DEV-only native diagnostics: real plugin status, real method results */}
-        {import.meta.env.DEV && (
-          <NativeDiagnosticsPanel />
-        )}
-
         {/* 6. HELP, FAQ & ABOUT NYXEN */}
         <section className="space-y-2">
           <div className="text-[11px] font-bold text-slate-400 dark:text-neutral-400 uppercase tracking-wider px-1">
@@ -699,19 +693,9 @@ export const SettingsScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* 7. MAKER ATTRIBUTION & VERSION */}
+        {/* 7. MAKER ATTRIBUTION & VERSION — final logo lockup is the single
+            branding block. No text duplicate, no diagnostics near it. */}
         <section className="flex flex-col items-center justify-center pt-4 pb-8 space-y-3 opacity-90 hover:opacity-100 transition-opacity">
-          <div className="text-center space-y-1">
-            <div className="text-sm font-extrabold tracking-tight text-[var(--text-primary)] uppercase">
-              {APP_CONFIG.APP_NAME}
-            </div>
-            <div className="text-[10px] font-bold tracking-[0.2em] text-slate-400 dark:text-neutral-500 uppercase">
-              {APP_CONFIG.APP_TAGLINE}
-            </div>
-            <div className="text-[10px] font-medium text-slate-400 dark:text-neutral-500 uppercase tracking-wide">
-              by {APP_CONFIG.APP_COMPANY_NAME}
-            </div>
-          </div>
           <img
             src="/brand/nyvessa-maker-lockup-light.png"
             alt="Nyvessa by Nyxen"
@@ -725,21 +709,14 @@ export const SettingsScreen: React.FC = () => {
           <div className="text-[10px] font-medium tracking-wide text-slate-400 dark:text-neutral-500 uppercase">
             Beta v{APP_CONFIG.APP_VERSION_DISPLAY.replace('v', '')} · {APP_CONFIG.APP_NAME} by {APP_CONFIG.APP_COMPANY_NAME}
           </div>
-
-          {/* Native Plugin Diagnostics — development builds only. Reports the
-              exact live state of the Capacitor bridge so a broken native
-              registration is never a mystery on a device. */}
-          {import.meta.env.DEV && (
-            <div className="w-full max-w-xs mt-4 p-3 rounded-2xl bg-amber-500/5 border border-amber-500/20 text-left">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-2">
-                Native Plugin Diagnostics (DEV)
-              </div>
-              <pre className="text-[10px] font-mono leading-relaxed text-slate-600 dark:text-neutral-300 whitespace-pre-wrap break-words">
-                {JSON.stringify(getPluginDiagnostics(), null, 1)}
-              </pre>
-            </div>
-          )}
         </section>
+
+        {/* Developer diagnostics — DEV builds only, visually separated from the
+            product branding above. Never rendered in release APKs
+            (import.meta.env.DEV is false in the production bundle). */}
+        {import.meta.env.DEV && (
+          <NativeDiagnosticsPanel />
+        )}
       </div>
 
       {/* Backup & Restore Modal */}

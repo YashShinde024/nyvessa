@@ -400,6 +400,182 @@ final class OcrEngine {
         }
     }
 
+    // ---------------- Dark-screenshot detection ----------------
+
+    /**
+     * Measured luminance facts for screenshot-mode classification. Pure
+     * bitmap math on a bounded copy; deterministic, no ML.
+     */
+    static final class LuminanceProfile {
+        float meanLuminance;     // 0..255 background brightness proxy
+        float darkPixelPct;      // % pixels below 60 luminance
+        float brightPixelPct;    // % pixels above 200 luminance
+        float foregroundContrast; // mean |lum - meanLuminance| of bright pixels vs dark background
+        float edgeDensity;       // % strong-gradient pixels (text presence proxy)
+    }
+
+    /**
+     * Analyzes an image for dark-screenshot mode. Dark screenshots are
+     * characterized by: mostly dark background + a small fraction of bright
+     * text pixels standing out against it. Camera photos and printed receipts
+     * distribute luminance broadly (white paper dominates), so they score
+     * differently.
+     */
+    static LuminanceProfile analyzeLuminance(Bitmap src) {
+        LuminanceProfile p = new LuminanceProfile();
+        Bitmap analysis = scaleToMax(src, 480);
+        int w = analysis.getWidth();
+        int h = analysis.getHeight();
+        if (w < 16 || h < 16) {
+            if (!analysis.isRecycled()) analysis.recycle();
+            return p;
+        }
+        try {
+            int[] pixels = new int[w * h];
+            analysis.getPixels(pixels, 0, w, 0, 0, w, h);
+            int total = w * h;
+
+            long lumSum = 0;
+            int darkCount = 0;
+            int brightCount = 0;
+            long brightLumSum = 0;
+            int[] gray = new int[total];
+            for (int i = 0; i < total; i++) {
+                int px = pixels[i];
+                int g = (int) (0.299f * Color.red(px) + 0.587f * Color.green(px) + 0.114f * Color.blue(px));
+                gray[i] = g;
+                lumSum += g;
+                if (g < 60) {
+                    darkCount++;
+                } else if (g > 200) {
+                    brightCount++;
+                    brightLumSum += g;
+                }
+            }
+            p.meanLuminance = lumSum / (float) total;
+            p.darkPixelPct = darkCount * 100f / total;
+            p.brightPixelPct = brightCount * 100f / total;
+            p.foregroundContrast = brightCount > 0
+                    ? (brightLumSum / (float) brightCount) - p.meanLuminance
+                    : 0f;
+
+            // Edge density (Sobel magnitude > 90) on the same pass — text
+            // presence proxy that separates dark UI screenshots (sparse bright
+            // text on flat dark bg) from genuinely dark photos.
+            int edgeCount = 0;
+            for (int y = 1; y < h - 1; y++) {
+                for (int x = 1; x < w - 1; x++) {
+                    int i = y * w + x;
+                    int gx = gray[i + 1] - gray[i - 1];
+                    int gy = gray[i + w] - gray[i - w];
+                    if (Math.abs(gx) + Math.abs(gy) > 90) edgeCount++;
+                }
+            }
+            p.edgeDensity = edgeCount * 100f / (float) Math.max(1, (w - 2) * (h - 2));
+            return p;
+        } finally {
+            if (!analysis.isRecycled()) analysis.recycle();
+        }
+    }
+
+    /**
+     * True when the image is dominated by a dark background with bright text
+     * standing out — the signature of a dark-mode payment/banking screenshot.
+     * Conservative: requires strong dark dominance AND visible bright text
+     * contrast AND real edge structure, so normal dark photos of receipts
+     * under poor lighting are not misclassified.
+     */
+    static boolean isDarkScreenshot(LuminanceProfile p) {
+        return p.darkPixelPct >= 45f            // mostly dark background
+                && p.brightPixelPct >= 1.5f     // real bright text exists
+                && p.foregroundContrast >= 70f  // text clearly stands out
+                && p.edgeDensity >= 0.4f;       // actual text/UI structure present
+    }
+
+    /**
+     * Non-destructive dark-frame enhancement: grayscale + 2nd-98th percentile
+     * stretch + gamma lift (exponent 0.55) which brightens midtones of grey
+     * text on black backgrounds without clipping the bright text. The original
+     * bitmap is never mutated; the caller owns both bitmaps.
+     */
+    static Bitmap enhanceForDarkScreenshot(Bitmap src) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(out);
+        Paint paint = new Paint();
+        ColorMatrix gray = new ColorMatrix();
+        gray.setSaturation(0);
+        paint.setColorFilter(new ColorMatrixColorFilter(gray));
+        canvas.drawBitmap(src, 0, 0, paint);
+
+        int[] pixels = new int[w * h];
+        out.getPixels(pixels, 0, w, 0, 0, w, h);
+        int total = w * h;
+        int[] hist = new int[256];
+        for (int i = 0; i < total; i++) {
+            int px = pixels[i];
+            int g = (int) (0.299f * Color.red(px) + 0.587f * Color.green(px) + 0.114f * Color.blue(px));
+            hist[g]++;
+        }
+
+        int lowCut = Math.max(1, (int) (total * 0.02));
+        int acc = 0;
+        int lo = 0;
+        while (lo < 255 && acc + hist[lo] <= lowCut) {
+            acc += hist[lo];
+            lo++;
+        }
+        acc = 0;
+        int hi = 255;
+        while (hi > 0 && acc + hist[hi] <= lowCut) {
+            acc += hist[hi];
+            hi--;
+        }
+        if (hi - lo < 30) {
+            lo = 0;
+            hi = 255;
+        }
+
+        float scale = 255f / Math.max(1, hi - lo);
+        for (int i = 0; i < total; i++) {
+            int px = pixels[i];
+            int g = (int) (0.299f * Color.red(px) + 0.587f * Color.green(px) + 0.114f * Color.blue(px));
+            int v = Math.round((g - lo) * scale);
+            v = Math.max(0, Math.min(255, v));
+            // Gamma lift: 255 * (v/255)^0.55 brightens the dark-grey text
+            // region; bright text saturates and stays readable.
+            double lifted = 255.0 * Math.pow(v / 255.0, 0.55);
+            int outVal = (int) Math.min(255, Math.max(0, Math.round(lifted)));
+            pixels[i] = Color.argb(255, outVal, outVal, outVal);
+        }
+        out.setPixels(pixels, 0, w, 0, 0, w, h);
+        return out;
+    }
+
+    /**
+     * Intelligently inverted candidate: grayscale + full inversion so dark
+     * screenshots read as black-on-white for the recognizer. Original is
+     * never mutated; the returned bitmap is a new allocation.
+     */
+    static Bitmap invertGrayscale(Bitmap src) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(out);
+        Paint paint = new Paint();
+        ColorMatrix inv = new ColorMatrix(new float[]{
+                -1, 0, 0, 0, 255,
+                0, -1, 0, 0, 255,
+                0, 0, -1, 0, 255,
+                0, 0, 0, 1, 0
+        });
+        inv.setSaturation(0);
+        paint.setColorFilter(new ColorMatrixColorFilter(inv));
+        canvas.drawBitmap(src, 0, 0, paint);
+        return out;
+    }
+
     // ---------------- Heuristics ----------------
 
     static boolean containsDevanagari(String text) {

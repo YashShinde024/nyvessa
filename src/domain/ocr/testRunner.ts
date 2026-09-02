@@ -1,4 +1,5 @@
 import { OCR_FIXTURES, OcrFixture } from './fixtures';
+import { DARK_SCREENSHOT_FIXTURES } from './darkScreenshotFixtures';
 import { parseReceipt, ParsedReceipt } from './receiptParser';
 
 export interface OcrTestResult {
@@ -61,7 +62,6 @@ export async function runOcrTestSuite(): Promise<OcrSuiteSummary> {
 
     const parsed = parseReceipt(fixture.rawOcrText, { ocrConfidence: 0.85 });
     const exp = fixture.expected;
-
     // Total amount
     if (exp.unknownTotal) {
       if (parsed.total.value !== undefined && parsed.total.confidence > 0.5) {
@@ -150,6 +150,55 @@ export async function runOcrTestSuite(): Promise<OcrSuiteSummary> {
   const totalDuration = Math.round(performance.now() - suiteStartTime);
   const passedCount = results.filter((r) => r.passed).length;
 
+  // Phase 2.6 — dark-screenshot extraction checks. Simulated OCR text from
+  // dark payment/banking screens runs through the same financial parser, so
+  // field-level regressions surface without a live camera.
+  let darkCorrect = 0;
+  let darkIncorrect = 0;
+  for (const df of DARK_SCREENSHOT_FIXTURES) {
+    const darkStart = performance.now();
+    const dParsed = parseReceipt(df.ocrText, { ocrConfidence: 0.8 });
+    const dErrors: string[] = [];
+    if (dParsed.total.value === undefined || Math.abs(dParsed.total.value - df.expected.amount) > 0.01) {
+      dErrors.push(`Amount: expected ${df.expected.amount}, got ${dParsed.total.value ?? 'none'}`);
+      darkIncorrect++;
+    } else {
+      darkCorrect++;
+    }
+    const dm = (dParsed.merchant.value || '').toLowerCase().replace(/[^a-z]/g, '');
+    const dem = df.expected.merchant.toLowerCase().replace(/[^a-z]/g, '');
+    if (!dm.includes(dem) && !dem.includes(dm)) {
+      dErrors.push(`Merchant: expected "${df.expected.merchant}", got "${dParsed.merchant.value || 'none'}"`);
+    }
+    results.push({
+      fixtureId: df.id,
+      fixtureName: `Dark screenshot · ${df.name}`,
+      scenario: 'dark_screenshot',
+      passed: dErrors.length === 0,
+      durationMs: Math.round(performance.now() - darkStart),
+      extracted: {
+        amount: dParsed.total.value,
+        amountConfidence: dParsed.total.confidence,
+        merchant: dParsed.merchant.value,
+        date: dParsed.date.value,
+        time: dParsed.time.value,
+        paymentMethod: dParsed.paymentMethod.value,
+        referenceNumber: dParsed.referenceNumber.value,
+        gstin: dParsed.gstin.value,
+        invoiceNumber: dParsed.invoiceNumber.value,
+        subtotal: dParsed.subtotal.value,
+        tax: dParsed.tax.value,
+        sourceType: dParsed.sourceType,
+        overallConfidence: dParsed.overallConfidence,
+      },
+      expected: {
+        amount: df.expected.amount,
+        merchant: df.expected.merchant,
+      },
+      errors: dErrors,
+    });
+  }
+
   return {
     total: results.length,
     passed: passedCount,
@@ -157,7 +206,7 @@ export async function runOcrTestSuite(): Promise<OcrSuiteSummary> {
     correct,
     incorrect,
     unknown,
-    durationMs: totalDuration,
+    durationMs: Math.round(performance.now() - suiteStartTime),
     results,
   };
 }

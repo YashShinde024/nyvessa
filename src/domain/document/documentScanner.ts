@@ -29,7 +29,7 @@ import {
   ScannedDocument,
   StatementRowExtraction,
 } from './types';
-import { preprocessImageForOcr } from '../ocr/preprocessor';
+import { preprocessImageForOcr, analyzeImageMode } from '../ocr/preprocessor';
 import { StatementService } from '../statement/statementService';
 import {
   NormalizedStatementTransaction,
@@ -316,11 +316,23 @@ export class DocumentScannerService {
         }
       } else {
         // Image: bounded base64 (camera/gallery), single encode — native side
-        // decodes once and owns all preprocessing. Files whose name looks like
-        // a screenshot (or an explicit ocrMode hint) skip aggressive native
-        // passes — digital captures are never binarized.
+        // decodes once and owns all preprocessing. Screenshot routing uses
+        // two signals: filename ("Screenshot_*") and pixel analysis (dark
+        // background + bright text contrast). Dark payment/banking UI
+        // screenshots picked from the gallery (IMG_*.jpg) carry no filename
+        // signal — the luminance detector catches them. Anything ambiguous
+        // keeps the receipt ladder; the native pipeline additionally runs its
+        // own measured dark candidates for weak first passes.
         const screenshotMode =
-          options.ocrMode === 'screenshot' || looksLikeScreenshot((input as File).name);
+          options.ocrMode === 'screenshot' || looksLikeScreenshot((input as File).name) ||
+          (await (async () => {
+            try {
+              const mode = await analyzeImageMode(input as Blob);
+              return mode.isDarkScreenshot;
+            } catch {
+              return false;
+            }
+          })());
         const ocr = await ocrDocumentImage(
           {
             base64: await preprocessImageForOcr(input as Blob),

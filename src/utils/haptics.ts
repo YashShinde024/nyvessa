@@ -17,6 +17,33 @@ export type HapticType =
   | 'warning'   // destructive/invalid action acknowledged
   | 'error';    // failed operation
 
+/**
+ * Minimum gap between two haptics of the same type. Rapid repeated touches
+ * (e.g. holding a +/- stepper, fast scrolling taps) would otherwise fire one
+ * native bridge call per event; short same-type gaps collapse them into the
+ * first pulse without ever dropping a distinct intentional tap.
+ */
+const MIN_INTERVAL_MS: Record<HapticType, number> = {
+  selection: 35,
+  light: 40,
+  medium: 60,
+  success: 200,
+  warning: 200,
+  error: 200,
+};
+
+const lastFiredAt: Partial<Record<HapticType, number>> = {};
+
+function shouldFire(type: HapticType): boolean {
+  const now = Date.now();
+  const last = lastFiredAt[type];
+  if (last !== undefined && now - last < MIN_INTERVAL_MS[type]) {
+    return false;
+  }
+  lastFiredAt[type] = now;
+  return true;
+}
+
 function triggerNativeHaptic(type: HapticType): boolean {
   try {
     const native = (
@@ -65,6 +92,7 @@ function vibrateFallback(type: HapticType): void {
 
 export function triggerHaptic(type: HapticType = 'selection'): void {
   if (typeof window === 'undefined') return;
+  if (!shouldFire(type)) return;
   if (triggerNativeHaptic(type)) return;
   vibrateFallback(type);
 }
