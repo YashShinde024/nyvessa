@@ -360,7 +360,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           <input
             type="search"
             enterKeyHint="search"
-            autoComplete="off"
+            autoComplete="on"
+            autoCapitalize="none"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search merchant, notes, UPI, ref, amount..."

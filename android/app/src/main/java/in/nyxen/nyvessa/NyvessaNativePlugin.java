@@ -25,6 +25,7 @@ import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
 
 import com.getcapacitor.JSObject;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -38,6 +39,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.security.KeyStore;
 import java.util.concurrent.Executor;
+import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.Set;
 
 @CapacitorPlugin(name = "NyvessaNative")
 public class NyvessaNativePlugin extends Plugin {
@@ -53,29 +57,60 @@ public class NyvessaNativePlugin extends Plugin {
     // This replaces fragile evaluateJavascript retry loops on cold start.
 
     private static final Object INTENT_LOCK = new Object();
-    private static String pendingShareText = null;
-    private static String pendingShareImageUri = null;
-    private static String pendingSharePdfUri = null;
+    private static final int MAX_PENDING_SHARES = 32;
+    private static final ArrayDeque<PendingShare> pendingShares = new ArrayDeque<>();
+    private static final Set<String> pendingShareKeys = new HashSet<>();
     private static String pendingOAuthRedirect = null;
+
+    private static final class PendingShare {
+        final String kind;
+        final String value;
+        final String mime;
+
+        PendingShare(String kind, String value, String mime) {
+            this.kind = kind;
+            this.value = value;
+            this.mime = mime;
+        }
+
+        String key() {
+            return kind + "\n" + value;
+        }
+    }
 
     static void queueShareText(String text) {
         if (text == null || text.trim().isEmpty()) return;
-        synchronized (INTENT_LOCK) {
-            pendingShareText = text;
-        }
+        queueShare(new PendingShare("text", text.trim(), "text/plain"));
     }
 
     static void queueShareImage(String uri) {
         if (uri == null || uri.trim().isEmpty()) return;
-        synchronized (INTENT_LOCK) {
-            pendingShareImageUri = uri;
-        }
+        queueShare(new PendingShare("image", uri, "image/*"));
     }
 
     static void queueSharePdf(String uri) {
         if (uri == null || uri.trim().isEmpty()) return;
+        queueShare(new PendingShare("pdf", uri, "application/pdf"));
+    }
+
+    static void queueShareUri(String uri, String mime) {
+        if (uri == null || uri.trim().isEmpty()) return;
+        String normalizedMime = mime == null ? "" : mime.toLowerCase();
+        String kind = normalizedMime.startsWith("image/") ? "image"
+                : (normalizedMime.equals("application/pdf") || uri.toLowerCase().endsWith(".pdf")) ? "pdf"
+                : "file";
+        queueShare(new PendingShare(kind, uri, normalizedMime));
+    }
+
+    private static void queueShare(PendingShare share) {
         synchronized (INTENT_LOCK) {
-            pendingSharePdfUri = uri;
+            if (pendingShareKeys.contains(share.key())) return;
+            while (pendingShares.size() >= MAX_PENDING_SHARES) {
+                PendingShare removed = pendingShares.removeFirst();
+                pendingShareKeys.remove(removed.key());
+            }
+            pendingShares.addLast(share);
+            pendingShareKeys.add(share.key());
         }
     }
 
@@ -88,9 +123,8 @@ public class NyvessaNativePlugin extends Plugin {
 
     static void clearPendingShare() {
         synchronized (INTENT_LOCK) {
-            pendingShareText = null;
-            pendingShareImageUri = null;
-            pendingSharePdfUri = null;
+            pendingShares.clear();
+            pendingShareKeys.clear();
         }
     }
 
@@ -102,21 +136,39 @@ public class NyvessaNativePlugin extends Plugin {
 
     @PluginMethod
     public void consumePendingShare(PluginCall call) {
-        String text;
-        String image;
-        String pdf;
+        PendingShare share;
         synchronized (INTENT_LOCK) {
-            text = pendingShareText;
-            pendingShareText = null;
-            image = pendingShareImageUri;
-            pendingShareImageUri = null;
-            pdf = pendingSharePdfUri;
-            pendingSharePdfUri = null;
+            share = pendingShares.pollFirst();
+            if (share != null) pendingShareKeys.remove(share.key());
         }
         JSObject ret = new JSObject();
-        if (text != null) ret.put("text", text);
-        if (image != null) ret.put("imageUri", image);
-        if (pdf != null) ret.put("pdfUri", pdf);
+        if (share != null) {
+            if ("text".equals(share.kind)) ret.put("text", share.value);
+            else if ("image".equals(share.kind)) ret.put("imageUri", share.value);
+            else if ("pdf".equals(share.kind)) ret.put("pdfUri", share.value);
+        }
+        call.resolve(ret);
+    }
+
+    /** Atomically drains every queued incoming share. JS processes this list
+     * sequentially, which prevents WebView readiness races and duplicate work. */
+    @PluginMethod
+    public void consumePendingShares(PluginCall call) {
+        JSArray shares = new JSArray();
+        synchronized (INTENT_LOCK) {
+            while (!pendingShares.isEmpty()) {
+                PendingShare share = pendingShares.removeFirst();
+                pendingShareKeys.remove(share.key());
+                JSObject item = new JSObject();
+                item.put("kind", share.kind);
+                item.put("mime", share.mime);
+                if ("text".equals(share.kind)) item.put("text", share.value);
+                else item.put("uri", share.value);
+                shares.put(item);
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("shares", shares);
         call.resolve(ret);
     }
 
@@ -653,7 +705,7 @@ public class NyvessaNativePlugin extends Plugin {
                 // both light and dark screenshots; recovers grey text).
                 Bitmap contrast = OcrEngine.enhanceForDarkScreenshot(copyOf(original));
                 PassResult r2 = runRecognition(latin, contrast);
-                if (r2.confidence > bestConf) {
+                if (OcrEngine.isBetterFinancialCandidate(r2.text, r2.confidence, bestText, bestConf)) {
                     ownedBest.recycle();
                     ownedBest = contrast;
                     bestText = r2.text;
@@ -669,7 +721,7 @@ public class NyvessaNativePlugin extends Plugin {
                 if (dark && bestConf < 0.72f) {
                     Bitmap inverted = OcrEngine.invertGrayscale(copyOf(original));
                     PassResult r3 = runRecognition(latin, inverted);
-                    if (r3.confidence > bestConf) {
+                    if (OcrEngine.isBetterFinancialCandidate(r3.text, r3.confidence, bestText, bestConf)) {
                         ownedBest.recycle();
                         ownedBest = inverted;
                         bestText = r3.text;
@@ -685,7 +737,7 @@ public class NyvessaNativePlugin extends Plugin {
                 try {
                     Bitmap pass2 = OcrEngine.sharpen(copyOf(gray));
                     PassResult r2 = runRecognition(latin, pass2);
-                    if (r2.confidence > bestConf) {
+                    if (OcrEngine.isBetterFinancialCandidate(r2.text, r2.confidence, bestText, bestConf)) {
                         ownedBest.recycle();
                         ownedBest = pass2;
                         bestText = r2.text;
@@ -697,7 +749,7 @@ public class NyvessaNativePlugin extends Plugin {
                     if (bestConf < 0.72f) {
                         Bitmap pass3 = OcrEngine.adaptiveThreshold(copyOf(gray), 41, 8);
                         PassResult r3 = runRecognition(latin, pass3);
-                        if (r3.confidence > bestConf) {
+                        if (OcrEngine.isBetterFinancialCandidate(r3.text, r3.confidence, bestText, bestConf)) {
                             ownedBest.recycle();
                             ownedBest = pass3;
                             bestText = r3.text;
@@ -720,7 +772,7 @@ public class NyvessaNativePlugin extends Plugin {
                 for (float angle : new float[]{90f, 270f}) {
                     Bitmap rotated = OcrEngine.rotate(copyOf(ownedBest), angle);
                     PassResult r = runRecognition(latin, rotated);
-                    if (r.text.length() > rotatedText.length()) {
+                    if (OcrEngine.isBetterFinancialCandidate(r.text, r.confidence, rotatedText, rotatedConf)) {
                         if (rotatedWinner != null) rotatedWinner.recycle();
                         rotatedWinner = rotated;
                         rotatedText = r.text;

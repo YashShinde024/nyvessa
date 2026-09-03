@@ -343,6 +343,8 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                 type="text"
                 value={merchant}
                 onChange={(e) => handleMerchantChange(e.target.value)}
+                autoComplete="organization"
+                autoCapitalize="words"
                 placeholder={type === 'income' ? 'Source (e.g. Salary, Client payout...)' : 'Merchant (e.g. Swiggy, Uber, Groceries...)'}
                 className="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 dark:focus:border-white/25 placeholder:text-slate-400 dark:placeholder:text-neutral-500"
               />
@@ -483,6 +485,8 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                       type="text"
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
+                      autoComplete="on"
+                      autoCapitalize="sentences"
                       placeholder="Dinner with team, groceries..."
                       className="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400"
                     />
@@ -501,6 +505,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                       autoCorrect={false}
                       spellCheck={false}
                       autoComplete="off"
+                      inputMode="text"
                       className="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs font-mono text-slate-900 dark:text-neutral-100 placeholder:text-slate-400"
                     />
                   </div>

@@ -154,7 +154,15 @@ One Capacitor plugin exposes five concerns; **all heavy work is lazy**:
 | `isBiometricAvailable`, `authenticateBiometrics` | BiometricPrompt wrapper |
 | `setSecureWindow` | FLAG_SECURE toggle |
 
-`MainActivity` additionally handles two intents: **ACTION_SEND** (share text → forwarded to `window.__handleAndroidShareIntent`) and **ACTION_VIEW** on `in.nyxen.nyvessa://oauth2redirect` (OAuth return → forwarded to `window.__handleNyvessaOAuthRedirect`). Both retry briefly while the WebView boots on cold start.
+`MainActivity` owns the Android intent boundary. It accepts **ACTION_SEND**, **ACTION_SEND_MULTIPLE**, and direct file **ACTION_VIEW** for text, images, and PDFs. It extracts `EXTRA_STREAM` and `ClipData`, retains a persistable read grant only when the sender explicitly provides one, de-duplicates entries, and puts them into a bounded native queue. JS drains that queue atomically through `consumePendingShares` after its handlers are installed; warm starts receive only an availability signal. This avoids a WebView-ready race and ensures a shared item is not injected twice. OAuth returns on `in.nyxen.nyvessa://oauth2redirect` keep their separate queue.
+
+Shared images/PDFs display the global Importing into NYVESSA state and remain entirely on-device. Receipt-like results open the transaction review flow; statement results activate Capture and open its selectable, atomic statement-import review.
+
+### OCR candidate selection and avatar editing
+
+The native OCR ladder always preserves the decoded original. Screenshot candidates are contrast-preserving (original, luminance/contrast enhancement, then inversion only for measured dark screenshots); unlike receipt photos, screenshots never enter the adaptive-binarization pass. Candidate selection is financial-field first: currency/amount evidence is corroborated with payment success, date, UPI/UTR/reference, and account/bank anchors before structural OCR confidence breaks ties. This keeps unrelated UI text from winning merely because it is longer.
+
+The profile-photo cropper is pointer-event based: it captures pointers, disables scrolling only inside the crop surface, clamps pan to image coverage, supports pinch and double-tap zoom/reset, and generates its JPEG once from the same bounded crop geometry shown in the preview.
 
 ---
 

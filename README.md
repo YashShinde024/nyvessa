@@ -18,6 +18,8 @@ Nyvessa is a private-by-default, offline-first personal finance companion for An
 | **Instant UPI Capture** | Share any payment confirmation text from GPay / PhonePe / Paytm / SMS into Nyvessa — a deterministic parser extracts amount, merchant, UPI ID, UTR/reference, date & time and opens a review sheet. |
 | **Receipt OCR (Scan)** | Photograph or pick a receipt. On-device ML Kit reads it, a receipt-specific parser extracts the total (never "largest number wins"), merchant, GST fields, UPI references and dates. Everything is reviewed before saving. |
 | **Statement Import** | Bank statements in PDF / CSV / Excel are parsed locally — nothing is uploaded. |
+| **Android Share Target** | Share payment text, screenshots, multiple images, or PDFs into NYVESSA. Items are queued natively until the app UI is ready, then reviewed before any ledger write. |
+| **Dark payment OCR** | Screenshot-safe on-device OCR picks candidates using financial-field evidence, then asks for Review rather than auto-saving uncertain results. |
 | **Budgets & Insights** | Budget envelopes, anomaly detection, recurring-payment discovery, subscriptions and month-over-month trends computed on-device. |
 | **Split Bill** | Divide any expense across people and settle shares. |
 | **Encrypted Backup** | Local `.enc` export (AES-256-GCM) and optional backup to **your own Google Drive**. |

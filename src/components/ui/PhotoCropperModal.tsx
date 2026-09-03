@@ -1,6 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { ZoomIn, ZoomOut, RotateCw, Check, X, Camera, RefreshCw } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, RefreshCw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 
 interface PhotoCropperModalProps {
@@ -10,214 +9,168 @@ interface PhotoCropperModalProps {
   onCropComplete: (croppedDataUrl: string) => void;
 }
 
-export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({
-  isOpen,
-  imageSrc,
-  onClose,
-  onCropComplete,
-}) => {
-  const [zoom, setZoom] = useState<number>(1);
-  const [rotation, setRotation] = useState<number>(0);
-  const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+const CROP_SIZE = 280;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imageRef = useRef<HTMLImageElement | null>(null);
+type Point = { x: number; y: number };
 
-  useEffect(() => {
-    if (isOpen) {
-      setZoom(1);
-      setRotation(0);
-      setOffset({ x: 0, y: 0 });
-    }
-  }, [isOpen, imageSrc]);
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-  if (!isOpen || !imageSrc) return null;
+/**
+ * Touch-first avatar cropper. Pointer capture and `touchAction: none` keep
+ * drags/pinches inside the crop surface instead of fighting WebView scroll.
+ */
+export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, imageSrc, onClose, onCropComplete }) => {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const pointers = useRef(new Map<number, Point>());
+  const panStart = useRef<{ point: Point; offset: Point } | null>(null);
+  const pinchStart = useRef<{ distance: number; center: Point; zoom: number; offset: Point } | null>(null);
+  const lastTapAt = useRef(0);
+  const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
+  const [zoom, setZoom] = useState(MIN_ZOOM);
+  const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
+  const [preview, setPreview] = useState<string | null>(null);
 
-  const handleTouchStart = (e: React.TouchEvent | React.MouseEvent) => {
-    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-    setIsDragging(true);
-    setDragStart({ x: clientX - offset.x, y: clientY - offset.y });
+  const baseScale = useMemo(() => {
+    if (!naturalSize.width || !naturalSize.height) return 1;
+    return Math.max(CROP_SIZE / naturalSize.width, CROP_SIZE / naturalSize.height);
+  }, [naturalSize]);
+
+  const clampOffset = (next: Point, candidateZoom = zoom): Point => {
+    const renderedWidth = naturalSize.width * baseScale * candidateZoom;
+    const renderedHeight = naturalSize.height * baseScale * candidateZoom;
+    const maxX = Math.max(0, (renderedWidth - CROP_SIZE) / 2);
+    const maxY = Math.max(0, (renderedHeight - CROP_SIZE) / 2);
+    return { x: Math.max(-maxX, Math.min(maxX, next.x)), y: Math.max(-maxY, Math.min(maxY, next.y)) };
   };
 
-  const handleTouchMove = (e: React.TouchEvent | React.MouseEvent) => {
-    if (!isDragging) return;
-    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-    setOffset({
-      x: clientX - dragStart.x,
-      y: clientY - dragStart.y,
+  const reset = () => {
+    setZoom(MIN_ZOOM);
+    setOffset({ x: 0, y: 0 });
+    setPreview(null);
+  };
+
+  useEffect(() => {
+    if (isOpen) reset();
+    pointers.current.clear();
+    panStart.current = null;
+    pinchStart.current = null;
+  }, [isOpen, imageSrc]);
+
+  const applyZoom = (nextZoom: number, center?: Point) => {
+    const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom));
+    setZoom(clampedZoom);
+    setOffset((current) => {
+      // Keep the point beneath the gesture centre stable while zooming.
+      if (!center) return clampOffset(current, clampedZoom);
+      const ratio = clampedZoom / zoom;
+      const relative = { x: center.x - CROP_SIZE / 2 - current.x, y: center.y - CROP_SIZE / 2 - current.y };
+      return clampOffset({ x: center.x - CROP_SIZE / 2 - relative.x * ratio, y: center.y - CROP_SIZE / 2 - relative.y * ratio }, clampedZoom);
     });
   };
 
-  const handleTouchEnd = () => {
-    setIsDragging(false);
+  const pointerPosition = (event: React.PointerEvent): Point => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
   };
 
-  const handleCrop = () => {
-    triggerHaptic('success');
-    const image = imageRef.current;
-    if (!image) return;
+  const beginGesture = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, pointerPosition(event));
+    const points = [...pointers.current.values()];
+    if (points.length === 1) {
+      panStart.current = { point: points[0], offset };
+      pinchStart.current = null;
+    } else if (points.length === 2) {
+      pinchStart.current = { distance: Math.max(1, distance(points[0], points[1])), center: midpoint(points[0], points[1]), zoom, offset };
+      panStart.current = null;
+    }
+  };
 
+  const moveGesture = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    event.preventDefault();
+    pointers.current.set(event.pointerId, pointerPosition(event));
+    const points = [...pointers.current.values()];
+    if (points.length >= 2 && pinchStart.current) {
+      const currentCenter = midpoint(points[0], points[1]);
+      const start = pinchStart.current;
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, start.zoom * distance(points[0], points[1]) / start.distance));
+      setZoom(nextZoom);
+      setOffset(clampOffset({ x: start.offset.x + currentCenter.x - start.center.x, y: start.offset.y + currentCenter.y - start.center.y }, nextZoom));
+    } else if (points.length === 1 && panStart.current) {
+      const start = panStart.current;
+      setOffset(clampOffset({ x: start.offset.x + points[0].x - start.point.x, y: start.offset.y + points[0].y - start.point.y }));
+    }
+  };
+
+  const endGesture = (event: React.PointerEvent<HTMLDivElement>) => {
+    const wasSinglePointer = pointers.current.size === 1;
+    pointers.current.delete(event.pointerId);
+    const remaining = [...pointers.current.values()];
+    if (remaining.length === 1) panStart.current = { point: remaining[0], offset };
+    else panStart.current = null;
+    pinchStart.current = null;
+    if (!wasSinglePointer) return;
+    const now = Date.now();
+    if (now - lastTapAt.current < 280) {
+      if (zoom > 1.05) reset();
+      else applyZoom(2.25, pointerPosition(event));
+      lastTapAt.current = 0;
+      triggerHaptic('light');
+    } else lastTapAt.current = now;
+  };
+
+  const createPreview = () => {
+    const image = imageRef.current;
+    if (!image || !naturalSize.width || !naturalSize.height) return;
+    const sourceScale = baseScale * zoom;
+    const sourceCropSize = CROP_SIZE / sourceScale;
+    const sx = naturalSize.width / 2 - sourceCropSize / 2 - offset.x / sourceScale;
+    const sy = naturalSize.height / 2 - sourceCropSize / 2 - offset.y / sourceScale;
+    const size = Math.min(2048, Math.max(640, Math.round(sourceCropSize)));
     const canvas = document.createElement('canvas');
-    const size = 320; // 320x320 high DPI avatar output
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-
-    // Draw circular or square crop
-    ctx.save();
-    ctx.translate(size / 2, size / 2);
-    ctx.rotate((rotation * Math.PI) / 180);
-    ctx.scale(zoom, zoom);
-    ctx.translate(-size / 2, -size / 2);
-
-    // Calculate centering with offset
-    const imgAspect = image.naturalWidth / image.naturalHeight;
-    let drawWidth = size;
-    let drawHeight = size;
-
-    if (imgAspect > 1) {
-      drawWidth = size * imgAspect;
-    } else {
-      drawHeight = size / imgAspect;
-    }
-
-    const drawX = (size - drawWidth) / 2 + (offset.x * size) / 200;
-    const drawY = (size - drawHeight) / 2 + (offset.y * size) / 200;
-
-    ctx.drawImage(image, drawX, drawY, drawWidth, drawHeight);
-    ctx.restore();
-
-    const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.9);
-    onCropComplete(croppedDataUrl);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, sx, sy, sourceCropSize, sourceCropSize, 0, 0, size, size);
+    setPreview(canvas.toDataURL('image/jpeg', 0.94));
+    triggerHaptic('success');
   };
 
+  if (!isOpen || !imageSrc) return null;
+  const renderedWidth = naturalSize.width * baseScale;
+  const renderedHeight = naturalSize.height * baseScale;
+
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-2xl transition-all" style={{ paddingTop: 'max(16px, var(--safe-top))', paddingBottom: 'max(16px, var(--safe-bottom))' }}>
-      <div className="relative w-full max-w-sm glass-elevated rounded-3xl p-5 shadow-2xl border border-white/20 dark:border-white/10 space-y-4">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100">
-              Position & Crop Picture
-            </h3>
-            <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-              Drag to center or zoom
-            </p>
+    <div className="fixed inset-0 z-[60] flex flex-col bg-slate-950 text-white" style={{ paddingTop: 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }} role="dialog" aria-modal="true" aria-label="Crop profile photo">
+      <header className="flex min-h-[64px] items-center justify-between px-5">
+        <div><h2 className="text-base font-semibold">Crop profile photo</h2><p className="text-xs text-white/60">Pinch to zoom, drag to position</p></div>
+        <button type="button" onClick={onClose} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-white/80" aria-label="Cancel crop"><X className="h-5 w-5" /></button>
+      </header>
+
+      <div className="flex flex-1 items-center justify-center px-4">
+        {preview ? (
+          <div className="text-center"><img src={preview} alt="Avatar crop preview" className="h-[280px] w-[280px] rounded-full object-cover shadow-2xl" /><p className="mt-4 text-sm text-white/70">Preview looks good?</p></div>
+        ) : (
+          <div ref={viewportRef} className="relative h-[280px] w-[280px] overflow-hidden rounded-full bg-black shadow-2xl ring-2 ring-white/70" style={{ touchAction: 'none' }} onPointerDown={beginGesture} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
+            <img ref={imageRef} src={imageSrc} alt="Photo to crop" draggable={false} onLoad={(event) => setNaturalSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="absolute left-1/2 top-1/2 max-w-none select-none pointer-events-none" style={{ width: renderedWidth || CROP_SIZE, height: renderedHeight || CROP_SIZE, transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${zoom})`, transformOrigin: 'center' }} />
+            <div className="pointer-events-none absolute inset-0 rounded-full border border-white/60" />
+            <div className="pointer-events-none absolute inset-8 rounded-full border border-dashed border-white/25" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-xl glass-panel-subtle text-slate-400 hover:text-white cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        )}
+      </div>
 
-        {/* Viewport Mask Area */}
-        <div
-          className="relative w-64 h-64 mx-auto rounded-3xl overflow-hidden bg-slate-900 border-2 border-[var(--color-accent)]/40 flex items-center justify-center cursor-grab active:cursor-grabbing select-none shadow-inner"
-          onMouseDown={handleTouchStart}
-          onMouseMove={handleTouchMove}
-          onMouseUp={handleTouchEnd}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-        >
-          {/* Circular mask guide */}
-          <div className="absolute inset-0 border-2 border-white/30 rounded-full pointer-events-none z-10" />
-
-          <img
-            ref={imageRef}
-            src={imageSrc}
-            alt="Crop source"
-            draggable={false}
-            style={{
-              transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom}) rotate(${rotation}deg)`,
-              transition: isDragging ? 'none' : 'transform 0.1s ease-out',
-              maxWidth: '100%',
-              maxHeight: '100%',
-              objectFit: 'contain',
-            }}
-          />
-        </div>
-
-        {/* Zoom & Rotation Controls */}
-        <div className="flex items-center justify-center gap-3 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setZoom(Math.max(0.5, zoom - 0.2));
-            }}
-            className="p-2.5 rounded-xl glass-panel-subtle text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-            title="Zoom out"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setZoom(Math.min(3, zoom + 0.2));
-            }}
-            className="p-2.5 rounded-xl glass-panel-subtle text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-            title="Zoom in"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setRotation((rotation + 90) % 360);
-            }}
-            className="p-2.5 rounded-xl glass-panel-subtle text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-            title="Rotate 90°"
-          >
-            <RotateCw className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setZoom(1);
-              setOffset({ x: 0, y: 0 });
-              setRotation(0);
-            }}
-            className="p-2.5 rounded-xl glass-panel-subtle text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-            title="Reset"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="grid grid-cols-2 gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="py-3 rounded-2xl glass-panel-subtle text-xs font-semibold text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-          >
-            Cancel
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCrop}
-            className="py-3 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-transform cursor-pointer"
-          >
-            <Check className="w-4 h-4 stroke-[2.5]" />
-            <span>Use Photo</span>
-          </button>
-        </div>
+      <div className="space-y-3 px-5 pb-5">
+        {!preview && <div className="flex justify-center gap-3"><button type="button" onClick={() => { triggerHaptic('light'); applyZoom(zoom - 0.25); }} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/10" aria-label="Zoom out"><ZoomOut className="h-5 w-5" /></button><button type="button" onClick={() => { triggerHaptic('light'); applyZoom(zoom + 0.25); }} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/10" aria-label="Zoom in"><ZoomIn className="h-5 w-5" /></button><button type="button" onClick={() => { triggerHaptic('light'); reset(); }} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/10" aria-label="Reset crop"><RefreshCw className="h-5 w-5" /></button></div>}
+        <div className="grid grid-cols-2 gap-3"><button type="button" onClick={preview ? reset : onClose} className="min-h-[48px] rounded-2xl bg-white/10 text-sm font-semibold">{preview ? 'Adjust crop' : 'Cancel'}</button><button type="button" onClick={preview ? () => { triggerHaptic('success'); onCropComplete(preview); } : createPreview} className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-slate-950"><Check className="h-4 w-4" />{preview ? 'Done' : 'Crop preview'}</button></div>
       </div>
     </div>
   );

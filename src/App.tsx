@@ -17,6 +17,7 @@ import { SecurityLockScreen } from './components/security/SecurityLockScreen';
 import { PrivacyScreenCover } from './components/security/PrivacyScreenCover';
 import { OnboardingModal } from './components/modals/OnboardingModal';
 import { ToastContainer } from './components/ui/ToastContainer';
+import { ShareImportOverlay } from './components/ui/ShareImportOverlay';
 import { Transaction, TransactionType } from './types';
 import { AutoLockManager } from './security/autoLockManager';
 import { ScreenPrivacyManager } from './security/screenPrivacyManager';
@@ -286,6 +287,7 @@ export default function App() {
 
       {/* Global Toast Notifications */}
       <ToastContainer />
+      <ShareImportOverlay />
     </div>
   );
 }

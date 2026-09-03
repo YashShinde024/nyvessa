@@ -7,6 +7,8 @@ import { ExtractedTransaction } from '../../types';
 import { OcrService } from '../ocr/ocrService';
 import { getNativePlugin, isAndroidNativeReady } from '../../native/nativeBridge';
 import { en } from '../../i18n/en';
+import { useAppStore } from '../../store/useAppStore';
+import { useShareImportStore } from '../../store/useShareImportStore';
 
 function confidenceLevelToNumber(level: ConfidenceLevel): number {
   switch (level) {
@@ -114,6 +116,7 @@ export async function processSharedPayment(
   };
 
   // 4. Open Review Modal
+  useAppStore.getState().setActiveTab('capture');
   useReviewStore.getState().setPendingTransaction(extractedTx);
 
   return {
@@ -132,7 +135,10 @@ export async function processSharedPayment(
  * receipt-review vs statement preview; on-device only.
  */
 async function processSharedReceiptImage(uri: string): Promise<void> {
+  const importState = useShareImportStore.getState();
+  importState.begin('Shared image', 'Reading your payment screenshot on this device…');
   if (!uri || !uri.startsWith('content://')) {
+    importState.fail(uri ? en.shareImageUnreadable : en.shareNothingReceived);
     useToastStore.getState().showToast(
       uri ? en.shareImageUnreadable : en.shareNothingReceived,
       { type: 'error', duration: 5000 }
@@ -146,12 +152,16 @@ async function processSharedReceiptImage(uri: string): Promise<void> {
   const result = await DocumentScannerService.scan(uri, { sourceName: 'Shared image' });
 
   if (result.kind === 'receipt_like') {
+    importState.succeed('Transaction details were extracted. Review them before saving.');
     showToast(en.receiptExtracted, { type: 'success' });
   } else if (result.kind === 'statement') {
+    useAppStore.getState().setActiveTab('capture');
+    importState.succeed(`${result.summary.totalFound} transactions found. Opening the import review.`);
     showToast(`Found ${result.summary.totalFound} transactions — open Capture to review the import`, { type: 'success', duration: 6000 });
     const { useStatementImportRequestStore } = await import('../../store/useStatementImportRequestStore');
     useStatementImportRequestStore.getState().request(result.parseResult);
   } else {
+    importState.fail(result.error.message || "Couldn't read the shared image. Check that NYVESSA can access the shared file and try again.");
     showToast(result.error.message || "Couldn't read the shared image", { type: 'error', duration: 6000 });
   }
 }
@@ -162,7 +172,10 @@ async function processSharedReceiptImage(uri: string): Promise<void> {
  * scanned pages, statement preview via the import-request store.
  */
 async function processSharedPdf(uri: string): Promise<void> {
+  const importState = useShareImportStore.getState();
+  importState.begin('Shared PDF', 'Reading the document on this device…');
   if (!uri || !uri.startsWith('content://')) {
+    importState.fail(en.shareImageUnreadable);
     useToastStore.getState().showToast(en.shareImageUnreadable, { type: 'error', duration: 5000 });
     return;
   }
@@ -173,12 +186,16 @@ async function processSharedPdf(uri: string): Promise<void> {
   const result = await DocumentScannerService.scan(uri, { sourceName: 'Shared PDF' });
 
   if (result.kind === 'statement') {
+    useAppStore.getState().setActiveTab('capture');
+    importState.succeed(`${result.summary.totalFound} transactions found. Opening the import review.`);
     showToast(`Found ${result.summary.totalFound} transactions — open Capture to review the import`, { type: 'success', duration: 6000 });
     const { useStatementImportRequestStore } = await import('../../store/useStatementImportRequestStore');
     useStatementImportRequestStore.getState().request(result.parseResult);
   } else if (result.kind === 'receipt_like') {
+    importState.succeed('Transaction details were extracted. Review them before saving.');
     showToast(en.receiptExtracted, { type: 'success' });
   } else {
+    importState.fail(result.error.message || "Couldn't read the shared PDF. Try another PDF or export it again.");
     showToast(result.error.message || "Couldn't read the shared PDF", { type: 'error', duration: 6000 });
   }
 }
@@ -253,6 +270,13 @@ export function initShareIntentListener(): () => void {
     void processSharedPdf(uri);
   };
 
+  // Native warm starts only signal that work is available. The queue is then
+  // drained through Capacitor, exactly like cold starts, so an item cannot be
+  // injected and consumed a second time during a WebView readiness race.
+  (window as unknown as { __nyvessaPendingSharesAvailable?: () => void }).__nyvessaPendingSharesAvailable = () => {
+    void consumeNativePendingIntents();
+  };
+
   // Message event listener for Web Share Target from Service Worker or iframe
   const messageHandler = (event: MessageEvent) => {
     if (
@@ -289,12 +313,31 @@ export async function consumeNativePendingIntents(): Promise<void> {
   if (!native || !isAndroidNativeReady()) return;
 
   try {
-    const pending = await native.consumePendingShare();
-    if (pending?.pdfUri) {
-      await processSharedPdf(pending.pdfUri);
-    } else if (pending?.imageUri) {
-      await processSharedReceiptImage(pending.imageUri);
-    } else if (pending?.text) {
+    const queue = await native.consumePendingShares?.();
+    const pendingItems = queue?.shares;
+    if (pendingItems?.length) {
+      for (const item of pendingItems) {
+        if (item.kind === 'pdf' && item.uri) await processSharedPdf(item.uri);
+        else if (item.kind === 'image' && item.uri) await processSharedReceiptImage(item.uri);
+        else if (item.kind === 'text' && item.text) {
+          useShareImportStore.getState().begin('Shared payment text', 'Reading the payment details…');
+          const result = await processSharedPayment({ rawText: item.text, contentType: 'text/plain', receivedAt: Date.now(), sourceApplication: 'Android Native Share Sheet' });
+          if (!result.success && result.error) {
+            useShareImportStore.getState().fail(result.error);
+            useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
+          } else useShareImportStore.getState().succeed('Payment details are ready to review.');
+        } else if (item.uri) {
+          useShareImportStore.getState().fail('This shared file type is not supported. Share an image, PDF, or payment text instead.');
+        }
+      }
+    } else {
+      const pending = await native.consumePendingShare();
+      if (pending?.pdfUri) {
+        await processSharedPdf(pending.pdfUri);
+      } else if (pending?.imageUri) {
+        await processSharedReceiptImage(pending.imageUri);
+      } else if (pending?.text) {
+      useShareImportStore.getState().begin('Shared payment text', 'Reading the payment details…');
       const result = await processSharedPayment({
         rawText: pending.text,
         contentType: 'text/plain',
@@ -302,7 +345,9 @@ export async function consumeNativePendingIntents(): Promise<void> {
         sourceApplication: 'Android Native Share Sheet',
       });
       if (!result.success && result.error) {
+        useShareImportStore.getState().fail(result.error);
         useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
+      } else if (result.success) useShareImportStore.getState().succeed('Payment details are ready to review.');
       }
     }
   } catch {

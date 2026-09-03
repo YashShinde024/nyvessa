@@ -148,8 +148,6 @@ export async function runOcrTestSuite(): Promise<OcrSuiteSummary> {
   }
 
   const totalDuration = Math.round(performance.now() - suiteStartTime);
-  const passedCount = results.filter((r) => r.passed).length;
-
   // Phase 2.6 — dark-screenshot extraction checks. Simulated OCR text from
   // dark payment/banking screens runs through the same financial parser, so
   // field-level regressions surface without a live camera.
@@ -199,6 +197,7 @@ export async function runOcrTestSuite(): Promise<OcrSuiteSummary> {
     });
   }
 
+  const passedCount = results.filter((r) => r.passed).length;
   return {
     total: results.length,
     passed: passedCount,

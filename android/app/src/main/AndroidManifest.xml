@@ -23,15 +23,30 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Receive shared payment text (UPI confirmations) AND payment
-                 screenshots (images) from other apps. Images are handed to the
-                 native OCR pipeline via content URI. Irrelevant file types
-                 (e.g. arbitrary documents) are intentionally not claimed. -->
+            <!-- Incoming shares are retained as content URIs and consumed by
+                 the native pending-share queue after the WebView is ready. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/*" />
                 <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+
+            <!-- Files opened directly from a document app use ACTION_VIEW,
+                 not ACTION_SEND. OAuth has its own scheme-specific filter. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
             </intent-filter>
 
             <!-- Google OAuth redirect return (Google Drive backup flow) -->

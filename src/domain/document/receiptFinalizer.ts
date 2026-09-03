@@ -55,7 +55,9 @@ export async function finalizeReceiptForReview(
       amount: receipt.total.value,
       amountPaise: Math.round(receipt.total.value * 100),
       merchant: receipt.merchant.value || '',
-      type: 'expense',
+      // Payment screenshot semantics are deterministic enough to suggest the
+      // direction, but Review remains the authority before any ledger write.
+      type: /\b(?:MONEY\s+)?RECEIVED(?:\s+FROM)?\b|\bCREDITED\b/i.test(input.rawText) ? 'income' : 'expense',
       suggestedCategoryId: category.categoryId,
       suggestedSubcategoryId: category.subcategoryId,
       paymentMethod: receipt.paymentMethod.value || 'Other',

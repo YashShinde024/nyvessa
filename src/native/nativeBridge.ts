@@ -68,6 +68,9 @@ type NyvessaNativePlugin = {
     mlKitDevanagari?: boolean;
   }>;
   consumePendingShare(): Promise<{ text?: string; imageUri?: string; pdfUri?: string }>;
+  consumePendingShares?(): Promise<{
+    shares?: Array<{ kind?: 'text' | 'image' | 'pdf' | 'file'; text?: string; uri?: string; mime?: string }>;
+  }>;
   consumePendingOAuthRedirect(): Promise<{ uri?: string }>;
   inspectUri?(opts: { uri: string }): Promise<{ mime?: string; name?: string; size?: number }>;
   renderHtmlToPdf(opts: { html: string; fileName?: string }): Promise<{ path?: string; pages?: number }>;
@@ -131,6 +134,7 @@ const REQUIRED_METHODS = [
   'shareFile',
   'getDiagnostics',
   'consumePendingShare',
+  'consumePendingShares',
   'consumePendingOAuthRedirect',
   'inspectUri',
   'renderHtmlToPdf',

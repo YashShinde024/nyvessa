@@ -55,6 +55,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           <input
             id={inputId}
             ref={ref}
+            // Free-text inputs should retain Android/Samsung suggestions by
+            // default. Sensitive identifiers opt out explicitly at call sites.
+            spellCheck={props.spellCheck ?? true}
+            autoCapitalize={props.autoCapitalize ?? 'sentences'}
             className={`w-full bg-[var(--bg-surface-1)] border ${
               error
                 ? 'border-rose-500/60 focus:border-rose-500 ring-1 ring-rose-500/20'

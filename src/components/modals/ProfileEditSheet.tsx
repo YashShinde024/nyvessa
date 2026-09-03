@@ -118,6 +118,7 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
                 onClick={() => fileInputRef.current?.click()}
                 className="absolute -bottom-1 -right-1 p-2 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer"
                 title="Change Photo"
+                aria-label="Change profile photo"
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -172,6 +173,8 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Yash"
+                autoComplete="name"
+                autoCapitalize="words"
                 className="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-neutral-100 focus:outline-none focus:border-slate-400 dark:focus:border-white/20 transition-all placeholder:text-slate-400 dark:placeholder:text-neutral-500"
               />
             </div>
@@ -185,6 +188,8 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="e.g. Building products & saving"
+                autoComplete="on"
+                autoCapitalize="sentences"
                 className="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.08] text-xs font-medium text-slate-900 dark:text-neutral-100 focus:outline-none focus:border-slate-400 dark:focus:border-white/20 transition-all placeholder:text-slate-400 dark:placeholder:text-neutral-500"
               />
             </div>

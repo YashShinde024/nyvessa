@@ -327,6 +327,28 @@ function extractReceiptTime(lines: string[]): FieldResult<string> {
 const MERCHANT_DISQUALIFIER_WORDS =
   /\b(?:INVOICE|TAX|BILL|DATE|GSTIN|GST|TABLE|CASHIER|GUEST|ORDER|RECEIPT|SUB\s?TOTAL|TOTAL|AMOUNT|AMT|QTY|ITEM|ITEMS|THANK|VISIT|FSSAI|TERMINAL|SERVER|MANAGER|CUST|CUSTOMER|MRP|SALE|SOLD|PAID|UPI|REF|TXN|VISA|MASTERCARD|CHANGE|CASH|CARD|PHONE|MOB|TEL|ADDRESS|BRANCH|IFSC|MICR|PAYMENT|SUCCESSFUL|SUCCESS|TRANSACTION|DEBITED|CREDITED|DELIVERED|PVT|LTD|LIMITED|LLP)\b/gi;
 
+/** Payment screenshots name the counterparty beside an explicit semantic
+ * anchor, which is stronger evidence than a generic top-of-receipt line. */
+function extractPaymentScreenshotMerchant(lines: string[]): FieldResult<string> {
+  const candidates: Array<{ value: string; confidence: number }> = [];
+  for (const line of lines) {
+    const match = line.match(/\b(?:PAID\s+TO|SENT\s+TO|RECEIVED\s+FROM|FROM|TO)\s+(.{2,70})/i)
+      // Handles compact UPI copy: "Paid ₹185 to Uber India".
+      || line.match(/\bPAID\s+(?:₹|RS\.?|INR)?\s*[\d,.]+\s+TO\s+(.{2,70})/i);
+    if (!match?.[1]) continue;
+    const value = match[1]
+      .replace(/\b(?:UPI|UTR|TXN|TRANSACTION|REF(?:ERENCE)?|ON|AT)\b.*$/i, '')
+      .replace(/[|,:;–—-]+$/g, '')
+      .trim();
+    const normalized = normalizeMerchantCandidate(value);
+    if (normalized.merchant && normalized.merchant.replace(/[^a-z]/gi, '').length >= 3) {
+      candidates.push({ value: normalized.merchant, confidence: 0.94 });
+    }
+  }
+  if (!candidates.length) return { confidence: 0 };
+  return { value: candidates[0].value, confidence: candidates[0].confidence, candidates: candidates.slice(0, 3) };
+}
+
 function extractReceiptMerchant(lines: string[]): FieldResult<string> {
   const candidates: Array<{ value: string; confidence: number }> = [];
   const scanDepth = Math.min(lines.length, 6);
@@ -497,7 +519,8 @@ export function parseReceipt(rawText: string, opts: ParseReceiptOptions = {}): P
     ? { value: discountCand[0].value, confidence: 0.6 }
     : { confidence: 0 };
 
-  const merchant = extractReceiptMerchant(lines);
+  const anchoredMerchant = sourceType === 'payment_screenshot' ? extractPaymentScreenshotMerchant(lines) : { confidence: 0 };
+  const merchant = anchoredMerchant.value ? anchoredMerchant : extractReceiptMerchant(lines);
   const date = extractReceiptDate(lines);
   const time = extractReceiptTime(lines);
   const payment = extractPayment(lines);

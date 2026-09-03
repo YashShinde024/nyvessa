@@ -610,6 +610,47 @@ final class OcrEngine {
     }
 
     /**
+     * Scores whether an OCR candidate contains a usable financial event, not
+     * simply how much text ML Kit recovered. This deliberately rewards an
+     * amount only when payment/receipt context corroborates it, so a large UI
+     * counter, phone number, or unrelated label cannot become the winner.
+     */
+    static float scoreFinancialExtraction(String text) {
+        if (text == null || text.trim().isEmpty()) return 0f;
+        String upper = text.toUpperCase(Locale.US);
+        float score = 0f;
+        boolean hasAmount = containsAmount(text)
+                || java.util.regex.Pattern.compile("(?:^|[^0-9])[0-9]{1,3}(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?(?:$|[^0-9])")
+                .matcher(text).find();
+        boolean paymentSemantic = upper.matches("(?s).*(PAID|SENT|RECEIVED|PAYMENT\\s+SUCCESS|TRANSACTION\\s+SUCCESS|PAID\\s+TO|RECEIVED\\s+FROM|DEBITED|CREDITED|TOTAL|PAYABLE).*" );
+        boolean success = upper.matches("(?s).*(SUCCESSFUL|SUCCESS|COMPLETED|PAID|SENT|RECEIVED).*" );
+        boolean reference = upper.matches("(?s).*(UTR|UPI|TRANSACTION\\s*(ID|NO)|REFERENCE|REF\\s*(NO|ID)?).*" );
+        boolean account = upper.matches("(?s).*(BANK|A/C|ACCOUNT|XXXX|\\*{2,}).*" );
+        if (hasAmount) score += 0.42f;
+        if (paymentSemantic) score += 0.25f;
+        if (success) score += 0.10f;
+        if (containsDateLike(text)) score += 0.08f;
+        if (reference) score += 0.10f;
+        if (account) score += 0.05f;
+        // An amount without any corroborating payment/receipt anchor remains
+        // intentionally weak; Review will show it as uncertain rather than
+        // treating every prominent number as a transaction amount.
+        if (hasAmount && !paymentSemantic && !reference) score -= 0.20f;
+        return Math.max(0f, Math.min(1f, score));
+    }
+
+    static boolean isBetterFinancialCandidate(String candidateText, float candidateConfidence,
+                                              String currentText, float currentConfidence) {
+        float candidateFieldScore = scoreFinancialExtraction(candidateText);
+        float currentFieldScore = scoreFinancialExtraction(currentText);
+        if (candidateFieldScore >= currentFieldScore + 0.04f) return true;
+        if (currentFieldScore >= candidateFieldScore + 0.08f) return false;
+        // Once financial evidence is comparable, structural OCR confidence is
+        // the tie-breaker—not the primary selection criterion.
+        return candidateConfidence > currentConfidence + 0.015f;
+    }
+
+    /**
      * ML Kit v2 stable does not expose per-element confidence, so recognize
      * quality is estimated structurally from the recovered text.
      */
