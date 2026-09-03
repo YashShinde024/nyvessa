@@ -20,6 +20,9 @@ import { FinanceEngine } from '../../finance/financeEngine';
 import { FinancePeriodType } from '../../finance/types';
 import { PdfReportModal } from '../modals/PdfReportModal';
 import { useTranslation } from '../../i18n/useTranslation';
+import { NyvessaSection, AppearOnce } from '../ui/primitives';
+import { motion } from 'motion/react';
+import { motionDurations, motionEasings } from '../../styles/motion';
 
 export const InsightsScreen: React.FC = () => {
   const { t } = useTranslation();
@@ -92,7 +95,7 @@ export const InsightsScreen: React.FC = () => {
                 triggerHaptic('light');
                 setIsPdfModalOpen(true);
               }}
-              className="p-2 rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors flex items-center gap-1 text-xs font-semibold"
+              className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 cursor-pointer transition-colors text-xs font-semibold"
               title={t('exportReport')}
             >
               <FileText className="w-4 h-4 stroke-[2.2]" />
@@ -102,7 +105,7 @@ export const InsightsScreen: React.FC = () => {
             <button
               type="button"
               onClick={handleExportSummary}
-              className="p-2 rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors"
+              className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 cursor-pointer transition-colors"
               title={t('shareSummary')}
             >
               <Share2 className="w-4 h-4 stroke-[2.2]" />
@@ -127,10 +130,10 @@ export const InsightsScreen: React.FC = () => {
               triggerHaptic('selection');
               setPeriod(tab.id);
             }}
-            className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer text-center ${
+            className={`flex-1 py-1.5 px-3 min-h-[44px] rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer text-center ${
               period === tab.id
                 ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold shadow-xs'
-                : 'text-slate-500 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-neutral-200'
+                : 'text-slate-500 dark:text-neutral-400'
             }`}
           >
             {tab.label}
@@ -195,15 +198,15 @@ export const InsightsScreen: React.FC = () => {
 
           {/* STORY 2: LARGEST CATEGORY SPOTLIGHT */}
           {topCategory && (
-            <div
+            <AppearOnce
               onClick={() => handleCategoryDrillDown(topCategory.id)}
-              className="glass-card rounded-3xl p-5 flex items-center justify-between cursor-pointer hover:scale-[1.01] active:scale-[0.99] transition-all group"
+              className="glass-card rounded-3xl p-5 min-h-[88px] flex items-center justify-between cursor-pointer active:scale-[0.98] transition-transform"
             >
               <div className="space-y-1">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
                   Largest Category
                 </div>
-                <div className="text-lg font-bold text-slate-900 dark:text-neutral-100 group-hover:text-[var(--color-accent)] transition-colors">
+                <div className="text-lg font-bold text-slate-900 dark:text-neutral-100">
                   {topCategory.name}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-neutral-400">
@@ -220,22 +223,22 @@ export const InsightsScreen: React.FC = () => {
                   <ArrowRight className="w-3 h-3" />
                 </div>
               </div>
-            </div>
+            </AppearOnce>
           )}
 
           {/* STORY 3: CATEGORY DISTRIBUTION */}
           {categoryList.length > 1 && (
-            <div className="glass-card rounded-3xl p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-                  Category Breakdown
-                </span>
+            <NyvessaSection
+              title="Category Breakdown"
+              action={
                 <span className="text-[11px] font-mono text-slate-400">
                   {categoryList.length} categories
                 </span>
-              </div>
+              }
+            >
+            <AppearOnce className="glass-card rounded-3xl p-5 space-y-4">
 
-              {/* Stacked Bar */}
+              {/* Stacked Bar — segments draw once via scaleX (transform-only) */}
               <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden flex">
                 {categoryList.slice(0, 5).map((cat, idx) => {
                   const colors = [
@@ -246,9 +249,13 @@ export const InsightsScreen: React.FC = () => {
                     'bg-teal-500',
                   ];
                   return (
-                    <div
+                    <motion.div
                       key={cat.id}
-                      style={{ width: `${Math.max(cat.percentage, 3)}%` }}
+                      initial={{ scaleX: 0 }}
+                      whileInView={{ scaleX: 1 }}
+                      viewport={{ once: true }}
+                      transition={{ duration: motionDurations.emphasis, ease: motionEasings.out, delay: idx * 0.06 }}
+                      style={{ width: `${Math.max(cat.percentage, 3)}%`, transformOrigin: 'left center' }}
                       className={`h-full ${colors[idx % colors.length]}`}
                       title={`${cat.name}: ${cat.percentage.toFixed(1)}%`}
                     />
@@ -262,7 +269,7 @@ export const InsightsScreen: React.FC = () => {
                   <div
                     key={cat.id}
                     onClick={() => handleCategoryDrillDown(cat.id)}
-                    className="py-2.5 flex items-center justify-between cursor-pointer hover:bg-slate-100/50 dark:hover:bg-white/[0.02] rounded-xl px-2 -mx-2 transition-colors"
+                    className="py-2.5 min-h-[44px] flex items-center justify-between cursor-pointer active:bg-[var(--bg-surface-2)] rounded-xl px-2 -mx-2 transition-colors"
                   >
                     <div className="flex items-center gap-2.5">
                       <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
@@ -279,24 +286,25 @@ export const InsightsScreen: React.FC = () => {
                   </div>
                 ))}
               </div>
-            </div>
+            </AppearOnce>
+            </NyvessaSection>
           )}
 
           {/* STORY 4: RECURRING & SUBSCRIPTIONS */}
           {((analysis.recurringExpenses && analysis.recurringExpenses.length > 0) || (analysis.subscriptions && analysis.subscriptions.length > 0)) && (
-            <div className="glass-card rounded-3xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-                  Recurring & Subscriptions
-                </div>
+            <NyvessaSection
+              title="Recurring & Subscriptions"
+              action={
                 <div className="text-xs font-bold font-mono text-slate-900 dark:text-neutral-100">
                   {formatINR(analysis.totalMonthlySubscriptions || 0)} / mo
                 </div>
-              </div>
+              }
+            >
+            <AppearOnce className="glass-card rounded-3xl p-5 space-y-3">
 
               <div className="divide-y divide-slate-100 dark:divide-white/[0.04] pt-1">
                 {(analysis.recurringExpenses || []).slice(0, 5).map((rec) => (
-                  <div key={rec.id} className="py-2.5 flex items-center justify-between">
+                  <div key={rec.id} className="py-2.5 min-h-[44px] flex items-center justify-between">
                     <div>
                       <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
                         {rec.merchant}
@@ -316,18 +324,17 @@ export const InsightsScreen: React.FC = () => {
                   </div>
                 ))}
               </div>
-            </div>
+            </AppearOnce>
+            </NyvessaSection>
           )}
 
           {/* STORY 5: TOP MERCHANTS */}
           {topMerchants && topMerchants.length > 0 && (
-            <div className="glass-card rounded-3xl p-5 space-y-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-                {t('topMerchants')}
-              </div>
+            <NyvessaSection title={t('topMerchants')}>
+            <AppearOnce className="glass-card rounded-3xl p-5 space-y-3">
               <div className="divide-y divide-slate-100 dark:divide-white/[0.04]">
                 {topMerchants.slice(0, 4).map((m) => (
-                  <div key={m.merchant} className="py-2 flex items-center justify-between">
+                  <div key={m.merchant} className="py-2 min-h-[44px] flex items-center justify-between">
                     <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
                       {m.merchant}
                     </div>
@@ -337,15 +344,14 @@ export const InsightsScreen: React.FC = () => {
                   </div>
                 ))}
               </div>
-            </div>
+            </AppearOnce>
+            </NyvessaSection>
           )}
 
           {/* STORY 6: MEANINGFUL OBSERVATION */}
           {insights && insights.length > 0 && (
-            <div className="glass-panel-subtle rounded-3xl p-5 space-y-2 border border-slate-200/60 dark:border-white/[0.08]">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-                Observation
-              </div>
+            <NyvessaSection title="Observation">
+            <AppearOnce className="glass-panel-subtle rounded-3xl p-5 space-y-2 border border-slate-200/60 dark:border-white/[0.08]">
               <p className="text-xs text-slate-700 dark:text-neutral-300 leading-relaxed font-medium">
                 {insights[0]?.message || 'Your spending velocity is consistent with previous patterns.'}
               </p>
@@ -354,7 +360,8 @@ export const InsightsScreen: React.FC = () => {
                   Tip: {insights[0].actionRecommendation}
                 </p>
               )}
-            </div>
+            </AppearOnce>
+            </NyvessaSection>
           )}
         </div>
       )}

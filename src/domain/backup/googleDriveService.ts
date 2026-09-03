@@ -131,7 +131,14 @@ export function initGoogleOAuthRedirectHandler(): void {
       cachedAccessTokenExpiresAt = Date.now() + expiresIn * 1000;
 
       void (async () => {
-        cachedUser = await fetchUserInfo(token);
+        try {
+          cachedUser = await fetchUserInfo(token);
+        } catch (e) {
+          // Userinfo is display-only; a failure must not break the OAuth
+          // sign-in that already succeeded. Resolver still fires below.
+          if (import.meta.env.DEV) console.warn('Google userinfo fetch failed:', e);
+          cachedUser = null;
+        }
         notifyListeners();
         if (pendingSignInResolver) {
           pendingSignInResolver({ user: cachedUser, token });
@@ -265,6 +272,14 @@ export class GoogleDriveService {
       pendingSignInResolver(null);
       pendingSignInResolver = null;
     }
+    // The 180s watchdog must not outlive an explicit cancel — otherwise it
+    // fires later and resolves an already-settled promise (harmless today,
+    // but a real timer leak holding the flow's closure).
+    if (signInTimeoutHandle) {
+      clearTimeout(signInTimeoutHandle);
+      signInTimeoutHandle = null;
+    }
+    activeSignInPromise = null;
   }
 
   /**

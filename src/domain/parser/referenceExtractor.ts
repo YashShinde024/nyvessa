@@ -8,7 +8,15 @@ export interface ReferenceExtractionResult {
 
 /**
  * Extracts Indian banking UTR, Txn ID, and UPI Reference Numbers.
+ *
+ * Phone-number guard: a bare 10-digit number starting 6-9 caught by a
+ * generic label ("No.", "Ref") is overwhelmingly a mobile number, not a
+ * reference. Such matches are skipped so the number can never surface as
+ * a UTR — and downstream, never as an amount or merchant either.
  */
+function isPhoneLike(value: string): boolean {
+  return /^[6-9]\d{9}$/.test(value.trim());
+}
 export function extractReferenceNumber(text: string): ReferenceExtractionResult {
   if (!text) {
     return { confidence: 'unknown' };
@@ -39,7 +47,7 @@ export function extractReferenceNumber(text: string): ReferenceExtractionResult 
   // 3. General Reference Number (e.g., "Ref No: 423987123456", "UPI Ref: REC-90823")
   const refNoRegex = /\b(?:Ref\s+No|Reference(?:\s+No|\s+Number)?|Ref)\s*[:=-]?\s*([A-Za-z0-9\-]{6,25})/i;
   const matchRefNo = text.match(refNoRegex);
-  if (matchRefNo && matchRefNo[1]) {
+  if (matchRefNo && matchRefNo[1] && !isPhoneLike(matchRefNo[1])) {
     return {
       referenceNumber: matchRefNo[1].trim(),
       confidence: 'high',
@@ -55,6 +63,19 @@ export function extractReferenceNumber(text: string): ReferenceExtractionResult 
       referenceNumber: matchRrn[1].trim(),
       confidence: 'high',
       type: 'UTR',
+    };
+  }
+
+  // 5. A phone-like number under a reference label is explicitly NOT a
+  // reference — surface it as low-confidence unknown rather than a
+  // confidently wrong UTR.
+  const phoneRefRegex = /\b(?:Ref\s+No|Reference(?:\s+No|\s+Number)?|Ref|RRN|No\.?|UTR)\s*[:=-]?\s*([6-9]\d{9})\b/i;
+  const matchPhoneRef = text.match(phoneRefRegex);
+  if (matchPhoneRef && matchPhoneRef[1]) {
+    return {
+      referenceNumber: matchPhoneRef[1].trim(),
+      confidence: 'low',
+      type: 'REF_NO',
     };
   }
 

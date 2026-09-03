@@ -61,6 +61,8 @@ public class NyvessaNativePlugin extends Plugin {
     private static final ArrayDeque<PendingShare> pendingShares = new ArrayDeque<>();
     private static final Set<String> pendingShareKeys = new HashSet<>();
     private static String pendingOAuthRedirect = null;
+    /** Counts shares evicted by the bound so JS can tell the user nothing vanished silently. */
+    private static int droppedShareCount = 0;
 
     private static final class PendingShare {
         final String kind;
@@ -81,6 +83,12 @@ public class NyvessaNativePlugin extends Plugin {
     static void queueShareText(String text) {
         if (text == null || text.trim().isEmpty()) return;
         queueShare(new PendingShare("text", text.trim(), "text/plain"));
+    }
+
+    /** Sentinel for a share intent that carried no extractable payload.
+     * Lets JS show "nothing received" instead of silently ignoring it. */
+    static void queueShareEmpty() {
+        queueShare(new PendingShare("empty", "", ""));
     }
 
     static void queueShareImage(String uri) {
@@ -108,6 +116,7 @@ public class NyvessaNativePlugin extends Plugin {
             while (pendingShares.size() >= MAX_PENDING_SHARES) {
                 PendingShare removed = pendingShares.removeFirst();
                 pendingShareKeys.remove(removed.key());
+                droppedShareCount++;
             }
             pendingShares.addLast(share);
             pendingShareKeys.add(share.key());
@@ -146,15 +155,20 @@ public class NyvessaNativePlugin extends Plugin {
             if ("text".equals(share.kind)) ret.put("text", share.value);
             else if ("image".equals(share.kind)) ret.put("imageUri", share.value);
             else if ("pdf".equals(share.kind)) ret.put("pdfUri", share.value);
+            else if ("file".equals(share.kind)) ret.put("fileUri", share.value);
+            else if ("empty".equals(share.kind)) ret.put("empty", true);
         }
         call.resolve(ret);
     }
 
     /** Atomically drains every queued incoming share. JS processes this list
-     * sequentially, which prevents WebView readiness races and duplicate work. */
+     * sequentially, which prevents WebView readiness races and duplicate work.
+     * `dropped` reports shares evicted by the queue bound since the last drain
+     * so the UI can ask the user to re-share instead of losing data silently. */
     @PluginMethod
     public void consumePendingShares(PluginCall call) {
         JSArray shares = new JSArray();
+        int dropped;
         synchronized (INTENT_LOCK) {
             while (!pendingShares.isEmpty()) {
                 PendingShare share = pendingShares.removeFirst();
@@ -166,9 +180,12 @@ public class NyvessaNativePlugin extends Plugin {
                 else item.put("uri", share.value);
                 shares.put(item);
             }
+            dropped = droppedShareCount;
+            droppedShareCount = 0;
         }
         JSObject ret = new JSObject();
         ret.put("shares", shares);
+        ret.put("dropped", dropped);
         call.resolve(ret);
     }
 
@@ -650,11 +667,13 @@ public class NyvessaNativePlugin extends Plugin {
 
     /**
      * Shared bounded multi-pass receipt/document pipeline:
-     * 1) scaled original  2) grayscale + contrast stretch + sharpen
+     * 1) scaled original (upscaled when tiny, EXIF-corrected)  2) grayscale
+     * + contrast stretch + sharpen (+ mild gamma lift while weak)
      * 3) adaptive threshold (auto-invert for thermal) with rotation rescue,
      * then Devanagari merge. When collectLines is true, per-line bounding
      * boxes (normalized 0..1 page fractions) are harvested from the best
-     * frame — used by the statement table reconstructor. Bitmap ownership
+     * frame — used by the statement table reconstructor and the
+     * region-first screenshot extractor. Bitmap ownership
      * stays inside: the best frame is recycled before returning.
      */
     private static MultiPassOutcome runMultiPassPipeline(Bitmap original, boolean collectLines) {
@@ -756,6 +775,22 @@ public class NyvessaNativePlugin extends Plugin {
                             bestConf = r3.confidence;
                         } else {
                             pass3.recycle();
+                        }
+                    }
+
+                    // Candidate P2b: mild gamma lift for dim/washed receipts
+                    // where contrast stretch alone stays weak. Runs only while
+                    // the frame is still weak; never for screenshots.
+                    if (bestConf < 0.72f) {
+                        Bitmap lifted = OcrEngine.gammaLift(copyOf(gray), 1.6);
+                        PassResult rLift = runRecognition(latin, lifted);
+                        if (OcrEngine.isBetterFinancialCandidate(rLift.text, rLift.confidence, bestText, bestConf)) {
+                            ownedBest.recycle();
+                            ownedBest = lifted;
+                            bestText = rLift.text;
+                            bestConf = rLift.confidence;
+                        } else {
+                            lifted.recycle();
                         }
                     }
                 } finally {

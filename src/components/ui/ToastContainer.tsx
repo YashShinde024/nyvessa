@@ -1,19 +1,49 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { useToastStore } from '../../store/useToastStore';
 import { triggerHaptic } from '../../utils/haptics';
+import { motionDurations, motionEasings } from '../../styles/motion';
+
+/** Toast stack lifts above the IME via visualViewport so toasts (incl. Undo)
+ * stay visible and tappable while the keyboard is open. */
+function useKeyboardLift(): number {
+  const [lift, setLift] = useState(0);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const update = () => {
+      setLift(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, []);
+  return lift;
+}
 
 export const ToastContainer: React.FC = () => {
   const { toasts, removeToast } = useToastStore();
+  const keyboardLift = useKeyboardLift();
 
   return (
-    <div className="fixed bottom-20 left-0 right-0 z-50 pointer-events-none flex flex-col items-center gap-2 px-4">
+    <div
+      className="fixed left-0 right-0 z-toast pointer-events-none flex flex-col items-center gap-2 px-4"
+      style={{ bottom: `calc(96px + var(--safe-bottom) + ${keyboardLift}px)` }}
+      role="status"
+      aria-live="polite"
+    >
       <AnimatePresence>
         {toasts.map((toast) => {
           const Icon =
             toast.type === 'error'
               ? AlertCircle
+              : toast.type === 'warning'
+              ? AlertTriangle
               : toast.type === 'info'
               ? Info
               : CheckCircle2;
@@ -24,20 +54,22 @@ export const ToastContainer: React.FC = () => {
               initial={{ opacity: 0, y: 16, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.95 }}
-              transition={{ duration: 0.18, ease: 'easeOut' }}
-              className="pointer-events-auto flex items-center gap-3 glass-elevated text-slate-900 dark:text-neutral-100 px-4 py-2.5 rounded-full shadow-xl max-w-sm w-full sm:w-auto"
+              transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
+              className="pointer-events-auto flex items-center gap-3 glass-elevated px-4 py-3 rounded-2xl shadow-xl max-w-sm w-full sm:w-auto min-h-[48px]"
             >
               <Icon
                 className={`w-4 h-4 shrink-0 ${
                   toast.type === 'error'
                     ? 'text-rose-500 dark:text-rose-400'
+                    : toast.type === 'warning'
+                    ? 'text-amber-500 dark:text-amber-400'
                     : toast.type === 'info'
                     ? 'text-blue-500 dark:text-indigo-400'
                     : 'text-[var(--color-accent)]'
                 }`}
               />
 
-              <span className="text-xs font-medium text-slate-800 dark:text-neutral-200 flex-1 truncate">
+              <span className="text-[13px] font-medium text-[var(--text-primary)] flex-1 leading-snug">
                 {toast.message}
               </span>
 

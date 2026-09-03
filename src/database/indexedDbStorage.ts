@@ -7,6 +7,14 @@ const IDB_NAME = 'nyvessa_offline_db';
 const LEGACY_IDB_NAME = 'smartexpense_offline_db';
 const IDB_STORE = 'sqlite_storage';
 const IDB_KEY = 'sqlite_binary_v1';
+/** Quarantine slot for a binary that loaded but failed to open as SQLite.
+ * Never auto-restored; preserved for future recovery/export instead of
+ * being clobbered by the re-created empty database. */
+const IDB_QUARANTINE_KEY = 'sqlite_binary_quarantine_v1';
+/** Pre-restore safety snapshot. Written before any wipe, deleted after a
+ * successful restore. Lets a future recovery flow rescue data even if the
+ * process dies mid-restore. */
+const IDB_RESTORE_SAFETY_KEY = 'sqlite_binary_restore_safety_v1';
 const IDB_VERSION = 1;
 
 function openIDB(name: string = IDB_NAME): Promise<IDBDatabase> {
@@ -92,7 +100,7 @@ export async function loadSQLiteBinary(): Promise<Uint8Array | null> {
 export async function saveSQLiteBinary(binary: Uint8Array): Promise<void> {
   try {
     const db = await openIDB();
-    return new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
       const req = store.put(binary, IDB_KEY);
@@ -102,7 +110,56 @@ export async function saveSQLiteBinary(binary: Uint8Array): Promise<void> {
     });
   } catch (err) {
     console.error('Could not save SQLite binary to IndexedDB:', err);
+    throw err;
   }
+}
+
+/** Preserve a corrupt/unopenable binary under the quarantine key. */
+export async function saveQuarantineBinary(binary: Uint8Array): Promise<void> {
+  const db = await openIDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    const store = tx.objectStore(IDB_STORE);
+    const req = store.put(binary, IDB_QUARANTINE_KEY);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error || new Error('Failed to quarantine SQLite binary'));
+  });
+}
+
+async function writeKeyedBinary(key: string, binary: Uint8Array): Promise<void> {
+  const db = await openIDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    const store = tx.objectStore(IDB_STORE);
+    const req = store.put(binary, key);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error || new Error(`Failed to write ${key}`));
+  });
+}
+
+async function deleteKeyedBinary(key: string): Promise<void> {
+  try {
+    const db = await openIDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.delete(key);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+    });
+  } catch {
+    // ignore — safety key cleanup is best-effort
+  }
+}
+
+/** Persist the pre-restore safety snapshot (see IDB_RESTORE_SAFETY_KEY). */
+export async function saveRestoreSafetySnapshot(binary: Uint8Array): Promise<void> {
+  await writeKeyedBinary(IDB_RESTORE_SAFETY_KEY, binary);
+}
+
+/** Remove the safety snapshot after a successful restore. */
+export async function clearRestoreSafetySnapshot(): Promise<void> {
+  await deleteKeyedBinary(IDB_RESTORE_SAFETY_KEY);
 }
 
 export async function clearSQLiteBinary(): Promise<void> {

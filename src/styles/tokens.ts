@@ -50,6 +50,43 @@ export const tokens = {
     full: '9999px',
   },
 
+  /** Spacing scale — prefer these steps over one-off px values. */
+  spacing: {
+    xs: '4px',
+    sm: '8px',
+    md: '12px',
+    lg: '16px',
+    xl: '20px',
+    xxl: '24px',
+    xxxl: '32px',
+  },
+
+  /** Restrained elevation — depth via layering, never heavy blur. */
+  shadows: {
+    none: 'none',
+    sm: '0 1px 2px rgba(15, 23, 42, 0.05)',
+    md: '0 4px 16px -2px rgba(0, 0, 0, 0.06)',
+    lg: '0 12px 32px -12px rgba(15, 23, 42, 0.12)',
+    sheet: '0 20px 40px -10px rgba(15, 23, 42, 0.14)',
+  },
+
+  /** Stacking order — mirrors the .z-* CSS classes in index.css. */
+  zIndex: {
+    content: 10,
+    header: 30,
+    nav: 40,
+    sheet: 50,
+    dialog: 60,
+    toast: 70,
+  },
+
+  /** Minimum touch targets (Android accessibility). */
+  touch: {
+    min: '44px',
+    cta: '52px',
+    tile: '64px',
+  },
+
   typography: {
     fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
     monoFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",

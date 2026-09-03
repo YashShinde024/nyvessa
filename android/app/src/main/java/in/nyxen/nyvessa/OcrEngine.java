@@ -44,7 +44,40 @@ final class OcrEngine {
         opts.inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDim);
         opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
         Bitmap decoded = BitmapFactory.decodeByteArray(data, 0, data.length, opts);
-        return ensureArgb(decoded);
+        decoded = ensureArgb(decoded);
+        if (decoded == null) return null;
+
+        int rotation = readExifRotationBytes(data);
+        if (rotation != 0) {
+            Bitmap rotated = rotate(decoded, rotation);
+            decoded.recycle();
+            decoded = rotated;
+        }
+        // Small screenshots/documents lose thin UI fonts to the recognizer;
+        // upscale modestly (bounded) instead of feeding tiny text to ML Kit.
+        return upscaleIfSmall(decoded, 720, maxDim);
+    }
+
+    private static int readExifRotationBytes(byte[] data) {
+        try {
+            java.io.ByteArrayInputStream is = new java.io.ByteArrayInputStream(data);
+            androidx.exifinterface.media.ExifInterface exif = new androidx.exifinterface.media.ExifInterface(is);
+            int orientation = exif.getAttributeInt(
+                    androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
+                    androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL);
+            switch (orientation) {
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90:
+                    return 90;
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180:
+                    return 180;
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270:
+                    return 270;
+                default:
+                    return 0;
+            }
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     static Bitmap decodeScaledUri(Context ctx, Uri uri, int maxDim) {
@@ -75,7 +108,7 @@ final class OcrEngine {
             decoded.recycle();
             decoded = rotated;
         }
-        return decoded;
+        return upscaleIfSmall(decoded, 720, maxDim);
     }
 
     private static int readExifRotation(Context ctx, Uri uri) {
@@ -109,6 +142,64 @@ final class OcrEngine {
     }
 
     // ---------------- Geometry ----------------
+
+    /**
+     * Controlled resolution strategy for small text: if the smaller side is
+     * below targetMinDim, upscale modestly (at most 2x, never beyond maxDim)
+     * so thin screenshot/receipt fonts reach a readable size for ML Kit.
+     * Already-sufficient images pass through untouched; huge images are
+     * never upscaled. Single encode, bounded memory.
+     */
+    static Bitmap upscaleIfSmall(Bitmap src, int targetMinDim, int maxDim) {
+        if (src == null) return null;
+        int w = src.getWidth();
+        int h = src.getHeight();
+        int smaller = Math.min(w, h);
+        int larger = Math.max(w, h);
+        if (smaller <= 0 || smaller >= targetMinDim) return src;
+        float factor = Math.min(2.0f, targetMinDim / (float) smaller);
+        if (larger * factor > maxDim) {
+            factor = maxDim / (float) larger;
+        }
+        if (factor <= 1.0f) return src;
+        int nw = Math.max(1, Math.round(w * factor));
+        int nh = Math.max(1, Math.round(h * factor));
+        Bitmap out = Bitmap.createScaledBitmap(src, nw, nh, true);
+        if (out != src) src.recycle();
+        return out;
+    }
+
+    /**
+     * Mild per-channel gamma lift (gamma > 1 brightens shadows) for washed
+     * or dim receipts. Non-destructive curve — no binarization.
+     */
+    static Bitmap gammaLift(Bitmap src, double gamma) {
+        if (src == null || gamma <= 0) return src;
+        int w = src.getWidth();
+        int h = src.getHeight();
+        if ((long) w * h > 8_000_000L) return src;
+        double inv = 1.0 / gamma;
+        byte[] lut = new byte[256];
+        for (int i = 0; i < 256; i++) {
+            int v = (int) Math.round(255.0 * Math.pow(i / 255.0, inv));
+            lut[i] = (byte) Math.max(0, Math.min(255, v));
+        }
+        int total = w * h;
+        int[] pixels = new int[total];
+        src.getPixels(pixels, 0, w, 0, 0, w, h);
+        for (int i = 0; i < total; i++) {
+            int px = pixels[i];
+            int a = Color.alpha(px);
+            int r = lut[Color.red(px)] & 0xFF;
+            int g = lut[Color.green(px)] & 0xFF;
+            int b = lut[Color.blue(px)] & 0xFF;
+            pixels[i] = Color.argb(a, r, g, b);
+        }
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        out.setPixels(pixels, 0, w, 0, 0, w, h);
+        src.recycle();
+        return out;
+    }
 
     static Bitmap scaleToMax(Bitmap src, int maxDim) {
         int w = src.getWidth();

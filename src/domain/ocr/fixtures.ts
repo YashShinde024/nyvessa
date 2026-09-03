@@ -27,6 +27,12 @@ export interface OcrFixture {
     tax?: number;
     discount?: number;
     unknownTotal?: boolean;
+    /** Golden-field assertions (OCR V3): direction, doc type, transfer flag. */
+    direction?: 'income' | 'expense';
+    docType?: 'receipt' | 'payment_screenshot' | 'document';
+    transferSuspected?: boolean;
+    /** Assert merchant confidence was penalized below this ceiling. */
+    merchantConfidenceBelow?: number;
   };
 }
 
@@ -370,6 +376,178 @@ UPI Ref: 4209182374
       date: '2026-08-18',
       time: '20:11',
       paymentMethod: 'UPI',
+    },
+  },
+  // ---------------- OCR V3 golden + confusion fixtures ----------------
+  {
+    id: 'v3_dark_amoled_gpay',
+    name: 'Golden: dark AMOLED GPay screenshot',
+    scenario: 'golden-dark',
+    rawOcrText: `Payment successful
+₹1,299.00
+Paid to XYZ Electronics
+xyz@okhdfcbank
+18 Aug 2026, 14:32
+UPI Ref No 512884739201`,
+    expected: {
+      amount: 1299,
+      merchant: 'XYZ Electronics',
+      date: '2026-08-18',
+      time: '14:32',
+      paymentMethod: 'UPI',
+      referenceNumber: '512884739201',
+      upiId: 'xyz@okhdfcbank',
+      direction: 'expense',
+      docType: 'payment_screenshot',
+    },
+  },
+  {
+    id: 'v3_dark_green_phonepe',
+    name: 'Golden: dark PhonePe green-amount screenshot',
+    scenario: 'golden-dark',
+    rawOcrText: `PhonePe
+Payment successful
+Rs. 185.00
+Sent to Uber
+uber@ibl
+UPI Transaction ID: T987654321098
+12/08/2026`,
+    expected: {
+      amount: 185,
+      merchant: 'Uber',
+      date: '2026-08-12',
+      paymentMethod: 'UPI',
+      paymentApp: 'PhonePe',
+      referenceNumber: 'T987654321098',
+      direction: 'expense',
+      docType: 'payment_screenshot',
+    },
+  },
+  {
+    id: 'v3_dark_hindi_screenshot',
+    name: 'Golden: Hindi dark payment screenshot',
+    scenario: 'golden-dark',
+    rawOcrText: `भुगतान सफल
+₹450
+Sharma Stores
+UPI Ref 882233445566
+18/08/2026`,
+    expected: {
+      amount: 450,
+      merchant: 'Sharma Stores',
+      date: '2026-08-18',
+      paymentMethod: 'UPI',
+      referenceNumber: '882233445566',
+      direction: 'expense',
+      docType: 'payment_screenshot',
+    },
+  },
+  {
+    id: 'v3_confusion_B8_S5',
+    name: 'OCR confusion B/8 and S/5 in amount',
+    scenario: 'confusion',
+    rawOcrText: `CROMA
+TOTAL Rs 1B,299.00
+Paid via Card`,
+    expected: {
+      amount: 18299,
+      merchant: 'Croma',
+      paymentMethod: 'Card',
+    },
+  },
+  {
+    id: 'v3_consensus_variants',
+    name: 'Consensus across amount renderings',
+    scenario: 'consensus',
+    rawOcrText: `BIG BAZAAR
+TOTAL ₹1,299.00
+Amount Paid 1299.00
+18/08/2026`,
+    expected: {
+      amount: 1299,
+      merchant: 'Big Bazaar',
+      date: '2026-08-18',
+    },
+  },
+  {
+    id: 'v3_invoice_golden',
+    name: 'Golden: GST invoice totals',
+    scenario: 'golden-invoice',
+    rawOcrText: `TAX INVOICE
+Seller: ABC Traders GSTIN: 29ABCDE1234F1Z5
+Invoice No: INV-2026-0991 Date: 19/08/2026
+Sub Total 5000.00
+CGST 450.00
+Grand Total 5450.00`,
+    expected: {
+      amount: 5450,
+      date: '2026-08-19',
+      invoiceNumber: 'INV-2026-0991',
+      gstin: '29ABCDE1234F1Z5',
+      docType: 'receipt',
+    },
+  },
+  {
+    id: 'v3_transfer_signal',
+    name: 'Self-transfer language flagged, not mis-saved',
+    scenario: 'transfer',
+    rawOcrText: `Payment successful
+Self transfer to own account
+₹5,000.00
+HDFC Bank XXXX4829
+UTR 998877665544
+20/08/2026`,
+    expected: {
+      amount: 5000,
+      date: '2026-08-20',
+      referenceNumber: '998877665544',
+      direction: 'expense',
+      docType: 'payment_screenshot',
+      transferSuspected: true,
+    },
+  },
+  {
+    id: 'v3_merchant_bank_penalty',
+    name: 'Bank name as merchant gets penalized confidence',
+    scenario: 'crossfield',
+    rawOcrText: `Payment successful
+Paid to HDFC Bank
+₹2,000.00
+UTR 112233445566
+21/08/2026`,
+    expected: {
+      amount: 2000,
+      merchant: 'HDFC Bank',
+      date: '2026-08-21',
+      referenceNumber: '112233445566',
+      direction: 'expense',
+      merchantConfidenceBelow: 0.6,
+    },
+  },
+  {
+    id: 'v3_amount_is_reference',
+    name: 'Amount identical to reference is rejected',
+    scenario: 'crossfield',
+    rawOcrText: `Paid to Test Store
+Amount: 420001
+Ref: 420001`,
+    expected: {
+      unknownTotal: true,
+      referenceNumber: '420001',
+    },
+  },
+  {
+    id: 'v3_phone_not_reference',
+    name: 'Phone number under Ref label is not a confident UTR',
+    scenario: 'crossfield',
+    rawOcrText: `Paid to Sharma Stores
+₹450.00
+Ref: 9876543210
+18/08/2026`,
+    expected: {
+      amount: 450,
+      merchant: 'Sharma Stores',
+      date: '2026-08-18',
     },
   },
 ];

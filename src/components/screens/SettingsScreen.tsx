@@ -29,6 +29,9 @@ import {
   Languages,
   Coins,
   ExternalLink,
+  Bell,
+  BellOff,
+  Camera,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
@@ -59,6 +62,15 @@ import { CHARACTER_AVATARS, NEUTRAL_AVATAR_PLACEHOLDER } from '../../constants/c
 import { useTranslation } from '../../i18n/useTranslation';
 import { AppLanguage } from '../../types';
 import { NativeDiagnosticsPanel } from '../settings/NativeDiagnosticsPanel';
+import { NyvessaSection, NyvessaListItem } from '../ui/primitives';
+import {
+  ensureNextNotification,
+  getNotificationPermissionStatus,
+  requestNotificationPermission,
+  setNotificationsEnabled,
+  loadSchedulerState,
+  type NotificationPermissionStatus,
+} from '../../domain/notifications/scheduler';
 
 export const SettingsScreen: React.FC = () => {
   const { t } = useTranslation();
@@ -78,10 +90,13 @@ export const SettingsScreen: React.FC = () => {
   const [isProfileSheetOpen, setIsProfileSheetOpen] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometricStatusMessage, setBiometricStatusMessage] = useState(() => t('checkingDevice'));
+  const [notifPermission, setNotifPermission] = useState<NotificationPermissionStatus>('prompt');
+  const [notifEnabled, setNotifEnabled] = useState(() => loadSchedulerState(Date.now()).enabled);
   const [googleUser, setGoogleUser] = useState(GoogleDriveService.getCurrentUser());
   const [latestDriveBackup, setLatestDriveBackup] = useState<DriveBackupFile | null>(null);
 
   useEffect(() => {
+    getNotificationPermissionStatus().then(setNotifPermission).catch(() => undefined);
     BiometricService.checkAvailability().then((status) => {
       setBiometricAvailable(status.isAvailable);
       setBiometricStatusMessage(
@@ -110,6 +125,35 @@ export const SettingsScreen: React.FC = () => {
 
     return unsubscribe;
   }, []);
+
+  /**
+   * Notification toggle uses the explain → system dialog → result flow.
+   * The setting only turns on after Android actually grants the permission;
+   * a denial leaves the app fully usable with guidance instead of nagging.
+   */
+  const handleNotifToggle = async (enabled: boolean) => {
+    triggerHaptic('light');
+    if (!enabled) {
+      setNotificationsEnabled(false);
+      setNotifEnabled(false);
+      showToast('Money reminders off. You can re-enable them anytime.');
+      return;
+    }
+    const status = await requestNotificationPermission();
+    setNotifPermission(status);
+    if (status === 'granted') {
+      setNotificationsEnabled(true);
+      setNotifEnabled(true);
+      await ensureNextNotification({ appLang: settings.language });
+      showToast('Money reminders on — gentle nudges, never at night.');
+    } else if (status === 'denied') {
+      setNotificationsEnabled(false);
+      setNotifEnabled(false);
+      showToast('Notifications are blocked. Allow them in Android Settings → Apps → Nyvessa → Notifications.', { type: 'error', duration: 7000 });
+    } else {
+      showToast('Notifications are unavailable on this device.', { type: 'info' });
+    }
+  };
 
   /**
    * Biometric toggle uses the REAL native flow: availability check →
@@ -223,7 +267,7 @@ export const SettingsScreen: React.FC = () => {
             triggerHaptic('light');
             setIsProfileSheetOpen(true);
           }}
-          className="glass-card rounded-3xl p-4.5 flex items-center justify-between cursor-pointer hover:bg-slate-100/50 dark:hover:bg-white/[0.02] transition-colors group"
+          className="glass-card rounded-3xl p-4.5 min-h-[64px] flex items-center justify-between cursor-pointer active:scale-[0.99] transition-transform"
         >
           <div className="flex items-center gap-3.5 min-w-0 pr-2">
             <div className="w-12 h-12 rounded-2xl glass-panel-subtle flex items-center justify-center text-2xl overflow-hidden border border-slate-200/80 dark:border-white/10 shrink-0">
@@ -258,30 +302,29 @@ export const SettingsScreen: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-1 text-xs font-semibold text-slate-400 dark:text-neutral-500 group-hover:text-slate-900 dark:group-hover:text-white transition-colors shrink-0">
+          <div className="flex items-center gap-1 text-xs font-semibold text-slate-400 dark:text-neutral-500 shrink-0 min-h-[44px]">
             <span>Edit</span>
             <ChevronRight className="w-4 h-4" />
           </div>
         </section>
 
         {/* 2. PRIVACY & SECURITY VAULT */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between px-1">
-            <div className="text-[11px] font-bold text-slate-400 dark:text-neutral-400 uppercase tracking-wider">
-              Privacy & Security
-            </div>
+        <NyvessaSection
+          title="Privacy & Security"
+          action={
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setIsPrivacySheetOpen(true);
               }}
-              className="text-[10px] text-[var(--color-accent)] font-bold flex items-center gap-1 cursor-pointer hover:underline"
+              className="text-[10px] text-[var(--color-accent)] font-bold flex items-center gap-1 cursor-pointer min-h-[44px]"
             >
               <ShieldCheck className="w-3 h-3 stroke-[2.5]" />
               <span>Privacy Center</span>
             </button>
-          </div>
+          }
+        >
 
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
             {/* Master App Lock */}
@@ -305,24 +348,15 @@ export const SettingsScreen: React.FC = () => {
 
             {/* Change PIN (if locked) */}
             {settings.isPinLocked && (
-              <div
+              <NyvessaListItem
+                icon={<KeyRound className="w-4 h-4" />}
+                title="Change PIN"
+                subtitle="Update your 4-digit security code"
+                chevron
                 onClick={() => {
-                  triggerHaptic('light');
                   setShowPinChange(true);
                 }}
-                className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50/60 dark:hover:bg-white/[0.02] transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <KeyRound className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-                  <div>
-                    <div className="font-semibold text-slate-900 dark:text-neutral-200">Change PIN</div>
-                    <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                      Update your 4-digit security code
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
-              </div>
+              />
             )}
 
             {/* Biometrics */}
@@ -339,7 +373,10 @@ export const SettingsScreen: React.FC = () => {
               <Switch
                 checked={settings.isBiometricEnabled}
                 onChange={(checked) => {
-                  void handleBiometricToggle(checked);
+                  void handleBiometricToggle(checked).catch((e) => {
+                    if (import.meta.env.DEV) console.warn('Biometric toggle failed:', e);
+                    showToast('Biometric setting could not be changed.', { type: 'error' });
+                  });
                 }}
               />
             </div>
@@ -363,37 +400,25 @@ export const SettingsScreen: React.FC = () => {
               />
             </div>
           </div>
-        </section>
+        </NyvessaSection>
 
         {/* 3. APPEARANCE & THEME */}
         <ThemeSelectorSection />
 
         {/* 4. PREFERENCES & BEHAVIOR */}
-        <section className="space-y-2">
-          <div className="text-[11px] font-bold text-slate-400 dark:text-neutral-400 uppercase tracking-wider px-1">
-            Preferences & Automation
-          </div>
+        <NyvessaSection title="Preferences & Automation">
 
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
             {/* Monthly Budget Target */}
-            <div
+            <NyvessaListItem
+              icon={<Target className="w-4 h-4 text-[var(--color-accent)]" />}
+              title={t('monthlyBudgetTarget')}
+              subtitle={settings.monthlyBudget ? `${formatINR(settings.monthlyBudget)} / month` : 'Not set'}
+              chevron
               onClick={() => {
-                triggerHaptic('light');
                 setIsBudgetSheetOpen(true);
               }}
-              className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50/60 dark:hover:bg-white/[0.02] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Target className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('monthlyBudgetTarget')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5 font-mono">
-                    {settings.monthlyBudget ? `${formatINR(settings.monthlyBudget)} / month` : 'Not set'}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
-            </div>
+            />
 
             {/* Language Preference */}
             <div className="p-3.5 flex items-center justify-between text-xs">
@@ -420,9 +445,9 @@ export const SettingsScreen: React.FC = () => {
                       updateSettings({ language: lang.code });
                       showToast(`Language set to ${lang.label}`);
                     }}
-                    className={`px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${(settings.language || 'en') === lang.code
+                    className={`px-2 py-1 min-h-[44px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${(settings.language || 'en') === lang.code
                         ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-xs font-bold'
-                        : 'glass-panel-subtle text-slate-600 dark:text-neutral-400 hover:bg-slate-200/50 dark:hover:bg-white/10'
+                        : 'glass-panel-subtle text-slate-600 dark:text-neutral-400'
                       }`}
                   >
                     {lang.label}
@@ -457,9 +482,9 @@ export const SettingsScreen: React.FC = () => {
                       updateSettings({ currency: curr.code, currencySymbol: curr.symbol });
                       showToast(`Currency set to ${curr.code} (${curr.symbol})`);
                     }}
-                    className={`px-2 py-1 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${settings.currency === curr.code
+                    className={`px-2 py-1 min-h-[44px] rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${settings.currency === curr.code
                         ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-xs'
-                        : 'glass-panel-subtle text-slate-600 dark:text-neutral-400 hover:bg-slate-200/50 dark:hover:bg-white/10'
+                        : 'glass-panel-subtle text-slate-600 dark:text-neutral-400'
                       }`}
                   >
                     {curr.symbol}
@@ -505,19 +530,67 @@ export const SettingsScreen: React.FC = () => {
               />
             </div>
           </div>
-        </section>
+        </NyvessaSection>
 
-        {/* 5. BACKUP & DATA MANAGEMENT */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between px-1">
-            <div className="text-[11px] font-bold text-slate-400 dark:text-neutral-400 uppercase tracking-wider">
-              Backup & Data
+        {/* 5. NOTIFICATIONS & PERMISSIONS */}
+        <NyvessaSection
+          title="Notifications & Permissions"
+          subtitle="Local only — nothing leaves your device"
+        >
+          <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
+            {/* Money reminders */}
+            <div className="p-3.5 flex items-center justify-between text-xs">
+              <div className="flex items-center gap-2.5">
+                {notifEnabled && notifPermission === 'granted' ? (
+                  <Bell className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                ) : (
+                  <BellOff className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
+                )}
+                <div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Money reminders</div>
+                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
+                    {notifEnabled && notifPermission === 'granted'
+                      ? 'On · max 1 per 6 hours · quiet 10pm–7am'
+                      : notifPermission === 'denied'
+                        ? 'Blocked — enable in Android Settings → Apps → Nyvessa'
+                        : 'Local nudges in English, Hindi & Hinglish'}
+                  </div>
+                </div>
+              </div>
+              <Switch
+                checked={notifEnabled && notifPermission === 'granted'}
+                onChange={(checked) => {
+                  void handleNotifToggle(checked).catch((e) => {
+                    if (import.meta.env.DEV) console.warn('Notification toggle failed:', e);
+                    showToast('Notification setting could not be changed.', { type: 'error' });
+                  });
+                }}
+              />
             </div>
+
+            {/* Camera & photos — system intents, no runtime permission */}
+            <div className="p-3.5 flex items-center gap-2.5 text-xs">
+              <Camera className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-neutral-200">Camera & photos</div>
+                <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
+                  Uses the system camera & photo picker — Nyvessa never asks for photo access
+                </div>
+              </div>
+            </div>
+          </div>
+        </NyvessaSection>
+
+        {/* 6. BACKUP & DATA MANAGEMENT */}
+        <NyvessaSection
+          title="Backup & Data"
+          action={
             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
               <ShieldCheck className="w-3 h-3 stroke-[2.5]" />
               AES-256-GCM Encrypted
             </span>
-          </div>
+          }
+        >
 
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
             {/* Backup & Restore Center */}
@@ -526,7 +599,7 @@ export const SettingsScreen: React.FC = () => {
                 triggerHaptic('light');
                 setIsBackupModalOpen(true);
               }}
-              className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50/60 dark:hover:bg-white/[0.02] transition-colors cursor-pointer"
+              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5 min-w-0 pr-2">
                 <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
@@ -557,7 +630,7 @@ export const SettingsScreen: React.FC = () => {
                 triggerHaptic('light');
                 setIsPdfReportModalOpen(true);
               }}
-              className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50/60 dark:hover:bg-white/[0.02] transition-colors cursor-pointer"
+              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
@@ -574,23 +647,13 @@ export const SettingsScreen: React.FC = () => {
             </div>
 
             {/* Export CSV */}
-            <div
+            <NyvessaListItem
+              icon={<FileSpreadsheet className="w-4 h-4" />}
+              title={t('exportCsv')}
+              subtitle="Excel & Sheets compatible report"
+              chevron
               onClick={handleExportCsv}
-              className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50/60 dark:hover:bg-white/[0.02] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-neutral-400 flex items-center justify-center shrink-0">
-                  <FileSpreadsheet className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('exportCsv')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Excel & Sheets compatible report
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
-            </div>
+            />
 
             {/* Clear all data */}
             <div
@@ -598,7 +661,7 @@ export const SettingsScreen: React.FC = () => {
                 triggerHaptic('light');
                 setShowDeleteConfirm(true);
               }}
-              className="p-3.5 flex items-center justify-between text-xs hover:bg-rose-500/5 transition-colors cursor-pointer"
+              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-rose-500/5 transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center shrink-0">
@@ -614,38 +677,22 @@ export const SettingsScreen: React.FC = () => {
               <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
             </div>
           </div>
-        </section>
+        </NyvessaSection>
 
         {/* 6. HELP, FAQ & ABOUT NYXEN */}
-        <section className="space-y-2">
-          <div className="text-[11px] font-bold text-slate-400 dark:text-neutral-400 uppercase tracking-wider px-1">
-            {t('securityAndAbout')}
-          </div>
+        <NyvessaSection title={t('securityAndAbout')}>
 
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
             {/* Support & FAQ */}
-            <div
+            <NyvessaListItem
+              icon={<HelpCircle className="w-4 h-4" />}
+              title={t('faqSupportCenter')}
+              subtitle={t('faqSubtitle')}
+              chevron
               onClick={() => {
-                triggerHaptic('light');
                 setIsFaqSheetOpen(true);
               }}
-              className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50/60 dark:hover:bg-white/[0.02] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <HelpCircle className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">
-                    {t('faqSupportCenter')}
-                  </div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    {t('faqSubtitle')}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
-            </div>
+            />
 
             {/* Privacy Center */}
             <div
@@ -653,7 +700,7 @@ export const SettingsScreen: React.FC = () => {
                 triggerHaptic('light');
                 setIsPrivacySheetOpen(true);
               }}
-              className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50/60 dark:hover:bg-white/[0.02] transition-colors cursor-pointer"
+              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-slate-700 dark:text-neutral-300 flex items-center justify-center shrink-0">
@@ -675,7 +722,7 @@ export const SettingsScreen: React.FC = () => {
                 triggerHaptic('light');
                 setIsTermsSheetOpen(true);
               }}
-              className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50/60 dark:hover:bg-white/[0.02] transition-colors cursor-pointer"
+              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-slate-700 dark:text-neutral-300 flex items-center justify-center shrink-0">
@@ -691,11 +738,11 @@ export const SettingsScreen: React.FC = () => {
               <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
             </div>
           </div>
-        </section>
+        </NyvessaSection>
 
         {/* 7. MAKER ATTRIBUTION & VERSION — final logo lockup is the single
             branding block. No text duplicate, no diagnostics near it. */}
-        <section className="flex flex-col items-center justify-center pt-4 pb-8 space-y-3 opacity-90 hover:opacity-100 transition-opacity">
+        <section className="flex flex-col items-center justify-center pt-4 pb-8 space-y-3">
           <img
             src="/brand/nyvessa-maker-lockup-light.png"
             alt="Nyvessa by Nyxen"

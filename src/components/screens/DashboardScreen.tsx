@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { motionDurations, motionEasings } from '../../styles/motion';
+import { NyvessaNumberDisplay } from '../ui/NumberDisplay';
 import {
   Plus,
   ArrowRight,
+  ArrowLeftRight,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -10,32 +13,37 @@ import {
   Camera,
   Sparkles,
   ChevronRight,
+  Users,
 } from 'lucide-react';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
 import { formatINR, formatDate, formatTime } from '../../utils/formatters';
 import { useTranslation } from '../../i18n/useTranslation';
-import { Transaction } from '../../types';
+import { Transaction, TransactionType } from '../../types';
 import { BudgetEditSheet } from '../modals/BudgetEditSheet';
 import { AccountsOverviewSheet } from '../modals/AccountsOverviewSheet';
 import { SpendingRhythm } from '../ui/SpendingRhythm';
+import { NyvessaSkeleton } from '../ui/Skeleton';
 import { triggerHaptic } from '../../utils/haptics';
 import { FinanceEngine } from '../../finance/financeEngine';
 import { CHARACTER_AVATARS, NEUTRAL_AVATAR_PLACEHOLDER } from '../../constants/characterAvatars';
 
 interface DashboardScreenProps {
   onOpenCapture: () => void;
-  onOpenManualAdd?: () => void;
+  onOpenManualAdd?: (type?: TransactionType) => void;
+  onOpenSplit?: () => void;
   onSelectTransaction: (tx: Transaction) => void;
 }
 
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onOpenCapture,
   onOpenManualAdd,
+  onOpenSplit,
   onSelectTransaction,
 }) => {
   // Granular store subscriptions — avoid whole-tree rerenders on unrelated state changes
   const transactions = useTransactionStore((s) => s.transactions);
+  const isStoreLoading = useTransactionStore((s) => s.isLoading);
   const accounts = useTransactionStore((s) => s.accounts);
   const categories = useTransactionStore((s) => s.categories);
   const budgets = useTransactionStore((s) => s.budgets);
@@ -141,17 +149,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   return (
     <>
       <div className="max-w-md mx-auto px-5 pt-3 pb-28 space-y-6 relative">
-        {/* Subtle Environmental Depth Lighting */}
-        <div
-          className={`absolute top-0 right-0 w-64 h-64 rounded-full blur-3xl pointer-events-none transition-colors duration-700 ${
-            isOverBudget
-              ? 'bg-rose-500/[0.05] dark:bg-rose-500/[0.08]'
-              : isNearBudget
-              ? 'bg-amber-500/[0.05] dark:bg-amber-500/[0.08]'
-              : 'bg-[var(--color-accent)]/[0.04]'
-          }`}
-        />
-
         {/* 1. TOP HEADER */}
         <header className="flex items-center justify-between pt-1 relative z-10">
           <div className="flex items-center gap-3">
@@ -213,17 +210,32 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </button>
         </header>
 
-        {/* 2. FRESH USER HERO VS ACTIVE BALANCE HERO */}
+        {/* 2. LOADING SKELETON VS FRESH USER HERO VS ACTIVE BALANCE HERO */}
         <AnimatePresence mode="popLayout">
-          {!hasTransactions && totalBalance === 0 ? (
-            <motion.section 
+          {isStoreLoading ? (
+            <motion.section
+              key="hero-loading"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
+              className="nyx-hero-card rounded-3xl p-6 space-y-4 border"
+              aria-hidden
+              role="status"
+            >
+              <NyvessaSkeleton variant="line" className="w-28" />
+              <NyvessaSkeleton variant="amount" />
+              <NyvessaSkeleton variant="line" className="w-2/3" />
+            </motion.section>
+          ) : !hasTransactions && totalBalance === 0 ? (
+            <motion.section
+              key="hero-welcome"
               initial={{ opacity: 0, y: 10, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              transition={{ duration: 0.4, ease: "easeOut" }}
-              className="nyx-hero-card rounded-3xl p-6 sm:p-7 space-y-4 shadow-lg border border-[var(--color-accent)]/20 relative overflow-hidden"
+              transition={{ duration: motionDurations.emphasis, ease: motionEasings.out }}
+              className="nyx-hero-card rounded-3xl p-6 space-y-4 border relative overflow-hidden"
             >
-              <div className="absolute top-0 right-0 w-32 h-32 bg-[var(--color-accent)]/10 blur-3xl rounded-full translate-x-1/2 -translate-y-1/2" />
             <div className="space-y-2">
               <span className="text-xs font-semibold text-[var(--color-accent)] tracking-wider uppercase">
                 {t('welcomeTitle')}
@@ -236,7 +248,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               </p>
             </div>
 
-            <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
+            <div className="pt-2 flex flex-col gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -244,7 +256,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   if (onOpenManualAdd) onOpenManualAdd();
                   else onOpenCapture();
                 }}
-                className="py-3 px-4 rounded-2xl btn-accent-gradient font-bold text-xs flex items-center justify-center gap-2 cursor-pointer focus-ring"
+                className="py-3.5 px-4 min-h-[52px] rounded-2xl btn-accent-gradient font-bold text-sm flex items-center justify-center gap-2 cursor-pointer focus-ring"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>{t('addYourFirstExpense')}</span>
@@ -256,58 +268,63 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   triggerHaptic('selection');
                   onOpenCapture();
                 }}
-                className="py-3 px-4 rounded-2xl glass-panel-subtle text-slate-800 dark:text-neutral-200 hover:text-slate-950 dark:hover:text-white font-semibold text-xs flex items-center justify-center gap-2 border border-slate-200/60 dark:border-white/5 cursor-pointer active:scale-[0.98] transition-all"
+                className="py-3 px-4 min-h-[48px] rounded-2xl glass-panel-subtle font-semibold text-sm flex items-center justify-center gap-2 border cursor-pointer active:scale-[0.98] transition-transform"
               >
-                <Camera className="w-3.5 h-3.5" />
+                <Camera className="w-4 h-4" />
                 <span>{t('scanOrImport')}</span>
               </button>
             </div>
           </motion.section>
         ) : (
           <motion.section
+            key="hero-balance"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.4, ease: "easeOut" }}
+            transition={{ duration: motionDurations.emphasis, ease: motionEasings.out }}
             onClick={() => {
               triggerHaptic('light');
               setIsAccountsSheetOpen(true);
             }}
-            className="nyx-hero-card rounded-3xl p-6 sm:p-7 transition-all cursor-pointer relative overflow-hidden group shadow-lg"
+            className="nyx-hero-card rounded-3xl p-6 active:scale-[0.99] transition-transform cursor-pointer relative overflow-hidden"
           >
-            <div className="absolute inset-0 bg-gradient-to-br from-transparent to-[var(--color-accent)]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
             <div className="relative z-10 space-y-4">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 dark:text-neutral-400 tracking-wider uppercase">
+                <span className="text-xs font-semibold text-[var(--text-secondary)] tracking-wider uppercase">
                   {t('availableBalance')}
                 </span>
-                <span className="text-xs font-medium text-slate-500 dark:text-neutral-400 font-mono">
+                <span className="text-xs font-medium text-[var(--text-secondary)] font-mono tabular-nums">
                   {accounts.length} active
                 </span>
               </div>
 
-              {/* High-Contrast Financial Figure */}
-              <div className="text-4xl sm:text-5xl font-bold font-mono tracking-tight text-slate-900 dark:text-white tabular-nums">
-                {formatINR(totalBalance)}
-              </div>
+              {/* Animated balance — smooth value transitions, never abrupt */}
+              <NyvessaNumberDisplay
+                value={totalBalance}
+                format={(v) => formatINR(Math.round(v))}
+                className="nyvessa-amount-hero text-[var(--text-primary)]"
+              />
               <div className="accent-rule w-16" aria-hidden="true" />
 
               {/* Inflow vs Outflow Context Line */}
-              <div className="pt-3 border-t border-slate-200/60 dark:border-white/[0.08] flex items-center justify-between text-xs">
+              <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[13px]">
                 <div className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full dot-income" />
-                  <span className="text-slate-500 dark:text-neutral-400 font-medium">{t('incomeLabel')}</span>
-                  <span className="font-bold font-mono tabular-nums" style={{ color: 'var(--color-income)' }}>
-                    +{formatINR(monthlyIncome)}
-                  </span>
+                  <span className="text-[var(--text-secondary)] font-medium">{t('incomeLabel')}</span>
+                  <NyvessaNumberDisplay
+                    value={monthlyIncome}
+                    format={(v) => `+${formatINR(Math.round(v))}`}
+                    className="font-bold"
+                  />
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-secondary)]/60" />
-                  <span className="text-slate-500 dark:text-neutral-400 font-medium">{t('spentLabel')}</span>
-                  <span className="font-bold font-mono text-slate-900 dark:text-neutral-100 tabular-nums">
-                    −{formatINR(monthlyExpense)}
-                  </span>
+                  <span className="text-[var(--text-secondary)] font-medium">{t('spentLabel')}</span>
+                  <NyvessaNumberDisplay
+                    value={monthlyExpense}
+                    format={(v) => `−${formatINR(Math.round(v))}`}
+                    className="font-bold text-[var(--text-primary)]"
+                  />
                 </div>
               </div>
             </div>
@@ -315,42 +332,69 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         )}
         </AnimatePresence>
 
-        {/* 3. PRIMARY QUICK ACTION ROW */}
-        <section className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
+        {/* 3. QUICK ACTIONS — tactile 5-tile grid: Expense · Income · Transfer · Scan · Split */}
+        <section aria-label="Quick actions" className="grid grid-cols-5 gap-2">
+          <QuickTile
+            icon={<Plus className="w-5 h-5 stroke-[2.5]" />}
+            label={t('addExpense')}
+            accent
+            onPress={() => {
               triggerHaptic('medium');
-              if (onOpenManualAdd) onOpenManualAdd();
+              if (onOpenManualAdd) onOpenManualAdd('expense');
               else onOpenCapture();
             }}
-            className="py-3 px-4 rounded-2xl btn-accent-gradient font-bold text-xs flex items-center justify-center gap-2 cursor-pointer focus-ring"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>{t('addExpense')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
+          />
+          <QuickTile
+            icon={<TrendingUp className="w-5 h-5" />}
+            label={t('incomeLabel')}
+            onPress={() => {
+              triggerHaptic('medium');
+              if (onOpenManualAdd) onOpenManualAdd('income');
+              else onOpenCapture();
+            }}
+          />
+          <QuickTile
+            icon={<ArrowLeftRight className="w-5 h-5" />}
+            label={t('transferLabel')}
+            onPress={() => {
+              triggerHaptic('medium');
+              if (onOpenManualAdd) onOpenManualAdd('transfer');
+              else onOpenCapture();
+            }}
+          />
+          <QuickTile
+            icon={<Camera className="w-5 h-5" />}
+            label={t('quickScanReceipt')}
+            onPress={() => {
               triggerHaptic('medium');
               onOpenCapture();
             }}
-            className="py-3 px-4 rounded-2xl glass-panel-subtle text-slate-800 dark:text-neutral-200 hover:text-slate-950 dark:hover:text-white font-semibold text-xs flex items-center justify-center gap-2 border border-slate-200/60 dark:border-white/5 cursor-pointer active:scale-[0.98] transition-all"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span>{t('quickScanReceipt')}</span>
-          </button>
+          />
+          <QuickTile
+            icon={<Users className="w-5 h-5" />}
+            label={t('splitLabel')}
+            onPress={() => {
+              triggerHaptic('medium');
+              if (onOpenSplit) onOpenSplit();
+              else onOpenCapture();
+            }}
+          />
         </section>
 
         {/* 4. SPENDING RHYTHM (Only rendered if transactions exist) */}
         {hasTransactions && (
-          <section className="glass-card rounded-3xl p-5 space-y-3">
+          <motion.section
+            initial={{ opacity: 0, y: 12 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: '-40px' }}
+            transition={{ duration: motionDurations.standard, ease: motionEasings.out }}
+            className="glass-card rounded-3xl p-5 space-y-3"
+          >
             <SpendingRhythm
               transactions={transactions}
               monthlyBudget={budgetLimit > 0 ? budgetLimit : undefined}
             />
-          </section>
+          </motion.section>
         )}
 
         {/* 5. TODAY (Contextual & Adaptive) */}
@@ -659,3 +703,27 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     </>
   );
 };
+
+/** Tactile quick-action tile: press → tiny scale + surface response + haptic (caller). */
+const QuickTile: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  accent?: boolean;
+  onPress: () => void;
+}> = ({ icon, label, accent = false, onPress }) => (
+  <motion.button
+    type="button"
+    whileTap={{ scale: 0.93 }}
+    transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
+    onClick={onPress}
+    aria-label={label}
+    className={`flex min-h-[64px] flex-col items-center justify-center gap-1.5 rounded-2xl border px-1 py-2.5 touch-manipulation ${
+      accent
+        ? 'btn-accent-gradient border-transparent text-white'
+        : 'glass-panel-subtle text-[var(--text-primary)]'
+    }`}
+  >
+    <span className={accent ? '' : 'text-[var(--color-accent)]'}>{icon}</span>
+    <span className="text-[10.5px] font-semibold leading-none truncate max-w-full px-0.5">{label}</span>
+  </motion.button>
+);

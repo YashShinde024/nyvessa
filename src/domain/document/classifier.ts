@@ -20,13 +20,13 @@ const AMOUNT_TOKEN_RE = /(?:^|[\s(])(?:₹|rs\.?|inr)?\s?\d{1,3}(?:,\d{2,3})*(?:
 
 const SIGNALS: Record<DocumentKind, SignalDef[]> = {
   PAYMENT_SCREENSHOT: [
-    { name: 'payment_success_language', weight: 4, patterns: [/payment\s+successful/i, /transaction\s+successful/i, /money\s+(?:sent|received)/i, /payment\s+done/i, /successfully\s+paid/i] },
-    { name: 'paid_to_language', weight: 3, patterns: [/\bpaid\s+to\b/i, /\bdebited\s+from\b/i, /\bcredited\s+to\b/i, /\bsent\s+to\b/i, /\breceived\s+from\b/i] },
-    { name: 'upi_markers', weight: 2.5, patterns: [/\bupi\s+(?:transaction|id|ref|reference)\b/i, /\btxn\s+id\b/i, /\btransaction\s+id\b/i, /\bupi\b/i, /\brrn\b/i, /\butr\b/i, /\bbank\s+ref\b/i] },
+    { name: 'payment_success_language', weight: 4, patterns: [/payment\s+successful/i, /transaction\s+successful/i, /money\s+(?:sent|received)/i, /payment\s+done/i, /successfully\s+paid/i, /भुगतान\s+सफल/, /लेन[-\s]?देन\s+सफल/] },
+    { name: 'paid_to_language', weight: 3, patterns: [/\bpaid\s+to\b/i, /\bdebited\s+from\b/i, /\bcredited\s+to\b/i, /\bsent\s+to\b/i, /\breceived\s+from\b/i, /पैसे\s+भेजे/, /पैसे\s+मिले/] },
+    { name: 'upi_markers', weight: 2.5, patterns: [/\bupi\s+(?:transaction|id|ref|reference)\b/i, /\btxn\s+id\b/i, /\btransaction\s+id\b/i, /\bupi\b/i, /\brrn\b/i, /\butr\b/i, /\bbank\s+ref\b/i, /यूपीआई/] },
     { name: 'payment_app_brand', weight: 2, patterns: [/\bgpay\b/i, /\bgoogle\s*pay\b/i, /\bphonepe\b/i, /\bpaytm\b/i, /\bbhim\b/i, /\bamazon\s*pay\b/i, /\bcred\b/i, /\bmi\s*pay\b/i] },
   ],
   RECEIPT: [
-    { name: 'total_block', weight: 2, patterns: [/\b(?:grand\s+)?total\b/i, /\btotal\s+(?:payable|amount|due)\b/i, /\bamount\s+payable\b/i, /\bnet\s+(?:amount|payable)\b/i, /\bbill\s+amount\b/i] },
+    { name: 'total_block', weight: 2, patterns: [/\b(?:grand\s+)?total\b/i, /\btotal\s+(?:payable|amount|due)\b/i, /\bamount\s+payable\b/i, /\bnet\s+(?:amount|payable)\b/i, /\bbill\s+amount\b/i, /कुल\s+राशि/] },
     { name: 'subtotal_block', weight: 1.5, patterns: [/\bsub\s*total\b/i, /\bitem\s+total\b/i, /\bline\s+total\b/i] },
     { name: 'cashier_or_store', weight: 1.5, patterns: [/\bcashier\b/i, /\bcounter\b/i, /\btable\s*\d+/i, /\bthank\s+you\b/i, /\bvisit\s+again\b/i, /\bfssai\b/i, /\bmrp\b/i, /\bqty\b/i, /\bstore\b/i] },
     { name: 'tax_breakdown', weight: 1, patterns: [/\b(?:c|s|i)gst\b/i, /\bvat\b/i, /\btax\s*\d+(\.\d+)?\s*%/i] },

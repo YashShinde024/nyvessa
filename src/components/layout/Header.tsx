@@ -26,7 +26,7 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onLockClick }) 
   return (
     <header
       id="app-main-header"
-      className="sticky top-0 z-30 w-full bg-[var(--bg-glass)] backdrop-blur-[var(--glass-blur,16px)] px-5 pb-3 border-b border-[var(--border-glass)] transition-colors"
+      className="sticky top-0 z-30 w-full bg-[var(--bg-canvas)]/95 px-5 pb-3 border-b border-[var(--border-subtle)] transition-colors"
       // Begin below the Android status bar (edge-to-edge WebView, SDK 35+)
       style={{ paddingTop: 'max(12px, var(--safe-top))' }}
     >
@@ -72,9 +72,9 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onLockClick }) 
               }}
               title="Lock Vault"
               aria-label="Lock Vault"
-              className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/50 dark:text-neutral-400 dark:hover:text-neutral-200 dark:hover:bg-white/[0.06] transition-all cursor-pointer active:scale-95 border border-transparent hover:border-slate-300/40 dark:hover:border-white/[0.08]"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl text-[var(--text-secondary)] active:text-[var(--text-primary)] active:bg-[var(--bg-surface-2)] active:scale-95 transition-[transform,background-color,color]"
             >
-              <Lock className="w-4 h-4" />
+              <Lock className="w-5 h-5" />
             </button>
           )}
 
@@ -85,12 +85,12 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onLockClick }) 
             onClick={handleToggleTheme}
             title={settings.darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             aria-label={settings.darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 dark:text-neutral-400 dark:hover:text-neutral-200 dark:hover:bg-white/[0.06] transition-all cursor-pointer active:scale-95 border border-transparent hover:border-slate-300/40 dark:hover:border-white/[0.08]"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl text-[var(--text-secondary)] active:text-[var(--text-primary)] active:bg-[var(--bg-surface-2)] active:scale-95 transition-[transform,background-color,color]"
           >
             {settings.darkMode ? (
-              <Sun className="w-4 h-4 text-amber-400" />
+              <Sun className="w-5 h-5 text-amber-400" />
             ) : (
-              <Moon className="w-4 h-4 text-slate-700" />
+              <Moon className="w-5 h-5" />
             )}
           </button>
         </div>

@@ -6,7 +6,7 @@
 
 import initSqlJs, { Database, SqlJsStatic } from 'sql.js';
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
-import { loadSQLiteBinary, saveSQLiteBinary, clearSQLiteBinary } from './indexedDbStorage';
+import { loadSQLiteBinary, saveSQLiteBinary, clearSQLiteBinary, saveQuarantineBinary } from './indexedDbStorage';
 import { runMigrations } from './migrations';
 
 let SQL: SqlJsStatic | null = null;
@@ -56,8 +56,14 @@ function installFlushHooks(): void {
     if (isDirty && dbInstance) {
       try {
         const binary = dbInstance.export();
-        isDirty = false;
-        void saveSQLiteBinary(binary);
+        void saveSQLiteBinary(binary).then(
+          () => {
+            isDirty = false;
+          },
+          () => {
+            // best effort on hide — stays dirty for the next flush
+          }
+        );
       } catch {
         // best effort on hide
       }
@@ -67,6 +73,7 @@ function installFlushHooks(): void {
     if (document.visibilityState === 'hidden') flushIfDirty();
   });
   window.addEventListener('pagehide', flushIfDirty);
+  window.addEventListener('beforeunload', flushIfDirty);
 }
 
 export class SQLiteEngine {
@@ -88,6 +95,13 @@ export class SQLiteEngine {
             dbInstance = new sqlStatic.Database(existingBinary);
           } catch (corruptErr) {
             console.warn('Existing SQLite binary could not be opened, re-creating database:', corruptErr);
+            // Quarantine first: the unreadable blob may still be recoverable
+            // by future tooling — never let the re-created empty DB clobber it.
+            try {
+              await saveQuarantineBinary(existingBinary);
+            } catch (quarantineErr) {
+              console.error('Failed to quarantine corrupt SQLite binary:', quarantineErr);
+            }
             dbInstance = new sqlStatic.Database();
           }
         } else {
@@ -126,8 +140,10 @@ export class SQLiteEngine {
       if (!dbInstance) return;
       try {
         const binary = dbInstance.export();
-        isDirty = false;
         await saveSQLiteBinary(binary);
+        // Only mark clean after the write actually landed — a failed save
+        // must retry on the next write/flush instead of going silent.
+        isDirty = false;
       } catch (e) {
         console.error('Failed to export & save SQLite database:', e);
       }

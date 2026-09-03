@@ -13,6 +13,8 @@ import { normalizeOcrText } from './ocrNormalizer';
 import { normalizeMerchantCandidate } from './merchantDictionary';
 import { extractReferenceNumber } from '../parser/referenceExtractor';
 import { extractUpiId } from '../parser/upiIdExtractor';
+import { alignSpatialsToNormalized } from './regions';
+import type { LineSpatial, SpatialLine } from './regions';
 import type { PaymentMethod } from '../../types';
 
 export type ReceiptSourceType = 'receipt' | 'payment_screenshot' | 'document';
@@ -75,6 +77,8 @@ const PAYMENT_SCREENSHOT_HINTS = [
   'PAID TO', 'PAYMENT SUCCESSFUL', 'TRANSACTION SUCCESSFUL', 'UPI TRANSACTION',
   'DEBITED FROM', 'CREDITED TO', 'MONEY RECEIVED', 'PAYMENT OF', 'SENT TO',
   'BANK REF', 'FROM:', 'TO:', 'SUCCESS',
+  // Hindi/Hinglish payment UI (Devanagari unaffected by case folding)
+  'भुगतान', 'सफल', 'प्राप्त', 'भेजा', 'पैसे भेजे', 'पैसे मिले', 'यूपीआई',
 ];
 
 export function classifyReceiptSource(lines: string[]): ReceiptSourceType {
@@ -201,6 +205,7 @@ function rankTotalCandidate(
   subtotalValue?: number,
   taxValue?: number,
   discountValue?: number,
+  spatials?: Array<LineSpatial | null>,
 ): FieldResult<number> {
   const amountCandidates = candidates.filter((c) => c.value > 0);
   if (amountCandidates.length === 0) return { confidence: 0 };
@@ -211,7 +216,21 @@ function rankTotalCandidate(
       ? subtotalValue + taxValue - (discountValue ?? 0)
       : undefined;
 
+  // Consensus: values confirmed by 2+ independent candidates (₹1,299 vs
+  // 1299 vs 1,299.00) are far more trustworthy than singletons.
+  const valueCounts = new Map<string, number>();
+  for (const c of amountCandidates) {
+    const key = c.value.toFixed(2);
+    valueCounts.set(key, (valueCounts.get(key) ?? 0) + 1);
+  }
+
   const scored = amountCandidates.map((c) => {
+    // Hard reject: phone numbers, UTR-length runs, masked accounts and bare
+    // years must never win — unless a currency symbol or label vouches.
+    const anchored = /₹|\bINR\b|\bRs\.?\b/i.test(c.raw);
+    if (isNonAmountNumber(c.value, c.raw, c.label, anchored)) {
+      return { value: c.value, confidence: 0, raw: c.raw };
+    }
     let score = c.labelWeight;
     const total = lines.length || 1;
     if (c.lineIndex >= total * 0.5) score += 0.08;
@@ -220,6 +239,17 @@ function rankTotalCandidate(
     if (taxValue !== undefined && c.value === taxValue) score -= 0.3;
     if (discountValue !== undefined && c.value === discountValue) score -= 0.4;
     if (expectedSum !== undefined && Math.abs(c.value - expectedSum) <= 1) score += 0.25;
+    // Region-first layout evidence: hero amounts sit centered in the
+    // upper-center band with prominent type.
+    const sp = spatials?.[c.lineIndex];
+    if (sp) {
+      if (sp.zone === 'CENTER') score += 0.1;
+      else if (sp.zone === 'UPPER') score += 0.06;
+      if (sp.prominence >= 1.6) score += 0.08;
+      if (sp.centered) score += 0.05;
+      if (sp.zone === 'BOTTOM') score -= 0.06; // nav/footer numbers
+    }
+    if ((valueCounts.get(c.value.toFixed(2)) ?? 0) >= 2) score += 0.08;
     if (c.label === 'none' && amountCandidates.length === 1) score = Math.max(score, 0.45);
     score = Math.min(0.99, Math.max(0.02, score));
     return { value: c.value, confidence: score, raw: c.raw };
@@ -456,6 +486,105 @@ function extractGstin(lines: string[]): FieldResult<string> {
   return { value: m[0].toUpperCase(), confidence: 0.9 };
 }
 
+// ---------------- Payment direction ----------------
+//
+// Explicit transaction-direction semantics for payment screenshots.
+// Ordered: strong income signals first, then strong expense signals,
+// then weak standalone RECEIVED, defaulting to expense (store receipts
+// are purchases). Exclusion guards stop "NO REFUND" policy footers
+// from flipping a purchase into income.
+
+const INCOME_DIRECTION_PATTERNS: RegExp[] = [
+  /\bRECEIVED\s+FROM\b/i,
+  /\bMONEY\s+RECEIVED\b/i,
+  /\bAMOUNT\s+CREDITED\b/i,
+  /\bCREDITED\b/i,
+  /\bCASHBACK\b/i,
+  /प्राप्त/,
+  /पैसे\s+मिले/,
+  /paise\s+mile/i,
+  /receive\s+hua/i,
+];
+
+const EXPENSE_DIRECTION_PATTERNS: RegExp[] = [
+  /\bPAID\s+TO\b/i,
+  /\bSENT\s+TO\b/i,
+  /\bMONEY\s+SENT\b/i,
+  /\bAMOUNT\s+DEBITED\b/i,
+  /\bDEBITED\b/i,
+  /\bPAYMENT\s+SUCCESSFUL\b/i,
+  /\bTRANSACTION\s+SUCCESSFUL\b/i,
+  /\bPAYMENT\s+COMPLETED\b/i,
+  /\bPAID\b/i,
+  /\bSENT\b/i,
+  /भुगतान\s+सफल/,
+  /पैसे\s+भेजे/,
+  /भेजा/,
+  /paisa\s+bhej/i,
+  /paise\s+bheje/i,
+];
+
+const REFUND_EXCLUSION = /\bNO\s+REFUNDS?\b|\bNON[-\s]?REFUNDABLE\b|\bNO\s+RETURNS?\b/i;
+
+/** Deterministic direction suggestion. Review UI remains the authority. */
+export function detectPaymentDirection(rawText: string): 'income' | 'expense' {
+  const text = rawText || '';
+  if (INCOME_DIRECTION_PATTERNS.some((p) => p.test(text))) return 'income';
+  if (/\bREFUND(?:ED)?\b/i.test(text) && !REFUND_EXCLUSION.test(text)) return 'income';
+  if (EXPENSE_DIRECTION_PATTERNS.some((p) => p.test(text))) return 'expense';
+  if (/\bRECEIVED\b/i.test(text)) return 'income';
+  return 'expense';
+}
+
+const TRANSFER_SIGNAL_PATTERNS: RegExp[] = [
+  /\bSELF[\s-]?TRANSFER\b/i,
+  /\bTRANSFERRED\s+TO\s+(?:OWN|SELF)\b/i,
+  /\bOWN\s+ACCOUNT\b/i,
+  /\bBETWEEN\s+(?:MY|OWN)\s+ACCOUNTS\b/i,
+  /\bMOVED\s+TO\s+(?:OWN|SELF)\b/i,
+  /\bTRANSFER\s+TO\s+SELF\b/i,
+];
+
+/**
+ * Self-transfer signal: money moved between the user's own accounts.
+ * The finalizer keeps the safe income|expense suggestion but flags
+ * receiptMeta.transferSuspected so Review can hint the user — a transfer
+ * saved without both account legs would corrupt balances.
+ */
+export function detectTransferSignal(rawText: string): boolean {
+  const text = rawText || '';
+  return TRANSFER_SIGNAL_PATTERNS.some((p) => p.test(text));
+}
+
+/**
+ * App / bank / rail names that are almost never the true counterparty.
+ * Merchant candidates resolving to these get a confidence penalty during
+ * cross-field validation (they usually mean the anchor caught chrome).
+ */
+export const APP_BANK_NAMES = new Set([
+  'GOOGLE PAY', 'GPAY', 'PHONEPE', 'PAYTM', 'BHIM', 'AMAZON PAY', 'CRED',
+  'HDFC', 'HDFC BANK', 'SBI', 'STATE BANK', 'ICICI', 'ICICI BANK', 'AXIS',
+  'AXIS BANK', 'KOTAK', 'YES BANK', 'PNB', 'BOB', 'BANK OF BARODA',
+  'UPI', 'RUPAY', 'VISA', 'MASTERCARD', 'NPCI',
+]);
+
+/**
+ * Numbers that must never become the transaction amount: phone numbers,
+ * UTR/RRN-length digit runs, masked account fragments, bare calendar years.
+ * Only applies to unanchored, unlabeled candidates — a currency symbol or a
+ * semantic label (TOTAL/AMOUNT/PAID) always vouches for the number.
+ */
+export function isNonAmountNumber(value: number, raw: string, label: string, anchored: boolean): boolean {
+  if (anchored || label !== 'none') return false;
+  const digits = raw.replace(/\D/g, '');
+  if (/^[6-9]\d{9}$/.test(digits)) return true; // phone
+  if (/^\d{12}$/.test(digits)) return true; // UTR/RRN/Aadhaar-length
+  if (/^\d{10}$/.test(digits)) return true; // 10-digit ID
+  if (/^(?:19|20)\d{2}$/.test(digits) && Number.isInteger(value)) return true; // bare year
+  if (/[Xx*]{2,}\d{2,}/.test(raw)) return true; // masked account XXXX1234
+  return false;
+}
+
 function extractInvoiceNumber(lines: string[]): FieldResult<string> {
   for (const line of lines) {
     if (GSTIN_RE.test(line.toUpperCase())) continue;
@@ -474,11 +603,61 @@ function extractInvoiceNumber(lines: string[]): FieldResult<string> {
 
 export interface ParseReceiptOptions {
   ocrConfidence?: number;
+  /** Page-fraction line boxes (document path only). Enables region-first
+   * layout evidence; absent on the legacy text-only path. */
+  docLines?: SpatialLine[];
+}
+
+/**
+ * Cross-field validation: relationships that individual extractors cannot
+ * see. Rejects impossible combinations so Review never receives a
+ * confidently wrong transaction.
+ */
+function crossValidateFields(
+  total: FieldResult<number>,
+  merchant: FieldResult<string>,
+  referenceNumber: FieldResult<string>,
+  invoiceNumber: FieldResult<string>
+): { total: FieldResult<number>; merchant: FieldResult<string>; referenceNumber: FieldResult<string> } {
+  let outTotal = total;
+  let outMerchant = merchant;
+  let outRef = referenceNumber;
+
+  // Amount identical to the reference/UTR digits → the "amount" IS the ID.
+  // Compare in whole rupees (UTRs carry no paise) as well as paise.
+  const totalInt = total.value !== undefined ? String(Math.round(total.value)) : '';
+  const totalPaiseStr = total.value !== undefined ? String(Math.round(total.value * 100)) : '';
+  const refDigits = (referenceNumber.value || '').replace(/\D/g, '');
+  if (total.value !== undefined && refDigits.length >= 6 && (refDigits === totalInt || refDigits === totalPaiseStr)) {
+    outTotal = { confidence: 0 };
+  }
+  // Amount shaped exactly like a phone number with no currency anchor.
+  if (total.value !== undefined && /^[6-9]\d{9}$/.test(String(Math.round(total.value))) && total.value >= 1000000000) {
+    outTotal = { confidence: 0 };
+  }
+  // Merchant resolving to an app/bank/rail name → anchor caught chrome.
+  if (merchant.value && APP_BANK_NAMES.has(merchant.value.trim().toUpperCase())) {
+    outMerchant = { ...merchant, confidence: merchant.confidence * 0.4 };
+  }
+  // Invoice numbers are not transaction references.
+  if (
+    outRef.value &&
+    invoiceNumber.value &&
+    outRef.value.trim().toUpperCase() === invoiceNumber.value.trim().toUpperCase()
+  ) {
+    outRef = { confidence: 0 };
+  }
+  return { total: outTotal, merchant: outMerchant, referenceNumber: outRef };
 }
 
 export function parseReceipt(rawText: string, opts: ParseReceiptOptions = {}): ParsedReceipt {
   const { normalizedText, lines } = normalizeOcrText(rawText);
   const ocrConfidence = Math.min(1, Math.max(0, opts.ocrConfidence ?? 0.85));
+
+  // Region-first layout evidence (null per line when unavailable).
+  const spatials = opts.docLines && opts.docLines.length > 0
+    ? alignSpatialsToNormalized(rawText, lines, opts.docLines)
+    : lines.map(() => null);
 
   const sourceType = classifyReceiptSource(lines);
   const candidates = extractAmountCandidates(lines);
@@ -493,6 +672,7 @@ export function parseReceipt(rawText: string, opts: ParseReceiptOptions = {}): P
     subtotalCand[0]?.value,
     taxCand[0]?.value,
     discountCand[0]?.value,
+    spatials,
   );
 
   // When several labeled subtotals exist (Item Total vs Sub Total vs Taxable
@@ -531,27 +711,35 @@ export function parseReceipt(rawText: string, opts: ParseReceiptOptions = {}): P
     : { confidence: 0 };
 
   const refResult = extractReferenceNumber(normalizedText);
+  const referenceConfidence =
+    refResult.confidence === 'high' ? 0.9 : refResult.confidence === 'medium' ? 0.65 : refResult.confidence === 'low' ? 0.3 : 0;
   const referenceNumber: FieldResult<string> = refResult.referenceNumber
-    ? { value: refResult.referenceNumber, confidence: refResult.confidence === 'high' ? 0.9 : 0.5 }
+    ? { value: refResult.referenceNumber, confidence: referenceConfidence }
     : { confidence: 0 };
 
   const gstin = extractGstin(lines);
   const invoiceNumber = extractInvoiceNumber(lines);
 
-  const merchantConf = merchant.confidence * (0.6 + 0.4 * ocrConfidence);
-  const totalConf = total.confidence * (0.6 + 0.4 * ocrConfidence);
+  // Cross-field validation before confidence composition.
+  const validated = crossValidateFields(total, merchant, referenceNumber, invoiceNumber);
+  const validTotal = validated.total;
+  const validMerchant = validated.merchant;
+  const validReference = validated.referenceNumber;
+
+  const merchantConf = validMerchant.confidence * (0.6 + 0.4 * ocrConfidence);
+  const totalConf = validTotal.confidence * (0.6 + 0.4 * ocrConfidence);
   const dateConf = date.confidence * (0.7 + 0.3 * ocrConfidence);
   const paymentConf = payment.method.confidence;
 
   const overallConfidence =
-    total.value !== undefined
+    validTotal.value !== undefined
       ? 0.45 * totalConf + 0.25 * merchantConf + 0.2 * dateConf + 0.1 * paymentConf
       : 0.1 * merchantConf;
 
   return {
     sourceType,
-    merchant: { ...merchant, confidence: merchantConf },
-    total: { ...total, confidence: totalConf },
+    merchant: { ...validMerchant, confidence: merchantConf },
+    total: { ...validTotal, confidence: totalConf },
     subtotal,
     tax,
     discount,
@@ -560,7 +748,7 @@ export function parseReceipt(rawText: string, opts: ParseReceiptOptions = {}): P
     paymentMethod: payment.method,
     paymentApp: payment.app,
     upiId,
-    referenceNumber,
+    referenceNumber: validReference,
     gstin,
     invoiceNumber,
     overallConfidence,

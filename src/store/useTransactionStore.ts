@@ -77,6 +77,9 @@ const DEFAULT_OVERVIEW: FinancialOverview = {
   budgetSpentPercentage: 0,
 };
 
+/** Monotonic load generation — see loadAllData's stale-completion guard. */
+let loadGeneration = 0;
+
 export const useTransactionStore = create<TransactionState>((set, get) => ({
   transactions: [],
   recentTransactions: [],
@@ -103,10 +106,14 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   },
 
   loadAllData: async () => {
+    // Generation guard: overlapping reloads (startup + CRUD + filter
+    // changes) must resolve last-write-wins. A stale completion that
+    // captured an older filter must not clobber fresher state.
+    const generation = ++loadGeneration;
+    const capturedFilter = get().filter;
     try {
-      const currentFilter = get().filter;
       const [txs, allRecent, accs, cats, bdgs, overview, breakdown] = await Promise.all([
-        TransactionRepository.getTransactions(currentFilter),
+        TransactionRepository.getTransactions(capturedFilter),
         TransactionRepository.getRecentTransactions(10), // SQL LIMIT — avoids full-table scan
         AccountRepository.getAccounts(false),
         CategoryRepository.getCategories(),
@@ -115,6 +122,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         BalanceService.getCategorySpendingBreakdown(),
       ]);
 
+      if (generation !== loadGeneration) return;
       set({
         transactions: txs,
         recentTransactions: allRecent,
@@ -127,6 +135,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       });
     } catch (e) {
       console.error('Error loading SQLite data in store:', e);
+      if (generation !== loadGeneration) return;
       set({ isLoading: false });
     }
   },

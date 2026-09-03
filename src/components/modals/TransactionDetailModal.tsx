@@ -1,4 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { motionDurations, motionEasings } from '../../styles/motion';
 import {
   Trash2,
   Copy,
@@ -55,6 +57,16 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
 
   // Selector sheets
   const [isCategorySheetOpen, setIsCategorySheetOpen] = useState(false);
+
+  // Copy → check icon morph (reverts after a beat; timer cleaned up)
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    },
+    []
+  );
 
   // Resolve live transaction from store state to avoid stale navigation snapshots
   const currentId = transactionId || propTransaction?.id;
@@ -164,13 +176,23 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
       const success = await deleteTransaction(transaction.id);
 
       if (success) {
+        // Single-flight undo: the toast action is async and has no disabled
+        // state, so a second tap while restoring must be a no-op (otherwise
+        // rapid taps resurrect duplicates).
+        let undoInFlight = false;
         showToast('Transaction deleted', {
           action: {
             label: 'Undo',
             onClick: async () => {
-              const { id: _, createdAt: __, updatedAt: ___, ...txRest } = backupTx;
-              await addTransaction(txRest);
-              showToast('Transaction restored');
+              if (undoInFlight) return;
+              undoInFlight = true;
+              try {
+                const { id: _, createdAt: __, updatedAt: ___, ...txRest } = backupTx;
+                await addTransaction(txRest);
+                showToast('Transaction restored');
+              } catch {
+                showToast('Could not restore the transaction. Please re-enter it manually.', { type: 'error' });
+              }
             },
           },
         });
@@ -186,8 +208,30 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   const copyToClipboard = (text: string, label: string) => {
     triggerHaptic('light');
     navigator.clipboard.writeText(text);
+    setCopiedField(label);
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopiedField(null), 1600);
     showToast(`Copied ${label} to clipboard`);
   };
+
+  const CopyMorphIcon: React.FC<{ field: string }> = ({ field }) => (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.span
+        key={copiedField === field ? 'check' : 'copy'}
+        initial={{ opacity: 0, scale: 0.7 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.7 }}
+        transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
+        className="inline-flex"
+      >
+        {copiedField === field ? (
+          <Check className="w-3 h-3 text-[var(--color-accent)]" />
+        ) : (
+          <Copy className="w-3 h-3 text-slate-400" />
+        )}
+      </motion.span>
+    </AnimatePresence>
+  );
 
   return (
     <>
@@ -199,7 +243,15 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
         }}
         title="Transaction Details"
       >
-        <div className="space-y-5 pb-3">
+        {/* Keyed entrance: opening a different transaction feels connected,
+            not like an unrelated page. Transform/opacity only. */}
+        <motion.div
+          key={transaction.id}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
+          className="space-y-5 pb-3"
+        >
           {/* Focused Financial Hero Object */}
           <div className="nyx-hero-card rounded-3xl p-6 text-center space-y-2 relative overflow-hidden">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
@@ -212,6 +264,11 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                   type="text"
                   value={editMerchant}
                   onChange={(e) => setEditMerchant(e.target.value)}
+                  autoCapitalize="words"
+                  autoCorrect="on"
+                  spellCheck
+                  enterKeyHint="next"
+                  aria-label="Merchant name"
                   className="w-full text-center text-lg font-bold text-slate-900 dark:text-white bg-transparent border-b border-slate-300 dark:border-white/20 pb-1 focus:outline-none"
                   placeholder="Merchant"
                 />
@@ -221,6 +278,9 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                     type="number"
                     value={editAmount}
                     onChange={(e) => setEditAmount(e.target.value)}
+                    inputMode="decimal"
+                    enterKeyHint="done"
+                    aria-label="Transaction amount"
                     className="w-36 text-center text-3xl font-bold font-mono text-slate-900 dark:text-white bg-transparent border-b border-slate-300 dark:border-white/20 pb-1 focus:outline-none"
                     placeholder="0"
                   />
@@ -296,10 +356,11 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                 <button
                   type="button"
                   onClick={() => copyToClipboard(transaction.referenceNumber!, 'Reference Number')}
-                  className="font-mono text-slate-700 dark:text-neutral-300 hover:underline flex items-center gap-1 cursor-pointer"
+                  aria-label="Copy reference number"
+                  className="font-mono text-slate-700 dark:text-neutral-300 hover:underline flex items-center gap-1 cursor-pointer min-h-[44px]"
                 >
                   <span>{transaction.referenceNumber}</span>
-                  <Copy className="w-3 h-3 text-slate-400" />
+                  <CopyMorphIcon field="Reference Number" />
                 </button>
               </div>
             )}
@@ -403,7 +464,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
               </div>
             )}
           </div>
-        </div>
+        </motion.div>
       </BottomSheet>
 
       {/* Sub Category Picker */}

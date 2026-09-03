@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, RefreshCw, X, ZoomIn, ZoomOut } from 'lucide-react';
+import exifr from 'exifr';
 import { triggerHaptic } from '../../utils/haptics';
 
 interface PhotoCropperModalProps {
@@ -18,6 +19,64 @@ type Point = { x: number; y: number };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
+/** EXIF orientation tag (1-8). Camera photos are commonly 6/8/3. */
+async function readExifOrientation(blob: Blob): Promise<number> {
+  try {
+    const fn = (exifr as unknown as { orientation?: (f: Blob) => Promise<number | undefined> }).orientation;
+    if (typeof fn === 'function') {
+      const v = await fn(blob);
+      if (v !== undefined && v >= 1 && v <= 8) return v;
+    }
+  } catch {
+    // unreadable EXIF — treat as orientation 1
+  }
+  return 1;
+}
+
+/**
+ * Render the source into an orientation-normalized working image (EXIF
+ * applied, capped at 2048px). Canvas drawImage ignores EXIF, so without
+ * this the crop math and the JPEG output rotate portrait phone photos.
+ * Mirrors/flips (2/4/5/7) collapse to their nearest rotation.
+ */
+async function normalizeOrientation(dataUrl: string): Promise<string> {
+  const blob = await (await fetch(dataUrl)).blob();
+  const orientation = await readExifOrientation(blob);
+  if (orientation === 1) return dataUrl;
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const w = bitmap.width;
+    const h = bitmap.height;
+    const swap = orientation >= 5;
+    const sw = swap ? h : w;
+    const sh = swap ? w : h;
+    const scale = Math.min(1, 2048 / Math.max(sw, sh));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(sw * scale));
+    canvas.height = Math.max(1, Math.round(sh * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return dataUrl;
+    const W = canvas.width;
+    const H = canvas.height;
+    switch (orientation) {
+      case 2: ctx.setTransform(-1, 0, 0, 1, W, 0); break;
+      case 3: ctx.setTransform(-1, 0, 0, -1, W, H); break;
+      case 4: ctx.setTransform(1, 0, 0, -1, 0, H); break;
+      case 5: ctx.setTransform(0, 1, 1, 0, 0, 0); break;
+      case 6: ctx.setTransform(0, 1, -1, 0, W, 0); break;
+      case 7: ctx.setTransform(0, -1, -1, 0, W, H); break;
+      case 8: ctx.setTransform(0, -1, 1, 0, 0, H); break;
+      default: ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, w * scale, h * scale);
+    return canvas.toDataURL('image/jpeg', 0.92);
+  } finally {
+    bitmap.close();
+  }
+}
+
 /**
  * Touch-first avatar cropper. Pointer capture and `touchAction: none` keep
  * drags/pinches inside the crop surface instead of fighting WebView scroll.
@@ -33,6 +92,28 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, im
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
   const [preview, setPreview] = useState<string | null>(null);
+  /** EXIF-normalized working image (null while preparing / on fallback). */
+  const [workingSrc, setWorkingSrc] = useState<string | null>(null);
+
+  // Normalize orientation once per source image. The <img> below and the
+  // crop math then operate on identical, correctly-oriented pixels.
+  useEffect(() => {
+    let cancelled = false;
+    setWorkingSrc(null);
+    setNaturalSize({ width: 0, height: 0 });
+    if (!imageSrc) return;
+    void (async () => {
+      try {
+        const normalized = await normalizeOrientation(imageSrc);
+        if (!cancelled) setWorkingSrc(normalized);
+      } catch {
+        if (!cancelled) setWorkingSrc(imageSrc);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [imageSrc]);
 
   const baseScale = useMemo(() => {
     if (!naturalSize.width || !naturalSize.height) return 1;
@@ -111,6 +192,13 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, im
   const endGesture = (event: React.PointerEvent<HTMLDivElement>) => {
     const wasSinglePointer = pointers.current.size === 1;
     pointers.current.delete(event.pointerId);
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Capture may already be released on pointercancel — harmless.
+    }
     const remaining = [...pointers.current.values()];
     if (remaining.length === 1) panStart.current = { point: remaining[0], offset };
     else panStart.current = null;
@@ -150,7 +238,7 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, im
   const renderedHeight = naturalSize.height * baseScale;
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-slate-950 text-white" style={{ paddingTop: 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }} role="dialog" aria-modal="true" aria-label="Crop profile photo">
+    <div className="fixed inset-0 z-dialog flex flex-col bg-slate-950 text-white" style={{ paddingTop: 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }} role="dialog" aria-modal="true" aria-label="Crop profile photo">
       <header className="flex min-h-[64px] items-center justify-between px-5">
         <div><h2 className="text-base font-semibold">Crop profile photo</h2><p className="text-xs text-white/60">Pinch to zoom, drag to position</p></div>
         <button type="button" onClick={onClose} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-white/80" aria-label="Cancel crop"><X className="h-5 w-5" /></button>
@@ -159,9 +247,14 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, im
       <div className="flex flex-1 items-center justify-center px-4">
         {preview ? (
           <div className="text-center"><img src={preview} alt="Avatar crop preview" className="h-[280px] w-[280px] rounded-full object-cover shadow-2xl" /><p className="mt-4 text-sm text-white/70">Preview looks good?</p></div>
+        ) : !workingSrc ? (
+          <div className="text-center" role="status" aria-label="Preparing photo">
+            <div className="h-[280px] w-[280px] rounded-full bg-white/5 animate-pulse" />
+            <p className="mt-4 text-sm text-white/70">Preparing photo…</p>
+          </div>
         ) : (
           <div ref={viewportRef} className="relative h-[280px] w-[280px] overflow-hidden rounded-full bg-black shadow-2xl ring-2 ring-white/70" style={{ touchAction: 'none' }} onPointerDown={beginGesture} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
-            <img ref={imageRef} src={imageSrc} alt="Photo to crop" draggable={false} onLoad={(event) => setNaturalSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="absolute left-1/2 top-1/2 max-w-none select-none pointer-events-none" style={{ width: renderedWidth || CROP_SIZE, height: renderedHeight || CROP_SIZE, transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${zoom})`, transformOrigin: 'center' }} />
+            <img ref={imageRef} src={workingSrc} alt="Photo to crop" draggable={false} onLoad={(event) => setNaturalSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="absolute left-1/2 top-1/2 max-w-none select-none pointer-events-none" style={{ width: renderedWidth || CROP_SIZE, height: renderedHeight || CROP_SIZE, transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${zoom})`, transformOrigin: 'center' }} />
             <div className="pointer-events-none absolute inset-0 rounded-full border border-white/60" />
             <div className="pointer-events-none absolute inset-8 rounded-full border border-dashed border-white/25" />
           </div>

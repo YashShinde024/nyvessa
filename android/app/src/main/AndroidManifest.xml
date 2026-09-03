@@ -36,15 +36,18 @@
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
                 <data android:mimeType="image/*" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
 
             <!-- Files opened directly from a document app use ACTION_VIEW,
-                 not ACTION_SEND. OAuth has its own scheme-specific filter. -->
+                 not ACTION_SEND. OAuth has its own scheme-specific filter.
+                 text/* VIEW covers payment confirmations opened as files. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
                 <data android:mimeType="image/*" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
@@ -78,4 +81,7 @@
          Vibrator.vibrate() throws SecurityException and every haptic
          silently no-ops on device. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Local money reminders only (no cloud). Requested at runtime on
+         Android 13+ from Settings, never at first launch. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>

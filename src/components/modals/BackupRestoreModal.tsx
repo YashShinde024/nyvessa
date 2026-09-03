@@ -341,7 +341,8 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({ isOpen, 
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:text-neutral-500 dark:hover:text-neutral-300 rounded-xl transition-colors cursor-pointer"
+            aria-label="Close backup and restore"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center text-slate-400 hover:text-slate-600 dark:text-neutral-500 dark:hover:text-neutral-300 rounded-xl transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -456,7 +457,8 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({ isOpen, 
                     type="button"
                     disabled={isConnectingGoogle}
                     onClick={handleConnectGoogle}
-                    className="p-1.5 text-slate-400 hover:text-indigo-500 dark:text-neutral-500 dark:hover:text-indigo-400 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                    aria-label="Change Google account"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center text-slate-400 hover:text-indigo-500 dark:text-neutral-500 dark:hover:text-indigo-400 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                     title="Change account"
                   >
                     <Repeat className="w-4 h-4" />
@@ -464,7 +466,8 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({ isOpen, 
                   <button
                     type="button"
                     onClick={handleDisconnectGoogle}
-                    className="p-1.5 text-slate-400 hover:text-rose-500 dark:text-neutral-500 dark:hover:text-rose-400 rounded-lg transition-colors cursor-pointer"
+                    aria-label="Disconnect Google Drive"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center text-slate-400 hover:text-rose-500 dark:text-neutral-500 dark:hover:text-rose-400 rounded-lg transition-colors cursor-pointer"
                     title="Disconnect Google Drive"
                   >
                     <LogOut className="w-4 h-4" />

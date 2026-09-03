@@ -222,15 +222,26 @@ export function initShareIntentListener(): () => void {
         const fullText = [title, shareText].filter(Boolean).join('\n');
         // Clean URL to prevent re-triggering on page refresh
         window.history.replaceState({}, document.title, window.location.pathname);
-        processSharedPayment({
+        void processSharedPayment({
           rawText: fullText,
           contentType: 'text/plain',
           receivedAt: Date.now(),
           sourceApplication: 'Android Share Target',
-        });
+        }).then(
+          (result) => {
+            if (!result.success && result.error) {
+              useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
+            }
+          },
+          (e) => {
+            if (import.meta.env.DEV) console.warn('URL share processing failed:', e);
+            useToastStore.getState().showToast('Could not process that shared text.', { type: 'error', duration: 5000 });
+          }
+        );
       }
     } catch (e) {
-      console.warn('Error reading share URL params:', e);
+      if (import.meta.env.DEV) console.warn('Error reading share URL params:', e);
+      useToastStore.getState().showToast('Could not read the shared content. Please try sharing again.', { type: 'error', duration: 5000 });
     }
   };
 
@@ -247,19 +258,28 @@ export function initShareIntentListener(): () => void {
       contentType: 'text/plain',
       receivedAt: Date.now(),
       sourceApplication: sourceApp || 'Android Native Share Sheet',
-    }).then((result) => {
-      if (!result.success && result.error) {
-        // Parse failures must be visible to the user, never silent.
-        useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
+    }).then(
+      (result) => {
+        if (!result.success && result.error) {
+          // Parse failures must be visible to the user, never silent.
+          useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
+        }
+      },
+      (e) => {
+        if (import.meta.env.DEV) console.warn('Bridge share processing failed:', e);
+        useToastStore.getState().showToast('Could not process that shared text.', { type: 'error', duration: 5000 });
       }
-    });
+    );
   };
 
   // Expose image-share bridge: native side forwards shared image content URIs
   (window as unknown as { __handleAndroidShareImage?: (uri: string) => void }).__handleAndroidShareImage = (
     uri: string
   ) => {
-    void processSharedReceiptImage(uri);
+    void processSharedReceiptImage(uri).catch((e) => {
+      if (import.meta.env.DEV) console.warn('Shared image processing failed:', e);
+      useToastStore.getState().showToast('Could not process that image. Please try again or enter it manually.', { type: 'error', duration: 6000 });
+    });
   };
 
   // Expose PDF-share bridge: native side forwards shared PDF content URIs
@@ -267,14 +287,19 @@ export function initShareIntentListener(): () => void {
   (window as unknown as { __handleAndroidSharePdf?: (uri: string) => void }).__handleAndroidSharePdf = (
     uri: string
   ) => {
-    void processSharedPdf(uri);
+    void processSharedPdf(uri).catch((e) => {
+      if (import.meta.env.DEV) console.warn('Shared PDF processing failed:', e);
+      useToastStore.getState().showToast('Could not process that PDF. Please try again or import it from Capture.', { type: 'error', duration: 6000 });
+    });
   };
 
   // Native warm starts only signal that work is available. The queue is then
   // drained through Capacitor, exactly like cold starts, so an item cannot be
   // injected and consumed a second time during a WebView readiness race.
   (window as unknown as { __nyvessaPendingSharesAvailable?: () => void }).__nyvessaPendingSharesAvailable = () => {
-    void consumeNativePendingIntents();
+    void consumeNativePendingIntents().catch((e) => {
+      if (import.meta.env.DEV) console.warn('Share drain failed:', e);
+    });
   };
 
   // Message event listener for Web Share Target from Service Worker or iframe
@@ -286,12 +311,22 @@ export function initShareIntentListener(): () => void {
       event.data.type === 'SHARED_INTENT_PAYLOAD' &&
       event.data.text
     ) {
-      processSharedPayment({
+      void processSharedPayment({
         rawText: event.data.text,
         contentType: 'text/plain',
         receivedAt: Date.now(),
         sourceApplication: event.data.source || 'Web Share Target',
-      });
+      }).then(
+        (result) => {
+          if (!result.success && result.error) {
+            useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
+          }
+        },
+        (e) => {
+          if (import.meta.env.DEV) console.warn('Message share processing failed:', e);
+          useToastStore.getState().showToast('Could not process that shared text.', { type: 'error', duration: 5000 });
+        }
+      );
     }
   };
 
@@ -308,34 +343,88 @@ export function initShareIntentListener(): () => void {
  * AFTER the bridge handlers and the OAuth handler are installed so anything
  * queued while the WebView was loading is processed exactly once.
  */
+/**
+ * Drain mutex: warm-start push, cold-start pull, URL intents and bridge
+ * calls can overlap (e.g. two rapid shares). The native queue itself is
+ * atomic, but without a JS-side guard two concurrent drains interleave
+ * toasts/review state and can open duplicate Review sheets.
+ */
+let drainInFlight: Promise<void> | null = null;
+
 export async function consumeNativePendingIntents(): Promise<void> {
+  if (drainInFlight) {
+    // A drain is already running; it will pick up anything queued so far.
+    // Chain onto it instead of starting an overlapping second drain.
+    try {
+      await drainInFlight;
+    } catch {
+      // The running drain reports its own errors.
+    }
+    return;
+  }
+  drainInFlight = drainPendingIntents();
+  try {
+    await drainInFlight;
+  } finally {
+    drainInFlight = null;
+  }
+}
+
+async function drainPendingIntents(): Promise<void> {
   const native = getNativePlugin();
   if (!native || !isAndroidNativeReady()) return;
 
   try {
     const queue = await native.consumePendingShares?.();
+    const dropped = queue?.dropped ?? 0;
+    if (dropped > 0) {
+      useToastStore.getState().showToast(
+        `Only part of that share could be queued (${dropped} item${dropped === 1 ? '' : 's'} dropped). Please share the rest separately.`,
+        { type: 'warning', duration: 7000 }
+      );
+    }
     const pendingItems = queue?.shares;
     if (pendingItems?.length) {
+      const total = pendingItems.length;
+      let done = 0;
       for (const item of pendingItems) {
-        if (item.kind === 'pdf' && item.uri) await processSharedPdf(item.uri);
-        else if (item.kind === 'image' && item.uri) await processSharedReceiptImage(item.uri);
-        else if (item.kind === 'text' && item.text) {
-          useShareImportStore.getState().begin('Shared payment text', 'Reading the payment details…');
-          const result = await processSharedPayment({ rawText: item.text, contentType: 'text/plain', receivedAt: Date.now(), sourceApplication: 'Android Native Share Sheet' });
-          if (!result.success && result.error) {
-            useShareImportStore.getState().fail(result.error);
-            useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
-          } else useShareImportStore.getState().succeed('Payment details are ready to review.');
-        } else if (item.uri) {
-          useShareImportStore.getState().fail('This shared file type is not supported. Share an image, PDF, or payment text instead.');
+        // Per-item isolation: one bad item must never abort the rest of the batch.
+        try {
+          if (item.kind === 'pdf' && item.uri) await processSharedPdf(item.uri);
+          else if (item.kind === 'image' && item.uri) await processSharedReceiptImage(item.uri);
+          else if (item.kind === 'text' && item.text) {
+            useShareImportStore.getState().begin('Shared payment text', `Reading the payment details… (${done + 1} of ${total})`);
+            const result = await processSharedPayment({ rawText: item.text, contentType: 'text/plain', receivedAt: Date.now(), sourceApplication: 'Android Native Share Sheet' });
+            if (!result.success && result.error) {
+              useShareImportStore.getState().fail(result.error);
+              useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
+            } else useShareImportStore.getState().succeed('Payment details are ready to review.');
+          } else if (item.uri) {
+            useShareImportStore.getState().fail('This shared file type is not supported. Share an image, PDF, or payment text instead.');
+            useToastStore.getState().showToast('This shared file type is not supported. Share an image, PDF, or payment text instead.', { type: 'error', duration: 6000 });
+          } else {
+            useShareImportStore.getState().fail('The shared content was empty. Please try sharing again.');
+          }
+        } catch (e) {
+          if (import.meta.env.DEV) console.warn('Shared item processing failed:', e);
+          useShareImportStore.getState().fail('One shared item could not be processed. The rest were handled.');
+          useToastStore.getState().showToast('One shared item could not be processed. The rest were handled.', { type: 'error', duration: 5000 });
+        } finally {
+          done += 1;
         }
       }
     } else {
       const pending = await native.consumePendingShare();
       if (pending?.pdfUri) {
-        await processSharedPdf(pending.pdfUri);
+        await processSharedPdf(pending.pdfUri).catch((e) => {
+          if (import.meta.env.DEV) console.warn('Shared PDF processing failed:', e);
+          useToastStore.getState().showToast('Could not process that PDF. Please try again.', { type: 'error', duration: 6000 });
+        });
       } else if (pending?.imageUri) {
-        await processSharedReceiptImage(pending.imageUri);
+        await processSharedReceiptImage(pending.imageUri).catch((e) => {
+          if (import.meta.env.DEV) console.warn('Shared image processing failed:', e);
+          useToastStore.getState().showToast('Could not process that image. Please try again.', { type: 'error', duration: 6000 });
+        });
       } else if (pending?.text) {
       useShareImportStore.getState().begin('Shared payment text', 'Reading the payment details…');
       const result = await processSharedPayment({
@@ -348,10 +437,19 @@ export async function consumeNativePendingIntents(): Promise<void> {
         useShareImportStore.getState().fail(result.error);
         useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
       } else if (result.success) useShareImportStore.getState().succeed('Payment details are ready to review.');
+      } else if (pending?.fileUri) {
+        const msg = 'This shared file type is not supported. Share an image, PDF, or payment text instead.';
+        useShareImportStore.getState().fail(msg);
+        useToastStore.getState().showToast(msg, { type: 'error', duration: 6000 });
+      } else if (pending?.empty) {
+        useShareImportStore.getState().fail('The shared content was empty. Please try sharing again.');
       }
     }
-  } catch {
-    // Pull is best-effort; the warm-start push path still exists.
+  } catch (e) {
+    // Drain failures must be visible — a share the user explicitly sent
+    // must never vanish silently.
+    if (import.meta.env.DEV) console.warn('Share queue drain failed:', e);
+    useToastStore.getState().showToast('Could not read the shared content. Please try sharing again.', { type: 'error', duration: 5000 });
   }
 
   try {

@@ -67,9 +67,10 @@ type NyvessaNativePlugin = {
     mlKitLatin?: boolean;
     mlKitDevanagari?: boolean;
   }>;
-  consumePendingShare(): Promise<{ text?: string; imageUri?: string; pdfUri?: string }>;
+  consumePendingShare(): Promise<{ text?: string; imageUri?: string; pdfUri?: string; fileUri?: string; empty?: boolean }>;
   consumePendingShares?(): Promise<{
-    shares?: Array<{ kind?: 'text' | 'image' | 'pdf' | 'file'; text?: string; uri?: string; mime?: string }>;
+    shares?: Array<{ kind?: 'text' | 'image' | 'pdf' | 'file' | 'empty'; text?: string; uri?: string; mime?: string }>;
+    dropped?: number;
   }>;
   consumePendingOAuthRedirect(): Promise<{ uri?: string }>;
   inspectUri?(opts: { uri: string }): Promise<{ mime?: string; name?: string; size?: number }>;

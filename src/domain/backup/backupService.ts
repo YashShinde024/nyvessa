@@ -1,4 +1,5 @@
 import { SQLiteEngine } from '../../database/sqlite';
+import { saveRestoreSafetySnapshot, clearRestoreSafetySnapshot } from '../../database/indexedDbStorage';
 import { CryptoService } from '../../security/cryptoService';
 import { useAppStore } from '../../store/useAppStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
@@ -194,14 +195,18 @@ export class BackupService {
 
     const { transactions, accounts, categories, budgets, merchantRules } = backupPackage.data;
 
-    // 1. Take safety snapshot of current SQLite binary
+    // 1. Take safety snapshot of current SQLite binary, persisted so it
+    // survives even a process death mid-restore. Without a snapshot there
+    // is no rollback — abort instead of risking data.
     let safetySnapshot: Uint8Array | null = null;
     try {
       safetySnapshot = await SQLiteEngine.exportDatabase();
+      await saveRestoreSafetySnapshot(safetySnapshot);
     } catch (err) {
-      console.warn('Could not create in-memory safety snapshot:', err);
+      throw new Error('Could not create a safety snapshot. Restore aborted — your current data was not touched.');
     }
 
+    let committed = false;
     try {
       const db = await SQLiteEngine.getDB();
 
@@ -346,6 +351,8 @@ export class BackupService {
 
       // Re-enable foreign key constraints
       db.run('PRAGMA foreign_keys = ON;');
+      committed = true;
+      await clearRestoreSafetySnapshot();
 
       // 6. Restore user preferences if provided
       if (backupPackage.userPreferences) {
@@ -361,21 +368,36 @@ export class BackupService {
         });
       }
 
-      // 7. Refresh all reactive stores
-      await useTransactionStore.getState().loadAllData();
-    } catch (restoreErr) {
-      console.error('Database restore error, executing rollback from safety snapshot:', restoreErr);
-      if (safetySnapshot) {
-        try {
-          await SQLiteEngine.restoreDatabase(safetySnapshot);
-          await useTransactionStore.getState().loadAllData();
-        } catch (rollbackErr) {
-          console.error('Safety snapshot recovery error:', rollbackErr);
-        }
+      // 7. Refresh all reactive stores. The database is already committed;
+      // a refresh failure must NEVER trigger a rollback of good data.
+      try {
+        await useTransactionStore.getState().loadAllData();
+      } catch (refreshErr) {
+        console.error('Restore committed but store refresh failed:', refreshErr);
+        throw new Error('Backup restored, but the display could not refresh. Restart the app to see your data.');
       }
-      throw new Error(
-        'The backup could not be restored. Your current data was safely preserved and not changed.'
-      );
+    } catch (restoreErr) {
+      try {
+        // Always restore FK enforcement, even on failure paths.
+        (await SQLiteEngine.getDB()).run('PRAGMA foreign_keys = ON;');
+      } catch {
+        // ignore — engine defaults to ON at init
+      }
+      if (!committed) {
+        console.error('Database restore error, executing rollback from safety snapshot:', restoreErr);
+        if (safetySnapshot) {
+          try {
+            await SQLiteEngine.restoreDatabase(safetySnapshot);
+            await useTransactionStore.getState().loadAllData();
+          } catch (rollbackErr) {
+            console.error('Safety snapshot recovery error:', rollbackErr);
+          }
+        }
+        throw new Error(
+          'The backup could not be restored. Your current data was safely preserved and not changed.'
+        );
+      }
+      throw restoreErr;
     }
   }
 }

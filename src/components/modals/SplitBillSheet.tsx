@@ -8,6 +8,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
+import { NyvessaSection } from '../ui/primitives';
 import { formatINR } from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -84,7 +85,7 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
 
   const handleAmountChange = (id: string, value: string) => {
     if (splitType !== 'exact') return;
-    const num = parseFloat(value) || 0;
+    const num = Math.max(0, parseFloat(value) || 0);
     
     setParticipants((prev) =>
       prev.map((p) => {
@@ -99,7 +100,7 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
 
   const handlePercentageChange = (id: string, value: string) => {
     if (splitType !== 'percentage') return;
-    const perc = parseFloat(value) || 0;
+    const perc = Math.max(0, parseFloat(value) || 0);
     
     setParticipants((prev) =>
       prev.map((p) => {
@@ -117,10 +118,11 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
   
   const isValid = useMemo(() => {
     if (totalAmount <= 0) return false;
-    if (splitType === 'exact' && Math.abs(totalAllocated - totalAmount) > 0.1) return false;
-    if (splitType === 'percentage' && Math.abs(totalPercentage - 100) > 0.1) return false;
+    if (participants.some((p) => p.amount < 0 || p.percentage < 0)) return false;
+    if (splitType === 'exact' && Math.abs(totalAllocated - totalAmount) > 0.01) return false;
+    if (splitType === 'percentage' && Math.abs(totalPercentage - 100) > 0.01) return false;
     return true;
-  }, [totalAllocated, totalAmount, totalPercentage, splitType]);
+  }, [participants, totalAllocated, totalAmount, totalPercentage, splitType]);
 
   const handleConfirm = () => {
     if (!isValid) {
@@ -141,6 +143,7 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
     >
       <div className="space-y-5 pb-6">
         {/* Split Type Selector */}
+        <NyvessaSection title="Split method">
         <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl glass-card">
           {(['equal', 'exact', 'percentage'] as SplitType[]).map((t) => (
             <button
@@ -150,10 +153,10 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
                 triggerHaptic('selection');
                 setSplitType(t);
               }}
-              className={`py-2 rounded-xl text-xs font-bold capitalize transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`py-2 min-h-[44px] rounded-xl text-xs font-bold capitalize transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                 splitType === t
                   ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white'
+                  : 'text-slate-500 dark:text-neutral-400'
               }`}
             >
               {t === 'equal' && <Users className="w-3.5 h-3.5" />}
@@ -163,6 +166,7 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
             </button>
           ))}
         </div>
+        </NyvessaSection>
 
         {/* Add Participant Input */}
         <div className="flex gap-2">
@@ -174,13 +178,13 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
               if (e.key === 'Enter') addParticipant();
             }}
             placeholder="Friend's name..."
-            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-white focus:outline-none placeholder:text-slate-400 dark:placeholder:text-neutral-500"
+            className="flex-1 px-4 py-2.5 min-h-[44px] rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-white focus:outline-none placeholder:text-slate-400 dark:placeholder:text-neutral-500"
           />
           <button
             type="button"
             onClick={addParticipant}
             disabled={!newParticipantName.trim()}
-            className="px-4 py-2.5 rounded-xl glass-panel-subtle text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 disabled:opacity-50 transition-all active:scale-95"
+            className="px-4 py-2.5 min-h-[44px] rounded-xl glass-panel-subtle text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 disabled:opacity-50 transition-transform active:scale-[0.98]"
           >
             <UserPlus className="w-4 h-4" />
             <span>Add</span>
@@ -188,13 +192,10 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
         </div>
 
         {/* Participants List */}
-        <div className="space-y-2">
-          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
-            Participants ({participants.length})
-          </div>
+        <NyvessaSection title={`Participants (${participants.length})`}>
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden max-h-[300px] overflow-y-auto">
             {participants.map((p) => (
-              <div key={p.id} className="p-3.5 flex items-center justify-between gap-3">
+              <div key={p.id} className="p-3.5 min-h-[60px] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 flex-1 min-w-0">
                   <div className="w-8 h-8 rounded-full bg-[var(--color-accent)]/10 text-[var(--color-accent)] flex items-center justify-center font-bold text-xs shrink-0">
                     {p.name.charAt(0).toUpperCase()}
@@ -237,7 +238,7 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
                     <button
                       type="button"
                       onClick={() => removeParticipant(p.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer"
+                      className="p-1.5 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 rounded-lg active:bg-rose-500/10 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -246,7 +247,7 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
               </div>
             ))}
           </div>
-        </div>
+        </NyvessaSection>
 
         {/* Validation / Summary */}
         <div className={`p-3 rounded-xl border flex items-center justify-between text-xs transition-colors ${
@@ -276,7 +277,7 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
             type="button"
             disabled={!isValid}
             onClick={handleConfirm}
-            className="w-full py-3.5 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs shadow-lg disabled:opacity-40 cursor-pointer active:scale-95 transition-all"
+            className="w-full py-3.5 min-h-[52px] rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs shadow-lg disabled:opacity-40 cursor-pointer active:scale-[0.99] transition-transform"
           >
             Confirm Split
           </button>

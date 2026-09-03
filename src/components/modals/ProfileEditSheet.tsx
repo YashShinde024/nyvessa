@@ -116,7 +116,7 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="absolute -bottom-1 -right-1 p-2 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                className="absolute -bottom-1 -right-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-md active:scale-95 transition-transform cursor-pointer"
                 title="Change Photo"
                 aria-label="Change profile photo"
               >
@@ -144,12 +144,14 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
                       key={char.id}
                       type="button"
                       onClick={() => handleSelectCharacter(char.id)}
-                      className={`w-9 h-9 p-1 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                      className={`flex min-h-[44px] min-w-[44px] w-11 h-11 p-1 rounded-xl items-center justify-center transition-transform cursor-pointer ${
                         isSelected
                           ? 'bg-[var(--text-primary)] scale-110 shadow-xs ring-2 ring-[var(--color-accent)]'
-                          : 'glass-panel-subtle hover:bg-slate-200 dark:hover:bg-white/10'
+                          : 'glass-panel-subtle active:scale-95'
                       }`}
                       title={char.name}
+                      aria-label={`Select ${char.name} avatar`}
+                      aria-pressed={isSelected}
                     >
                       <div
                         className="w-full h-full"
@@ -175,6 +177,10 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
                 placeholder="e.g. Yash"
                 autoComplete="name"
                 autoCapitalize="words"
+                autoCorrect="on"
+                spellCheck
+                enterKeyHint="next"
+                aria-label="Your name"
                 className="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-neutral-100 focus:outline-none focus:border-slate-400 dark:focus:border-white/20 transition-all placeholder:text-slate-400 dark:placeholder:text-neutral-500"
               />
             </div>
@@ -190,6 +196,10 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
                 placeholder="e.g. Building products & saving"
                 autoComplete="on"
                 autoCapitalize="sentences"
+                autoCorrect="on"
+                spellCheck
+                enterKeyHint="done"
+                aria-label="Short bio or financial focus"
                 className="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.08] text-xs font-medium text-slate-900 dark:text-neutral-100 focus:outline-none focus:border-slate-400 dark:focus:border-white/20 transition-all placeholder:text-slate-400 dark:placeholder:text-neutral-500"
               />
             </div>

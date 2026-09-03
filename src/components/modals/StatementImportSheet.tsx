@@ -89,6 +89,17 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Mounted guard: async parse/import continuations must not setState
+  // after the sheet unmounted (close mid-flight). Toasts stay — they are
+  // the user's only record of a background completion/failure.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   // Reset on modal open; jump straight to preview when a pre-parsed result
   // (e.g. scanned/OCR statement from the document scanner) was supplied.
   useEffect(() => {
@@ -127,6 +138,7 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
 
     try {
       const result = await StatementService.processStatementFile(file);
+      if (!mountedRef.current) return;
       if (!result.success) {
         setErrorMessage(result.error || 'Failed to parse statement.');
         setStep('upload');
@@ -149,6 +161,10 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
     } catch (err: any) {
       if (import.meta.env.DEV) {
         console.error('Error importing statement:', err?.message || err);
+      }
+      if (!mountedRef.current) {
+        showToast(err?.message || 'Failed to read statement file.', { type: 'error' });
+        return;
       }
       setErrorMessage(err?.message || 'Failed to read statement file.');
       setStep('upload');
@@ -275,6 +291,15 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
     return computeSummary(rows);
   }, [rows]);
 
+  const detectedCount = rows.length;
+  const duplicatesCount = rows.filter((r) => r.duplicateStatus !== 'new').length;
+  const needsReviewCount = rows.filter(
+    (r) => r.isTransferSuspect || r.duplicateStatus === 'possible_duplicate'
+  ).length;
+  const readyCount = rows.filter(
+    (r) => r.duplicateStatus === 'new' && !r.isTransferSuspect
+  ).length;
+
   /**
    * Filtered rows based on search query & active filter tab.
    */
@@ -310,9 +335,11 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
   }, [rows, activeFilterTab, searchQuery]);
 
   /**
-   * Performs bulk import into SQLite database.
+   * Performs bulk import into SQLite database (single atomic transaction).
+   * Guarded against double-tap: re-entry while importing is a no-op.
    */
   const handleImport = async () => {
+    if (step === 'importing') return;
     const selectedRows = rows.filter((r) => r.selected);
     if (selectedRows.length === 0) return;
 
@@ -346,6 +373,7 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
       }));
 
       const imported = await addBulkTransactions(txInputs, (current, total) => {
+        if (!mountedRef.current) return;
         setImportProgress({
           current,
           total,
@@ -355,13 +383,17 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
 
       triggerHaptic('success');
       showToast(`Successfully imported ${imported.length} transactions into SQLite!`, { type: 'success' });
-      onClose();
+      if (mountedRef.current) {
+        onClose();
+      }
     } catch (err: any) {
       if (import.meta.env.DEV) {
         console.error('Batch import failed:', err?.message || err);
       }
       showToast(err?.message || 'Batch import failed', { type: 'error' });
-      setStep('preview');
+      if (mountedRef.current) {
+        setStep('preview');
+      }
       triggerHaptic('error');
     }
   };
@@ -708,30 +740,30 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
             </div>
           )}
 
-          {/* STATISTICAL SUMMARY CHIPS */}
-          <div className="grid grid-cols-4 gap-1.5 bg-slate-50 dark:bg-[#161822] p-2.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.06] text-center">
+          {/* SUMMARY HEADER: detected / duplicates / need review / ready */}
+          <div className="grid grid-cols-4 gap-1.5 bg-[var(--bg-surface-1)] p-2.5 rounded-2xl border border-[var(--border-glass)] text-center">
             <div>
-              <div className="text-[10px] text-slate-500 dark:text-neutral-400 font-medium">Found</div>
+              <div className="text-[10px] text-slate-500 dark:text-neutral-400 font-medium">Detected</div>
               <div className="text-xs font-bold font-mono text-slate-900 dark:text-neutral-100">
-                {summary.totalFound}
+                {detectedCount}
               </div>
             </div>
             <div className="border-l border-slate-200 dark:border-white/[0.06]">
-              <div className="text-[10px] text-slate-500 dark:text-neutral-400 font-medium">Expenses</div>
-              <div className="text-xs font-bold font-mono text-rose-600 dark:text-rose-400">
-                {summary.expensesCount}
-              </div>
-            </div>
-            <div className="border-l border-slate-200 dark:border-white/[0.06]">
-              <div className="text-[10px] text-slate-500 dark:text-neutral-400 font-medium">Income</div>
+              <div className="text-[10px] text-slate-500 dark:text-neutral-400 font-medium">Ready</div>
               <div className="text-xs font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                {summary.incomeCount}
+                {readyCount}
+              </div>
+            </div>
+            <div className="border-l border-slate-200 dark:border-white/[0.06]">
+              <div className="text-[10px] text-slate-500 dark:text-neutral-400 font-medium">Need review</div>
+              <div className="text-xs font-bold font-mono text-amber-600 dark:text-amber-400">
+                {needsReviewCount}
               </div>
             </div>
             <div className="border-l border-slate-200 dark:border-white/[0.06]">
               <div className="text-[10px] text-slate-500 dark:text-neutral-400 font-medium">Duplicates</div>
               <div className="text-xs font-bold font-mono text-amber-600 dark:text-amber-400">
-                {summary.duplicatesCount}
+                {duplicatesCount}
               </div>
             </div>
           </div>
@@ -771,10 +803,10 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
                   setActiveFilterTab(tab.id as FilterTab);
                   triggerHaptic('selection');
                 }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                className={`px-2.5 py-1 min-h-[44px] rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                   activeFilterTab === tab.id
                     ? 'bg-slate-900 text-white dark:bg-neutral-100 dark:text-neutral-950 font-semibold'
-                    : 'bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
+                    : 'bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-neutral-400'
                 }`}
               >
                 {tab.label}
@@ -787,7 +819,12 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                type="text"
+                type="search"
+                enterKeyHint="search"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-label="Search imported transactions"
                 placeholder="Search merchant, narration, or reference..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -828,114 +865,141 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
             </div>
           </div>
 
-          {/* Transaction Rows List */}
-          <div className="space-y-1.5 max-h-[38vh] overflow-y-auto pr-0.5">
+          {/* Grouped Transaction Rows: Needs Review / Ready / Duplicates */}
+          <div className="space-y-4 max-h-[38vh] overflow-y-auto pr-0.5">
             {filteredRows.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-400 dark:text-neutral-500">
                 No matching transactions found for this filter.
               </div>
             ) : (
-              filteredRows.map((r) => {
-                const cat = categories.find((c) => c.id === r.categoryId);
-
-                return (
-                  <div
-                    key={r.id}
-                    className={`p-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2.5 ${
-                      r.selected
-                        ? 'bg-white dark:bg-[#161822] border-slate-300 dark:border-white/20 shadow-xs'
-                        : 'bg-slate-50/50 dark:bg-[#10121A] opacity-60 border-slate-100 dark:border-white/[0.04]'
-                    }`}
-                  >
-                    <div
-                      onClick={() => toggleRow(r.id)}
-                      className="flex items-center gap-2.5 min-w-0 pr-1 flex-1 cursor-pointer"
-                    >
-                      <button type="button" className="text-slate-400 shrink-0">
-                        {r.selected ? (
-                          <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <Square className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
-                        )}
-                      </button>
-
-                      <div className="truncate">
-                        <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200 truncate flex items-center gap-1.5">
-                          <span className="truncate">{r.merchant}</span>
-                          {r.duplicateStatus !== 'new' && (
-                            <span
-                              title={r.duplicateReason}
-                              className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-medium shrink-0 flex items-center gap-0.5"
-                            >
-                              <AlertTriangle className="w-2.5 h-2.5" />
-                              <span>{r.duplicateStatus === 'likely_duplicate' ? 'Duplicate' : 'Possible Dup'}</span>
-                            </span>
-                          )}
-                          {r.isTransferSuspect && (
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-500/20 text-blue-700 dark:text-blue-300 font-medium shrink-0">
-                              Transfer
-                            </span>
-                          )}
-                          {r.isEdited && (
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-700 dark:text-purple-300 font-medium shrink-0">
-                              Edited
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="text-[10px] text-slate-500 dark:text-neutral-500 font-mono mt-0.5 truncate">
-                          {r.date} · {cat?.name || 'General'} · {r.paymentMethod}
-                          {r.referenceNumber ? ` · Ref: ${r.referenceNumber}` : ''}
-                        </div>
-                      </div>
+              ([
+                {
+                  key: 'review',
+                  title: `Needs Review (${filteredRows.filter((r) => r.isTransferSuspect || r.duplicateStatus === 'possible_duplicate').length})`,
+                  items: filteredRows.filter((r) => r.isTransferSuspect || r.duplicateStatus === 'possible_duplicate'),
+                },
+                {
+                  key: 'ready',
+                  title: `Ready (${filteredRows.filter((r) => r.duplicateStatus === 'new' && !r.isTransferSuspect).length})`,
+                  items: filteredRows.filter((r) => r.duplicateStatus === 'new' && !r.isTransferSuspect),
+                },
+                {
+                  key: 'dups',
+                  title: `Duplicates (${filteredRows.filter((r) => r.duplicateStatus === 'likely_duplicate').length})`,
+                  items: filteredRows.filter((r) => r.duplicateStatus === 'likely_duplicate'),
+                },
+              ] as const).map((group) =>
+                group.items.length === 0 ? null : (
+                  <div key={group.key} className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400 px-1">
+                      {group.title}
                     </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="text-right">
+                    {group.items.map((r) => {
+                      const cat = categories.find((c) => c.id === r.categoryId);
+                      const statusLabel =
+                        r.duplicateStatus === 'likely_duplicate'
+                          ? 'Duplicate'
+                          : r.duplicateStatus === 'possible_duplicate'
+                          ? 'Possible dup'
+                          : r.isTransferSuspect
+                          ? 'Review'
+                          : r.isEdited
+                          ? 'Edited'
+                          : 'Ready';
+                      return (
                         <div
-                          className={`text-xs font-bold font-mono tabular-nums ${
-                            r.type === 'income'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-slate-900 dark:text-neutral-100'
+                          key={r.id}
+                          className={`p-2.5 rounded-2xl border min-h-[64px] active:scale-[0.99] transition-transform flex items-center justify-between gap-2.5 ${
+                            r.selected
+                              ? 'bg-white dark:bg-[#161822] border-slate-300 dark:border-white/20 shadow-xs'
+                              : 'bg-slate-50/50 dark:bg-[#10121A] opacity-60 border-slate-100 dark:border-white/[0.04]'
                           }`}
                         >
-                          {r.type === 'income' ? '+' : '−'}
-                          {formatINR(r.amount)}
-                        </div>
-                      </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleRow(r.id)}
+                            aria-pressed={r.selected}
+                            className="flex items-center gap-2.5 min-w-0 pr-1 flex-1 cursor-pointer text-left min-h-[44px]"
+                          >
+                            <span className="text-slate-400 shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center">
+                              {r.selected ? (
+                                <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                              ) : (
+                                <Square className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
+                              )}
+                            </span>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditingRow(r);
-                          triggerHaptic('light');
-                        }}
-                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-neutral-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                        title="Quick edit row"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                            <span className="truncate">
+                              <span className="text-[13px] font-semibold text-slate-900 dark:text-neutral-200 truncate flex items-center gap-1.5">
+                                <span className="truncate">{r.merchant}</span>
+                                <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-slate-600 dark:text-neutral-300 font-bold shrink-0">
+                                  {statusLabel}
+                                </span>
+                              </span>
+
+                              <span className="block text-[11px] text-slate-500 dark:text-neutral-500 font-mono mt-0.5 truncate">
+                                {r.date} · {cat?.name || 'General'} · {r.paymentMethod}
+                                {r.referenceNumber ? ` · Ref: ${r.referenceNumber}` : ''}
+                              </span>
+                            </span>
+                          </button>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <div className="text-right">
+                              <div
+                                className={`text-xs font-bold font-mono tabular-nums ${
+                                  r.type === 'income'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-slate-900 dark:text-neutral-100'
+                                }`}
+                              >
+                                {r.type === 'income' ? '+' : '−'}
+                                {formatINR(r.amount)}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingRow(r);
+                                triggerHaptic('light');
+                              }}
+                              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-400 cursor-pointer"
+                              title="Quick edit row"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })
+                )
+              )
             )}
           </div>
 
-          {/* Action Button */}
-          <div className="pt-2">
+          {/* Bulk bar — sticky bottom, safe-area aware */}
+          <div className="sticky bottom-0 -mx-1 px-1 pt-2 pb-safe bg-[var(--bg-surface-1)]/95 backdrop-blur border-t border-[var(--border-subtle)]">
             <button
               type="button"
-              disabled={summary.selectedCount === 0}
+              disabled={summary.selectedCount === 0 || step === 'importing'}
               onClick={handleImport}
-              className="w-full py-3 px-4 rounded-xl bg-slate-900 text-white dark:bg-neutral-100 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-40 dark:text-neutral-950 font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+              className="w-full py-3 px-4 min-h-[52px] rounded-2xl bg-slate-900 text-white dark:bg-neutral-100 dark:text-neutral-950 font-semibold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] transition-transform cursor-pointer disabled:opacity-40"
+              aria-live="polite"
             >
-              <Check className="w-4 h-4 stroke-[2.5]" />
-              <span>
-                Import {summary.selectedCount} Transactions ({formatINR(summary.totalExpenseRupees)} out,{' '}
-                {formatINR(summary.totalIncomeRupees)} in)
-              </span>
+              {step === 'importing' ? (
+                <span>Importing… please wait</span>
+              ) : (
+                <>
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  <span>
+                    Import {summary.selectedCount} Transactions ({formatINR(summary.totalExpenseRupees)} out,{' '}
+                    {formatINR(summary.totalIncomeRupees)} in)
+                  </span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -952,7 +1016,8 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingRow(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-neutral-200 cursor-pointer"
+                aria-label="Close quick edit"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-400 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -967,6 +1032,11 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
                   type="text"
                   value={editingRow.merchant}
                   onChange={(e) => setEditingRow({ ...editingRow, merchant: e.target.value })}
+                  autoCapitalize="words"
+                  autoCorrect="on"
+                  spellCheck
+                  enterKeyHint="done"
+                  aria-label="Merchant name"
                   className="w-full bg-slate-50 dark:bg-[#1C1F2B] border border-slate-200 dark:border-white/[0.08] rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-neutral-100 focus:outline-none"
                 />
               </div>
@@ -979,6 +1049,9 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
                   <input
                     type="number"
                     step="0.01"
+                    inputMode="decimal"
+                    enterKeyHint="done"
+                    aria-label="Transaction amount in rupees"
                     value={editingRow.amount}
                     onChange={(e) => {
                       const val = parseFloat(e.target.value) || 0;

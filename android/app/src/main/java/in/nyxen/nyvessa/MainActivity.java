@@ -59,12 +59,11 @@ public class MainActivity extends BridgeActivity {
 
         String mime = intent.getType();
         boolean queued = false;
-        if (mime != null && mime.startsWith("text/")) {
-            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
-            if (text != null && !text.trim().isEmpty()) {
-                NyvessaNativePlugin.queueShareText(text);
-                queued = true;
-            }
+        // Text can arrive as EXTRA_TEXT (SEND), per-item ClipData text
+        // (SEND_MULTIPLE from some apps), or not at all (URI-only shares).
+        for (String text : collectTexts(intent)) {
+            NyvessaNativePlugin.queueShareText(text);
+            queued = true;
         }
 
         for (Uri uri : collectUris(intent)) {
@@ -73,7 +72,30 @@ public class MainActivity extends BridgeActivity {
             NyvessaNativePlugin.queueShareUri(uri.toString(), resolvedMime != null ? resolvedMime : mime);
             queued = true;
         }
-        return queued;
+        if (!queued) {
+            // A share with no extractable payload must still surface visibly
+            // in JS ("nothing received") rather than vanish silently.
+            NyvessaNativePlugin.queueShareEmpty();
+            return true;
+        }
+        return true;
+    }
+
+    private java.util.List<String> collectTexts(Intent intent) {
+        java.util.List<String> texts = new java.util.ArrayList<>();
+        String extra = intent.getStringExtra(Intent.EXTRA_TEXT);
+        if (extra != null && !extra.trim().isEmpty()) texts.add(extra);
+        ClipData clip = intent.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                CharSequence itemText = clip.getItemAt(i).getText();
+                if (itemText != null && itemText.toString().trim().length() > 0
+                        && (extra == null || !extra.equals(itemText.toString()))) {
+                    texts.add(itemText.toString());
+                }
+            }
+        }
+        return texts;
     }
 
     private Set<Uri> collectUris(Intent intent) {

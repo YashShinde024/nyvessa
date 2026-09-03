@@ -8,14 +8,14 @@ export interface ToastAction {
 export interface Toast {
   id: string;
   message: string;
-  type?: 'success' | 'info' | 'error';
+  type?: 'success' | 'info' | 'warning' | 'error';
   action?: ToastAction;
   duration?: number;
 }
 
 interface ToastState {
   toasts: Toast[];
-  showToast: (message: string, options?: { type?: 'success' | 'info' | 'error'; action?: ToastAction; duration?: number }) => void;
+  showToast: (message: string, options?: { type?: 'success' | 'info' | 'warning' | 'error'; action?: ToastAction; duration?: number }) => void;
   removeToast: (id: string) => void;
   clearToasts: () => void;
 }

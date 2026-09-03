@@ -1,19 +1,29 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { motionDurations, motionEasings } from '../../styles/motion';
 import {
   Search,
   SlidersHorizontal,
   ArrowUpDown,
   X,
   Plus,
-  RotateCcw,
 } from 'lucide-react';
 import { useTransactionStore } from '../../store/useTransactionStore';
+import { useTransactionViewStore } from '../../store/useTransactionViewStore';
 import { formatINR, formatTime } from '../../utils/formatters';
 import { useActiveCurrency } from '../../utils/useActiveCurrency';
-import { Transaction, SortOption, TransactionFilter } from '../../types';
+import { Transaction } from '../../types';
 import { FilterSheet } from '../selectors/FilterSheet';
 import { SortSheet } from '../selectors/SortSheet';
 import { triggerHaptic } from '../../utils/haptics';
+import { NyvessaChip } from '../ui/primitives';
+import { NyvessaEmptyState } from '../ui/EmptyState';
+import { NyvessaSkeleton, SkeletonGroup } from '../ui/Skeleton';
+
+/** Small circle skeleton for the loading row (avatar-shaped placeholder). */
+const SkeletonCircle: React.FC = () => (
+  <div aria-hidden className="nyvessa-skeleton relative overflow-hidden h-11 w-11 rounded-full shrink-0 bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]" />
+);
 
 interface TransactionsScreenProps {
   onSelectTransaction: (tx: Transaction) => void;
@@ -27,24 +37,27 @@ const TransactionRow = React.memo<{
   tx: Transaction;
   categoryName?: string;
   currency: string;
+  highlight?: string;
   onSelect: (tx: Transaction) => void;
-}>(({ tx, categoryName, currency, onSelect }) => {
+}>(({ tx, categoryName, currency, highlight, onSelect }) => {
   const isIncome = tx.type === 'income';
   const isTransfer = tx.type === 'transfer';
 
   return (
-    <div
+    <motion.div
+      exit={{ opacity: 0 }}
+      transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
       onClick={() => {
         triggerHaptic('selection');
         onSelect(tx);
       }}
-      className="py-3 flex items-center justify-between cursor-pointer hover:bg-slate-100/50 dark:hover:bg-white/[0.03] rounded-2xl px-2.5 -mx-2.5 transition-colors group"
+      className="py-3 min-h-[64px] flex items-center justify-between cursor-pointer rounded-2xl px-2.5 -mx-2.5 active:scale-[0.99] active:bg-[var(--bg-surface-2)] transition-transform"
     >
       <div className="space-y-0.5 max-w-[65%]">
-        <div className="text-sm font-bold text-slate-900 dark:text-neutral-100 group-hover:text-[var(--color-accent)] transition-colors truncate">
-          {tx.merchant}
+        <div className="text-[15px] font-bold text-slate-900 dark:text-neutral-100 truncate">
+          <HighlightText text={tx.merchant} query={highlight} />
         </div>
-        <div className="text-xs text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 truncate">
+        <div className="text-[13px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 truncate">
           <span>
             {categoryName || (isIncome ? 'Income' : isTransfer ? 'Transfer' : 'Expense')}
           </span>
@@ -70,10 +83,27 @@ const TransactionRow = React.memo<{
       >
         {isIncome ? `+${formatINR(tx.amount)}` : isTransfer ? `${formatINR(tx.amount)}` : `−${formatINR(tx.amount)}`}
       </div>
-    </div>
+    </motion.div>
   );
 });
 TransactionRow.displayName = 'TransactionRow';
+
+/** Subtle search-match highlight — accent wash, never layout-shifting. */
+const HighlightText: React.FC<{ text: string; query?: string }> = ({ text, query }) => {
+  const q = (query ?? '').trim().toLowerCase();
+  if (!q || q.length < 2) return <>{text}</>;
+  const idx = text.toLowerCase().indexOf(q);
+  if (idx < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="bg-[var(--color-accent-muted)] text-inherit rounded px-0.5">
+        {text.slice(idx, idx + q.length)}
+      </mark>
+      {text.slice(idx + q.length)}
+    </>
+  );
+};
 
 export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   onSelectTransaction,
@@ -86,11 +116,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   // Currency subscription re-formats all amounts when Settings > Currency changes
   const currency = useActiveCurrency();
 
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [searchInput, setSearchInput] = [useTransactionViewStore((s) => s.searchInput), useTransactionViewStore((s) => s.setSearchInput)];
+  const [debouncedQuery, setDebouncedQuery] = useState(useTransactionViewStore.getState().searchInput);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
   const [isSortSheetOpen, setIsSortSheetOpen] = useState(false);
-  const [currentSort, setCurrentSort] = useState<SortOption>('date-desc');
+  const [currentSort, setCurrentSort] = [useTransactionViewStore((s) => s.currentSort), useTransactionViewStore((s) => s.setCurrentSort)];
   const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_LIMIT);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -103,16 +133,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Local filter state for fast responsive client-side filtering without SQLite churn
-  const [activeFilter, setActiveFilter] = useState<TransactionFilter>({
-    query: '',
-    type: 'all',
-    categoryId: undefined,
-    accountId: undefined,
-    paymentMethod: undefined,
-    minAmount: undefined,
-    maxAmount: undefined,
-  });
+  // Filter state lives in the view store so it survives tab switches
+  const [activeFilter, setActiveFilter] = [useTransactionViewStore((s) => s.activeFilter), useTransactionViewStore((s) => s.setActiveFilter)];
 
   // Reset render window when filters/sort change
   useEffect(() => {
@@ -289,16 +311,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const handleResetFilters = () => {
     triggerHaptic('light');
-    setSearchInput('');
-    setActiveFilter({
-      query: '',
-      type: 'all',
-      categoryId: undefined,
-      accountId: undefined,
-      paymentMethod: undefined,
-      minAmount: undefined,
-      maxAmount: undefined,
-    });
+    useTransactionViewStore.getState().resetFilters();
   };
 
   const hasAnyTransactionsInDb = (transactions || []).length > 0;
@@ -324,7 +337,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 triggerHaptic('selection');
                 setIsSortSheetOpen(true);
               }}
-              className="p-2 rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors"
+              className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 cursor-pointer transition-colors"
               title="Sort transactions"
             >
               <ArrowUpDown className="w-4 h-4 stroke-[2.2]" />
@@ -337,10 +350,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 triggerHaptic('selection');
                 setIsFilterSheetOpen(true);
               }}
-              className={`p-2 rounded-xl glass-panel-subtle relative cursor-pointer transition-colors ${
+              className={`p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle relative cursor-pointer transition-colors ${
                 activeFilterCount > 0
                   ? 'text-[var(--color-accent)] ring-1 ring-[var(--color-accent)]/30'
-                  : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
+                  : 'text-slate-600 dark:text-neutral-400'
               }`}
               title="Filter transactions"
             >
@@ -362,6 +375,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             enterKeyHint="search"
             autoComplete="on"
             autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-label="Search transactions"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search merchant, notes, UPI, ref, amount..."
@@ -371,7 +387,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             <button
               type="button"
               onClick={() => setSearchInput('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -381,28 +397,30 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         {/* Type Segment Chips */}
         <div className="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
           {typeOptions.map((opt) => (
-            <button
+            <NyvessaChip
               key={opt.id}
-              type="button"
+              active={activeFilter.type === opt.id}
               onClick={() => {
                 triggerHaptic('selection');
                 setActiveFilter((prev) => ({ ...prev, type: opt.id }));
               }}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                activeFilter.type === opt.id
-                  ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold shadow-xs'
-                  : 'glass-panel-subtle text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
             >
               {opt.label}
-            </button>
+            </NyvessaChip>
           ))}
         </div>
 
         {/* Loading State */}
         {isLoading && !hasAnyTransactionsInDb ? (
-          <div className="py-12 text-center text-xs text-slate-400 dark:text-neutral-500 animate-pulse">
-            Loading activity…
+          <div className="glass-card rounded-3xl p-5 mt-4" role="status" aria-label="Loading activity">
+            <div className="flex items-center gap-3 pb-4">
+              <SkeletonCircle />
+              <div className="flex-1 space-y-2">
+                <NyvessaSkeleton variant="line" className="w-1/2" />
+                <NyvessaSkeleton variant="line" className="w-1/3" />
+              </div>
+            </div>
+            <SkeletonGroup lines={4} />
           </div>
         ) : !hasAnyTransactionsInDb ? (
           /* Empty State: Zero Transactions in App */
@@ -420,7 +438,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   triggerHaptic('medium');
                   onOpenCapture();
                 }}
-                className="px-4 py-2.5 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold shadow-xs hover:scale-[1.01] active:scale-[0.99] transition-all cursor-pointer"
+                className="px-4 py-2.5 min-h-[44px] rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold shadow-xs active:scale-[0.99] transition-transform cursor-pointer"
               >
                 Add expense
               </button>
@@ -428,24 +446,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </div>
         ) : processedTransactions.length === 0 ? (
           /* Empty State: Filter / Search has no results */
-          <div className="glass-card rounded-3xl p-8 text-center space-y-3 mt-4">
-            <div className="text-base font-bold text-slate-900 dark:text-neutral-100">
-              No transactions match this filter
-            </div>
-            <p className="text-xs text-slate-500 dark:text-neutral-400 max-w-xs mx-auto">
-              Try adjusting or resetting your search terms and filters.
-            </p>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="px-4 py-2 rounded-xl glass-panel-subtle hover:glass-card text-xs font-semibold text-slate-800 dark:text-neutral-200 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Filters</span>
-              </button>
-            </div>
-          </div>
+          <NyvessaEmptyState
+            preset="search"
+            title="No matching transactions"
+            body="Try adjusting or resetting your search terms and filters."
+            actionLabel="Reset Filters"
+            onAction={handleResetFilters}
+          />
         ) : (
           /* Timeline stream */
           <div className="space-y-6 pt-1">
@@ -465,20 +472,25 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
                 {/* Elegant Timeline Rows (Strong financial typography).
                     glass-card (not glass-elevated): the list can contain
-                    dozens of groups — blur surfaces here kill scroll FPS. */}
+                    dozens of groups — blur surfaces here kill scroll FPS.
+                    Exit-only motion: removals fade, entries appear instantly
+                    so filtering never replays entrance animation. */}
                 <div className="glass-card rounded-3xl px-4 py-1 divide-y divide-slate-100 dark:divide-white/[0.04]">
-                  {group.items.map((tx) => {
-                    if (!tx) return null;
-                    return (
-                      <TransactionRow
-                        key={tx.id}
-                        tx={tx}
-                        categoryName={tx.categoryId ? categoryMap.get(tx.categoryId) : undefined}
-                        currency={currency}
-                        onSelect={handleSelect}
-                      />
-                    );
-                  })}
+                  <AnimatePresence initial={false}>
+                    {group.items.map((tx) => {
+                      if (!tx) return null;
+                      return (
+                        <TransactionRow
+                          key={tx.id}
+                          tx={tx}
+                          categoryName={tx.categoryId ? categoryMap.get(tx.categoryId) : undefined}
+                          currency={currency}
+                          highlight={debouncedQuery}
+                          onSelect={handleSelect}
+                        />
+                      );
+                    })}
+                  </AnimatePresence>
                 </div>
               </div>
             ))}
@@ -488,7 +500,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setRenderLimit((prev) => prev + RENDER_LIMIT_STEP)}
-                className="w-full py-2 text-xs font-semibold text-slate-500 dark:text-neutral-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                className="w-full py-2 min-h-[44px] text-xs font-semibold text-slate-500 dark:text-neutral-400 cursor-pointer"
               >
                 Load older transactions ({totalMatching - renderLimit} more)
               </button>
@@ -503,17 +515,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         onClose={() => setIsFilterSheetOpen(false)}
         filter={activeFilter}
         onApplyFilter={(updated) => setActiveFilter((prev) => ({ ...prev, ...updated }))}
-        onResetFilter={() =>
-          setActiveFilter({
-            query: '',
-            type: 'all',
-            categoryId: undefined,
-            accountId: undefined,
-            paymentMethod: undefined,
-            minAmount: undefined,
-            maxAmount: undefined,
-          })
-        }
+        onResetFilter={() => useTransactionViewStore.getState().resetFilters()}
       />
 
       {/* Sort Sheet */}

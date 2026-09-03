@@ -159,6 +159,8 @@ export const hi: Record<TranslationKey, string> = {
   addYourFirstExpense: 'अपना पहला खर्च जोड़ें',
   addExpense: 'खर्च जोड़ें',
   incomeLabel: 'आय',
+  transferLabel: 'ट्रांसफर',
+  splitLabel: 'स्प्लिट',
   spentLabel: 'खर्च',
   tapToAdjustBudget: 'मासिक बजट समायोजित करने के लिए टैप करें',
   addFirstExpenseShort: 'पहला खर्च जोड़ें',

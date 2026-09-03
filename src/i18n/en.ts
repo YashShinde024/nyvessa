@@ -157,6 +157,8 @@ export const en = {
   addYourFirstExpense: 'Add your first expense',
   addExpense: 'Add Expense',
   incomeLabel: 'Income',
+  transferLabel: 'Transfer',
+  splitLabel: 'Split',
   spentLabel: 'Spent',
   tapToAdjustBudget: 'Tap to adjust monthly budget',
   addFirstExpenseShort: 'Add first expense',

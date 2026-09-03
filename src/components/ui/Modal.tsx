@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
 import { useBackSurface } from '../../utils/backSurface';
 import { triggerHaptic } from '../../utils/haptics';
+import { dialogVariants, fadeVariants, motionDurations, motionEasings, motionSprings } from '../../styles/motion';
 
 interface ModalProps {
   isOpen: boolean;
@@ -60,8 +62,6 @@ export const Modal: React.FC<ModalProps> = ({
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   const maxWidthStyles = {
     sm: 'max-w-sm',
     md: 'max-w-md',
@@ -70,21 +70,38 @@ export const Modal: React.FC<ModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200"
-      onClick={() => {
-        triggerHaptic('light');
-        onClose();
-      }}
-    >
-      <div
-        className={`w-full ${maxWidthStyles[maxWidth]} glass-elevated border border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col`}
-        style={{
-          paddingBottom: 'max(20px, var(--safe-bottom))',
-          transform: keyboardInset > 0 ? `translateY(-${Math.round(keyboardInset / 2)}px)` : undefined,
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <motion.div
+            variants={fadeVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
+            className="fixed inset-0 bg-black/60"
+            onClick={() => {
+              triggerHaptic('light');
+              onClose();
+            }}
+          />
+          <motion.div
+            variants={dialogVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            transition={motionSprings.snappy}
+            className={`relative w-full ${maxWidthStyles[maxWidth]} glass-elevated border border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col`}
+            style={{
+              paddingBottom: 'max(20px, var(--safe-bottom))',
+              transform: keyboardInset > 0 ? `translateY(-${Math.round(keyboardInset / 2)}px)` : undefined,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
         {(title || showClose) && (
           <div className="flex items-start justify-between pb-3 border-b border-[var(--border-glass)] mb-4 shrink-0">
             <div>
@@ -104,7 +121,7 @@ export const Modal: React.FC<ModalProps> = ({
                   triggerHaptic('light');
                   onClose();
                 }}
-                className="-mr-1.5 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)] active:scale-95 transition-all cursor-pointer"
+                className="-mr-1.5 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[var(--text-tertiary)] active:text-[var(--text-primary)] active:bg-[var(--bg-surface-2)] active:scale-95 transition-[transform,background-color,color] cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />
@@ -114,7 +131,9 @@ export const Modal: React.FC<ModalProps> = ({
         )}
 
         <div className="overflow-y-auto flex-1 pr-1">{children}</div>
-      </div>
-    </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
   );
 };

@@ -9,6 +9,8 @@
  * applies; on iOS it is a silent no-op.
  */
 
+import { useAppStore } from '../store/useAppStore';
+
 export type HapticType =
   | 'selection' // tab/filter/segment selection
   | 'light'     // toggle, checkbox, close, drag
@@ -93,6 +95,14 @@ function vibrateFallback(type: HapticType): void {
 export function triggerHaptic(type: HapticType = 'selection'): void {
   if (typeof window === 'undefined') return;
   if (!shouldFire(type)) return;
+  // Respect the user setting (Settings → Haptics). Read lazily via getState
+  // so this util stays importable from stores without a subscription.
+  try {
+    const enabled = useAppStore.getState().settings.hapticsEnabled;
+    if (enabled === false) return;
+  } catch {
+    // Store unavailable (tests) — fall through and vibrate.
+  }
   if (triggerNativeHaptic(type)) return;
   vibrateFallback(type);
 }

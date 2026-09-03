@@ -27,14 +27,14 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseStyles =
-    'relative inline-flex items-center justify-center font-semibold transition-all duration-150 select-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:focus-visible:ring-white/20 active:scale-[0.98] whitespace-nowrap';
+    'relative inline-flex items-center justify-center font-semibold transition-[transform,opacity,background-color,border-color] select-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)] active:scale-[0.97] whitespace-nowrap touch-manipulation';
 
   const sizeStyles: Record<ButtonSize, string> = {
-    sm: 'h-8 px-3 text-xs rounded-xl gap-1.5',
-    md: 'h-10 px-4 text-xs rounded-xl gap-2',
-    lg: 'h-12 px-5 text-sm rounded-2xl gap-2.5 font-bold',
-    'icon-sm': 'w-8 h-8 rounded-xl p-0',
-    'icon-md': 'w-10 h-10 rounded-xl p-0',
+    sm: 'h-9 px-3.5 text-[13px] rounded-xl gap-1.5 min-h-[36px]',
+    md: 'h-11 px-4 text-sm rounded-2xl gap-2 min-h-[44px]',
+    lg: 'h-[52px] px-5 text-[15px] rounded-2xl gap-2.5 font-bold min-h-[52px]',
+    'icon-sm': 'w-9 h-9 rounded-xl p-0 min-h-[36px] min-w-[36px]',
+    'icon-md': 'w-11 h-11 rounded-xl p-0 min-h-[44px] min-w-[44px]',
   };
 
   const variantStyles: Record<ButtonVariant, string> = {

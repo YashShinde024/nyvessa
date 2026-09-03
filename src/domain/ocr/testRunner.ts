@@ -1,6 +1,6 @@
 import { OCR_FIXTURES, OcrFixture } from './fixtures';
 import { DARK_SCREENSHOT_FIXTURES } from './darkScreenshotFixtures';
-import { parseReceipt, ParsedReceipt } from './receiptParser';
+import { parseReceipt, detectPaymentDirection, detectTransferSignal, ParsedReceipt } from './receiptParser';
 
 export interface OcrTestResult {
   fixtureId: string;
@@ -116,6 +116,31 @@ export async function runOcrTestSuite(): Promise<OcrSuiteSummary> {
     if (exp.tax !== undefined) {
       if (parsed.tax.value === undefined || Math.abs(parsed.tax.value - exp.tax) > 0.01) {
         errors.push(`Tax: expected ${exp.tax}, got ${parsed.tax.value ?? 'none'}`);
+      }
+    }
+    // Golden-field assertions (OCR V3): direction, doc type, transfer flag,
+    // merchant-confidence penalty. Direction/signal run on the raw OCR text,
+    // exactly as the finalizer consumes them.
+    if (exp.direction) {
+      const dir = detectPaymentDirection(fixture.rawOcrText);
+      if (dir !== exp.direction) {
+        errors.push(`Direction: expected ${exp.direction}, got ${dir}`);
+      }
+    }
+    if (exp.docType && parsed.sourceType !== exp.docType) {
+      errors.push(`DocType: expected ${exp.docType}, got ${parsed.sourceType}`);
+    }
+    if (exp.transferSuspected !== undefined) {
+      const sig = detectTransferSignal(fixture.rawOcrText);
+      if (sig !== exp.transferSuspected) {
+        errors.push(`TransferSuspected: expected ${exp.transferSuspected}, got ${sig}`);
+      }
+    }
+    if (exp.merchantConfidenceBelow !== undefined) {
+      if (!(parsed.merchant.confidence < exp.merchantConfidenceBelow)) {
+        errors.push(
+          `MerchantConf: expected below ${exp.merchantConfidenceBelow}, got ${parsed.merchant.confidence.toFixed(2)}`
+        );
       }
     }
 

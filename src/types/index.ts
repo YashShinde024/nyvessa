@@ -156,6 +156,15 @@ export interface ExtractedTransaction {
     ocrPasses?: number;
     usedDevanagari?: boolean;
     processingMs?: number;
+    /** Self-transfer language detected — hint Review, never auto-resolve. */
+    transferSuspected?: boolean;
+    /** DEV-only extraction diagnostics (never populated in prod builds). */
+    debug?: {
+      topAmountCandidates?: unknown;
+      merchantCandidates?: unknown;
+      dateCandidates?: unknown;
+      hadSpatialEvidence?: boolean;
+    };
   };
 }
 

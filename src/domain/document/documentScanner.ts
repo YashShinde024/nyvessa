@@ -418,6 +418,7 @@ export class DocumentScannerService {
         appSource: 'Scan',
         documentKind: classification.kind,
         classificationConfidence: classification.confidence,
+        docLines: scanned.allLines,
         thumbnailSource:
           inputKind === 'image' && input instanceof Blob ? input : undefined,
       });
@@ -504,6 +505,7 @@ export class DocumentScannerService {
         sourceType: 'document',
         appSource: 'Scan',
         documentKind: classification.kind,
+        docLines: scanned.allLines,
       });
       if (finalize.success) {
         progress({ stage: 'complete', message: 'Extraction complete', progress: 1 }, onProgress);

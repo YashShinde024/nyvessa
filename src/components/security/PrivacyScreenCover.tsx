@@ -46,7 +46,7 @@ export const PrivacyScreenCover: React.FC = () => {
   return (
     <div
       id="recent-apps-privacy-cover"
-      className="fixed inset-0 z-40 bg-[#07080C]/95 backdrop-blur-3xl flex flex-col items-center justify-center p-6 text-center select-none"
+      className="fixed inset-0 z-40 bg-[#07080C] flex flex-col items-center justify-center p-6 text-center select-none"
     >
       <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mb-3">
         <Shield className="w-7 h-7" />

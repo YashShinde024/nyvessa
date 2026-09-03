@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Building, Smartphone, CreditCard, Wallet, ShieldCheck, Plus, Edit2, Check, X, Trash2, PowerOff } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
+import { NyvessaSection } from '../ui/primitives';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
 import { formatINR, maskSensitive } from '../../utils/formatters';
@@ -149,7 +150,7 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
               <button
                 type="button"
                 onClick={resetForm}
-                className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -224,7 +225,7 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveAccount}
-                  className="flex-1 py-2 px-4 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm hover:opacity-90"
+                  className="flex-1 py-2 px-4 min-h-[44px] rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-[0.99] transition-transform"
                 >
                   <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                   <span>{editingAccountId ? 'Save Changes' : 'Create Account'}</span>
@@ -234,7 +235,7 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
                   <button
                     type="button"
                     onClick={() => handleDeactivate(editingAccountId)}
-                    className="py-2 px-3 rounded-xl bg-rose-500/10 text-rose-500 text-xs font-semibold flex items-center gap-1 hover:bg-rose-500/20 cursor-pointer"
+                    className="py-2 px-3 min-h-[44px] rounded-xl bg-rose-500/10 text-rose-500 text-xs font-semibold flex items-center gap-1 cursor-pointer active:scale-[0.99] transition-transform"
                     title="Deactivate Account"
                   >
                     <PowerOff className="w-3.5 h-3.5" />
@@ -251,7 +252,7 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
               triggerHaptic('light');
               setIsAddingAccount(true);
             }}
-            className="w-full py-2.5 px-3 rounded-xl glass-panel-subtle hover:glass-card border border-dashed border-slate-300 dark:border-white/10 flex items-center justify-center gap-2 text-xs font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer transition-colors"
+            className="w-full py-2.5 px-3 min-h-[44px] rounded-xl glass-panel-subtle border border-dashed border-slate-300 dark:border-white/10 flex items-center justify-center gap-2 text-xs font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4 text-[var(--color-accent)]" />
             <span>Add New Bank or Wallet</span>
@@ -259,10 +260,7 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
         )}
 
         {/* Accounts List */}
-        <div className="space-y-2">
-          <div className="text-[11px] font-semibold text-slate-500 dark:text-neutral-400 uppercase tracking-wider px-1">
-            Linked Accounts ({(accounts || []).length})
-          </div>
+        <NyvessaSection title={`Linked Accounts (${(accounts || []).length})`}>
 
           <div className="space-y-1.5 divide-y divide-slate-100 dark:divide-white/[0.04]">
             {(accounts || []).map((acc) => {
@@ -271,7 +269,7 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
                 <div
                   key={acc.id}
                   onClick={() => handleStartEdit(acc)}
-                  className="py-3 px-3 rounded-xl glass-panel-subtle hover:glass-card flex items-center justify-between cursor-pointer transition-all group"
+                  className="py-3 px-3 min-h-[60px] rounded-xl glass-panel-subtle flex items-center justify-between cursor-pointer active:scale-[0.99] transition-transform"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-white/[0.04] flex items-center justify-center shrink-0">
@@ -301,13 +299,13 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
                       </div>
                       <div className="text-[10px] text-slate-400 dark:text-neutral-500 capitalize">{acc.type || 'account'}</div>
                     </div>
-                    <Edit2 className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-600 group-hover:text-[var(--color-accent)] transition-colors" />
+                    <Edit2 className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-600" />
                   </div>
                 </div>
               );
             })}
           </div>
-        </div>
+        </NyvessaSection>
       </div>
     </BottomSheet>
   );

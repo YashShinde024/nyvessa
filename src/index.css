@@ -319,3 +319,126 @@ body {
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum' 1;
 }
+
+/* ==========================================================================
+   NYVESSA MOTION TOKENS (CSS consumers) + NATIVE-FEEL POLISH
+   JS source of truth: src/styles/motion.ts — keep values in sync.
+   ========================================================================== */
+:root {
+  --motion-micro: 120ms;
+  --motion-fast: 180ms;
+  --motion-standard: 240ms;
+  --motion-emphasis: 340ms;
+  --motion-sheet: 380ms;
+  --motion-page: 220ms;
+  --ease-out: cubic-bezier(0.22, 0.68, 0.3, 1);
+  --ease-standard: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Financial amount scale — display > hero > row, always tabular */
+.nyvessa-amount-display {
+  font-size: clamp(2.5rem, 11vw, 3.25rem);
+  line-height: 1.05;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.nyvessa-amount-hero {
+  font-size: clamp(1.9rem, 8vw, 2.4rem);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+.nyvessa-amount-row {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Devanagari needs extra vertical room — never clip Hindi/Marathi */
+:lang(hi) body, :lang(mr) body {
+  line-height: 1.65;
+}
+
+/* Skeleton shimmer — single transform sweep, GPU-friendly, restrained */
+.nyvessa-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09), transparent);
+  animation: nyvessa-shimmer 1.6s var(--ease-standard) infinite;
+}
+.dark .nyvessa-skeleton::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+}
+@keyframes nyvessa-shimmer {
+  100% { transform: translateX(100%); }
+}
+
+/* Subtle error emphasis — single shake, never looping */
+@keyframes nyvessa-shake {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(2px); }
+  30%, 50%, 70% { transform: translateX(-3px); }
+  40%, 60% { transform: translateX(3px); }
+}
+.nyvessa-shake {
+  animation: nyvessa-shake 0.4s var(--ease-out);
+}
+
+/* Success pop — small satisfying confirmation */
+@keyframes nyvessa-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  60% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.nyvessa-pop {
+  animation: nyvessa-pop 0.32s var(--ease-standard);
+}
+
+/* ==========================================================================
+   NYVESSA Z-INDEX SCALE (single source of truth — JS: styles/tokens.ts)
+   content 10 · header 30 · nav/privacy 40 · sheets/modals/lock 50
+   elevated dialogs/cropper 60 · toasts/overlays 70
+   ========================================================================== */
+.z-content { z-index: 10; }
+.z-header { z-index: 30; }
+.z-nav { z-index: 40; }
+.z-sheet { z-index: 50; }
+.z-dialog { z-index: 60; }
+.z-toast { z-index: 70; }
+
+/* Remove tap highlight + overscroll chaining for native feel */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+html, body {
+  overscroll-behavior-y: none;
+}
+/* Contain list paint cost */
+.nyvessa-contain {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
+/* Touch-first: hover styles only where hover truly exists */
+@media (hover: none) {
+  .hover\:bg-\[var\(--bg-surface-2\)\]:hover {
+    background-color: inherit;
+  }
+}
+
+/* Reduced motion: shorten everything, keep function identical */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .nyvessa-skeleton::after {
+    animation: none;
+  }
+}

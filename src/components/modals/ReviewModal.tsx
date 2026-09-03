@@ -10,12 +10,14 @@ import {
   Edit3,
   Sparkles,
   AlertTriangle,
+  ArrowLeftRight,
   AtSign,
   Camera,
   Image as ImageIcon,
   ChevronDown,
 } from 'lucide-react';
 import { useReviewStore } from '../../store/useReviewStore';
+import { OcrDebugPanel } from '../dev/OcrDebugPanel';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
 import { BottomSheet } from '../ui/BottomSheet';
@@ -115,6 +117,13 @@ export const ReviewModal: React.FC = () => {
       }
       return;
     }
+    // A transfer needs two account legs, which Review cannot collect.
+    // Never persist a one-legged transfer — direct the user instead.
+    if (type === 'transfer') {
+      triggerHaptic('warning');
+      showToast('Transfers need two accounts — please save this via Add → Transfer.', { type: 'warning', duration: 6000 });
+      return;
+    }
 
     try {
       setIsSaving(true);
@@ -195,6 +204,18 @@ export const ReviewModal: React.FC = () => {
             </div>
           )}
 
+          {/* SELF-TRANSFER HINT — language suggests both legs are yours.
+              Transfers need two accounts, so we never auto-resolve; the
+              user saves here or recreates it as a Transfer. */}
+          {pendingTransaction.receiptMeta?.transferSuspected && (
+            <div className="p-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 flex items-start gap-2.5 text-xs text-indigo-700 dark:text-indigo-300">
+              <ArrowLeftRight className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="text-[11px] leading-relaxed">
+                This looks like a transfer between your own accounts. If so, save it as a Transfer (Add → Transfer) instead.
+              </div>
+            </div>
+          )}
+
           {/* UNCERTAIN AMOUNT CARD */}
           {amountUncertain && (
             <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-700 dark:text-amber-300 space-y-2">
@@ -208,7 +229,7 @@ export const ReviewModal: React.FC = () => {
                   triggerHaptic('light');
                   setIsEditingAmount(true);
                 }}
-                className="w-full py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 transition-colors cursor-pointer"
+                className="w-full py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-700 dark:text-amber-300 cursor-pointer min-h-[44px]"
               >
                 Choose amount
               </button>
@@ -238,7 +259,7 @@ export const ReviewModal: React.FC = () => {
 
             {/* Hero Amount */}
             {isEditingAmount ? (
-              <div className="flex items-center justify-center gap-1 font-mono text-4xl font-bold text-slate-900 dark:text-neutral-100">
+              <div className="flex items-center justify-center gap-1 font-mono nyvessa-amount-display text-slate-900 dark:text-neutral-100">
                 <span>₹</span>
                 <input
                   type="number"
@@ -247,7 +268,7 @@ export const ReviewModal: React.FC = () => {
                   value={amount || ''}
                   onChange={(e) => setAmount(Number(e.target.value))}
                   onBlur={() => setIsEditingAmount(false)}
-                  className="w-40 bg-transparent text-center font-bold text-4xl text-slate-900 dark:text-neutral-100 focus:outline-none border-b border-slate-400 dark:border-white/40 tabular-nums"
+                  className="w-40 bg-transparent text-center nyvessa-amount-display text-slate-900 dark:text-neutral-100 focus:outline-none border-b border-slate-400 dark:border-white/40 tabular-nums"
                 />
               </div>
             ) : (
@@ -258,10 +279,10 @@ export const ReviewModal: React.FC = () => {
                     triggerHaptic('light');
                     setIsEditingAmount(true);
                   }}
-                  className="text-4xl font-bold font-mono text-slate-900 dark:text-neutral-100 hover:opacity-80 tabular-nums inline-flex items-center gap-2 cursor-pointer group"
+                  className="nyvessa-amount-display font-mono text-slate-900 dark:text-neutral-100 tabular-nums inline-flex items-center gap-2 cursor-pointer active:scale-[0.99] transition-transform min-h-[44px]"
                 >
                   <span>{amount > 0 ? formatINR(amount) : '₹ —'}</span>
-                  <Edit3 className="w-4 h-4 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-300" />
+                  <Edit3 className="w-4 h-4 text-slate-400 dark:text-neutral-500" />
                 </button>
               </div>
             )}
@@ -282,13 +303,13 @@ export const ReviewModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsEditingMerchant(true)}
-                  className="text-base font-semibold text-slate-800 dark:text-neutral-200 hover:text-slate-950 dark:hover:text-white cursor-pointer inline-flex items-center gap-1.5 group"
+                  className="text-base font-semibold text-slate-800 dark:text-neutral-200 cursor-pointer inline-flex items-center gap-1.5 min-h-[44px]"
                 >
                   <span className={merchant ? '' : 'text-slate-400 dark:text-neutral-500 italic'}>
                     {merchant || 'Enter merchant'}
                   </span>
                   {merchantUncertain && <LowConfidenceDot />}
-                  <Edit3 className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-300" />
+                  <Edit3 className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-500" />
                 </button>
               )}
             </div>
@@ -307,7 +328,7 @@ export const ReviewModal: React.FC = () => {
                     triggerHaptic('selection');
                     setShowImagePreview(!showImagePreview);
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg glass-panel-subtle text-[11px] text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[44px] rounded-lg glass-panel-subtle text-[11px] text-slate-600 dark:text-neutral-400 cursor-pointer"
                 >
                   <ImageIcon className="w-3 h-3" />
                   <span>{showImagePreview ? 'Hide Receipt Preview' : 'Inspect Receipt Photo'}</span>
@@ -326,6 +347,95 @@ export const ReviewModal: React.FC = () => {
                 )}
               </div>
             )}
+
+            {/* DEV-only OCR diagnostics (see OcrDebugPanel) */}
+            {import.meta.env.DEV && (
+              <OcrDebugPanel
+                docType={pendingTransaction.receiptMeta?.sourceType}
+                overallConfidence={pendingTransaction.confidence}
+                fieldConfidences={pendingTransaction.confidenceDetails}
+                debug={pendingTransaction.receiptMeta?.debug}
+                rawText={pendingTransaction.rawText}
+              />
+            )}
+          </div>
+
+          {/* MERCHANT / DATE / PAYMENT — 2-col grid cards */}
+          <div className="grid grid-cols-2 gap-2">
+            {/* Merchant card */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setIsEditingMerchant(true);
+              }}
+              className={`p-3 rounded-2xl bg-[var(--bg-surface-1)] border border-[var(--border-glass)] text-left min-h-[64px] active:scale-[0.99] transition-transform ${merchantUncertain ? 'ring-2 ring-amber-500/40' : ''}`}
+            >
+              <div className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
+                <span>Merchant</span>
+                {merchantUncertain && (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold">Verify</span>
+                )}
+              </div>
+              <div className="text-[13px] font-semibold text-slate-900 dark:text-neutral-100 truncate mt-0.5">
+                {merchant || 'Enter merchant'}
+              </div>
+            </button>
+
+            {/* Date card */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setIsDateSheetOpen(true);
+              }}
+              className={`p-3 rounded-2xl bg-[var(--bg-surface-1)] border border-[var(--border-glass)] text-left min-h-[64px] active:scale-[0.99] transition-transform ${dateUncertain ? 'ring-2 ring-amber-500/40' : ''}`}
+            >
+              <div className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
+                <span>Date</span>
+                {dateUncertain && (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold">Verify</span>
+                )}
+              </div>
+              <div className="text-[13px] font-semibold font-mono text-slate-900 dark:text-neutral-100 truncate mt-0.5">
+                {date}{time ? ` · ${time}` : ''}
+              </div>
+            </button>
+
+            {/* Payment card */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setIsMethodSheetOpen(true);
+              }}
+              className={`p-3 rounded-2xl bg-[var(--bg-surface-1)] border border-[var(--border-glass)] text-left min-h-[64px] active:scale-[0.99] transition-transform ${paymentUncertain ? 'ring-2 ring-amber-500/40' : ''}`}
+            >
+              <div className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
+                <span>Payment</span>
+                {paymentUncertain && (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold">Verify</span>
+                )}
+              </div>
+              <div className="text-[13px] font-semibold text-slate-900 dark:text-neutral-100 truncate mt-0.5">
+                {paymentMethod}{pendingTransaction.paymentApp ? ` (${pendingTransaction.paymentApp})` : ''}
+              </div>
+            </button>
+
+            {/* Account card */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setIsAccountSheetOpen(true);
+              }}
+              className="p-3 rounded-2xl bg-[var(--bg-surface-1)] border border-[var(--border-glass)] text-left min-h-[64px] active:scale-[0.99] transition-transform"
+            >
+              <div className="text-[11px] text-slate-500 dark:text-neutral-400">Account</div>
+              <div className="text-[13px] font-semibold text-slate-900 dark:text-neutral-100 truncate mt-0.5">
+                {selectedAccount?.name || 'Select account'}
+              </div>
+            </button>
           </div>
 
           {/* EDITABLE PROPERTY ROWS */}
@@ -337,7 +447,7 @@ export const ReviewModal: React.FC = () => {
                 triggerHaptic('light');
                 setIsCategorySheetOpen(true);
               }}
-              className="w-full py-2.5 px-3 rounded-xl flex items-center justify-between hover:bg-slate-50/60 dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+              className="w-full py-2.5 px-3 min-h-[44px] rounded-xl flex items-center justify-between active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer text-left"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
@@ -360,7 +470,7 @@ export const ReviewModal: React.FC = () => {
                 triggerHaptic('light');
                 setIsMethodSheetOpen(true);
               }}
-              className="w-full py-2.5 px-3 rounded-xl flex items-center justify-between hover:bg-slate-50/60 dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+              className="w-full py-2.5 px-3 min-h-[44px] rounded-xl flex items-center justify-between active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer text-left"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
@@ -384,7 +494,7 @@ export const ReviewModal: React.FC = () => {
                 triggerHaptic('light');
                 setIsAccountSheetOpen(true);
               }}
-              className="w-full py-2.5 px-3 rounded-xl flex items-center justify-between hover:bg-slate-50/60 dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+              className="w-full py-2.5 px-3 min-h-[44px] rounded-xl flex items-center justify-between active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer text-left"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
@@ -407,7 +517,7 @@ export const ReviewModal: React.FC = () => {
                 triggerHaptic('light');
                 setIsDateSheetOpen(true);
               }}
-              className="w-full py-2.5 px-3 rounded-xl flex items-center justify-between hover:bg-slate-50/60 dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+              className="w-full py-2.5 px-3 min-h-[44px] rounded-xl flex items-center justify-between active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer text-left"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg glass-panel-subtle flex items-center justify-center text-slate-700 dark:text-neutral-300">
@@ -455,22 +565,44 @@ export const ReviewModal: React.FC = () => {
           </div>
 
           {/* CONFIRMATION ACTION BUTTON (Visually Dominant) */}
-          <div className="pt-2">
+          <div className="pt-2 space-y-2">
             <button
               type="button"
               disabled={isSaving || amount <= 0 || !merchant.trim()}
               onClick={handleConfirm}
-              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full py-3.5 px-4 min-h-[52px] rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-transform cursor-pointer active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSaving ? (
                 <span>{t('saving')}</span>
               ) : (
                 <>
                   <Check className="w-4 h-4 stroke-[2.5]" />
-                  <span>{pendingTransaction.isDuplicate ? 'Save anyway' : 'Confirm expense'}</span>
+                  <span>Save Transaction</span>
                 </>
               )}
             </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setIsEditingAmount(true);
+                }}
+                className="py-2.5 min-h-[44px] rounded-2xl text-xs font-semibold text-slate-600 dark:text-neutral-300 active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
+              >
+                Edit details
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  clear();
+                }}
+                className="py-2.5 min-h-[44px] rounded-2xl text-xs font-semibold text-slate-600 dark:text-neutral-300 active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
+              >
+                Rescan / Discard
+              </button>
+            </div>
           </div>
         </div>
       </BottomSheet>

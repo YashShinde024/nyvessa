@@ -24,18 +24,34 @@ export async function runMigrations(db: Database): Promise<void> {
     }
   }
 
-  // 3. Execute pending migrations in sequence
+  // 3. Execute pending migrations in sequence. Each migration + its
+  // version record commit atomically: a mid-migration crash rolls back to
+  // the pre-migration schema instead of leaving a half-migrated database.
   for (const migration of ALL_MIGRATIONS) {
     if (!appliedVersions.has(migration.version)) {
       console.info(`[SQLite] Applying migration v${migration.version}: ${migration.name}`);
-      await migration.up(db);
-      
-      const recordStmt = db.prepare(`
+      db.run('BEGIN TRANSACTION;');
+      try {
+        await migration.up(db);
+
+        const recordStmt = db.prepare(`
         INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)
       `);
-      recordStmt.run([migration.version, migration.name, Date.now()]);
-      recordStmt.free();
-      
+        try {
+          recordStmt.run([migration.version, migration.name, Date.now()]);
+        } finally {
+          recordStmt.free();
+        }
+        db.run('COMMIT;');
+      } catch (err) {
+        try {
+          db.run('ROLLBACK;');
+        } catch {
+          // ignore rollback failure — surface the original error
+        }
+        throw err;
+      }
+
       appliedVersions.add(migration.version);
     }
   }

@@ -50,7 +50,8 @@ export const DeleteDataConfirmModal: React.FC<DeleteDataConfirmModalProps> = ({ 
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] cursor-pointer"
+          aria-label="Cancel data deletion"
+          className="absolute top-3 right-3 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>

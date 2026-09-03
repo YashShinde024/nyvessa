@@ -28,7 +28,9 @@ declare global {
  */
 export class SecureStorage {
   /**
-   * Saves PIN hash securely.
+   * Saves PIN hash securely. Throws when NO backend persisted the value —
+   * callers treat success as "vault locked", so a silent failure here
+   * would leave the user believing a PIN protects the app when it doesn't.
    */
   public static async savePinHash(pinHash: StoredPinHash): Promise<void> {
     const serialized = JSON.stringify(pinHash);
@@ -38,12 +40,18 @@ export class SecureStorage {
       try {
         await native.secureSet({ key: PIN_KEY, value: serialized });
         return;
-      } catch {}
+      } catch (e) {
+        if (import.meta.env.DEV) console.warn('Keystore PIN save failed, trying local fallback:', e);
+      }
     }
 
     try {
       localStorage.setItem(VAULT_KEY, serialized);
-    } catch {}
+      return;
+    } catch (e) {
+      if (import.meta.env.DEV) console.warn('Local PIN save failed:', e);
+    }
+    throw new Error('Could not persist the PIN in any storage backend.');
   }
 
   /**

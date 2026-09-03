@@ -278,10 +278,10 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                   if (t === 'income') setCategoryId('cat_salary');
                   else if (t === 'expense') setCategoryId('cat_food');
                 }}
-                className={`py-2 rounded-xl text-xs font-bold capitalize transition-all cursor-pointer ${
+                className={`py-2 min-h-[44px] rounded-xl text-xs font-bold capitalize transition-colors cursor-pointer ${
                   type === t
                     ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white'
+                    : 'text-slate-500 dark:text-neutral-400'
                 }`}
               >
                 {t}
@@ -302,10 +302,12 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                 ref={amountInputRef}
                 type="number"
                 inputMode="decimal"
+                autoFocus
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0"
-                className="w-48 sm:w-64 text-4xl sm:text-5xl font-bold font-mono text-center text-slate-900 dark:text-white bg-transparent focus:outline-none placeholder:text-slate-300 dark:placeholder:text-neutral-700"
+                aria-label="Amount"
+                className="w-48 sm:w-64 text-5xl font-bold font-mono tabular-nums text-center text-slate-900 dark:text-white bg-transparent focus:outline-none placeholder:text-slate-300 dark:placeholder:text-neutral-700"
               />
             </div>
 
@@ -316,7 +318,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                   key={d}
                   type="button"
                   onClick={() => addQuickAmount(d)}
-                  className="px-3 py-1 rounded-xl glass-panel-subtle text-[11px] font-mono font-semibold text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                  className="px-3 py-1 min-h-[44px] rounded-xl glass-panel-subtle text-[11px] font-mono font-semibold text-slate-700 dark:text-neutral-300 transition-colors cursor-pointer"
                 >
                   +{d}
                 </button>
@@ -345,6 +347,9 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                 onChange={(e) => handleMerchantChange(e.target.value)}
                 autoComplete="organization"
                 autoCapitalize="words"
+                autoCorrect="on"
+                spellCheck
+                enterKeyHint="next"
                 placeholder={type === 'income' ? 'Source (e.g. Salary, Client payout...)' : 'Merchant (e.g. Swiggy, Uber, Groceries...)'}
                 className="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 dark:focus:border-white/25 placeholder:text-slate-400 dark:placeholder:text-neutral-500"
               />
@@ -356,7 +361,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                     key={m}
                     type="button"
                     onClick={() => handleSelectRecentMerchant(m)}
-                    className="px-3 py-1 rounded-xl bg-slate-100 dark:bg-white/[0.04] hover:bg-slate-200/80 dark:hover:bg-white/[0.08] text-xs font-semibold text-slate-700 dark:text-neutral-300 border border-slate-200/60 dark:border-white/[0.06] transition-colors cursor-pointer"
+                    className="px-3 py-1 min-h-[44px] rounded-xl bg-slate-100 dark:bg-white/[0.04] text-xs font-semibold text-slate-700 dark:text-neutral-300 border border-slate-200/60 dark:border-white/[0.06] transition-colors cursor-pointer"
                   >
                     {m}
                   </button>
@@ -369,7 +374,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsAccountSheetOpen(true)}
-                className="p-3 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left hover:bg-slate-200/80 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                className="p-3 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <div className="text-[10px] text-slate-400 dark:text-neutral-400 font-medium">From Account</div>
                 <div className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate mt-0.5">
@@ -383,7 +388,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsToAccountSheetOpen(true)}
-                className="p-3 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left hover:bg-slate-200/80 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                className="p-3 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <div className="text-[10px] text-slate-400 dark:text-neutral-400 font-medium">To Account</div>
                 <div className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate mt-0.5">
@@ -409,7 +414,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsCategorySheetOpen(true)}
-                  className="p-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left hover:bg-slate-200/80 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="p-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left active:scale-[0.98] transition-transform cursor-pointer"
                 >
                   <div className="text-[10px] text-slate-400 dark:text-neutral-400 font-medium">Category</div>
                   <div className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate mt-0.5">
@@ -422,7 +427,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsMethodSheetOpen(true)}
-                className="p-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left hover:bg-slate-200/80 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                className="p-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <div className="text-[10px] text-slate-400 dark:text-neutral-400 font-medium">Payment</div>
                 <div className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate mt-0.5">
@@ -448,7 +453,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsDateSheetOpen(true)}
-                className="p-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left hover:bg-slate-200/80 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                className="p-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-left active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <div className="text-[10px] text-slate-400 dark:text-neutral-400 font-medium">When</div>
                 <div className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate mt-0.5">
@@ -463,7 +468,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
             <button
               type="button"
               onClick={() => setShowMoreDetails(!showMoreDetails)}
-              className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white cursor-pointer px-1 py-1"
+              className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-neutral-400 cursor-pointer px-1 py-1 min-h-[44px]"
             >
               <span>{showMoreDetails ? 'Fewer details' : 'More details'}</span>
               {showMoreDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -487,6 +492,9 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                       onChange={(e) => setNotes(e.target.value)}
                       autoComplete="on"
                       autoCapitalize="sentences"
+                      autoCorrect="on"
+                      spellCheck
+                      enterKeyHint="done"
                       placeholder="Dinner with team, groceries..."
                       className="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400"
                     />
@@ -501,11 +509,12 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                       value={referenceNumber}
                       onChange={(e) => setReferenceNumber(e.target.value)}
                       placeholder="e.g. 41234902192"
-                      autoCapitalize="none"
+                      autoCapitalize="characters"
                       autoCorrect={false}
                       spellCheck={false}
                       autoComplete="off"
                       inputMode="text"
+                      enterKeyHint="done"
                       className="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs font-mono text-slate-900 dark:text-neutral-100 placeholder:text-slate-400"
                     />
                   </div>
@@ -526,7 +535,7 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                   }
                   setIsSplitBillSheetOpen(true);
                 }}
-                className="w-full py-2.5 rounded-xl glass-panel-subtle text-slate-800 dark:text-neutral-200 hover:text-slate-950 dark:hover:text-white font-semibold text-xs flex items-center justify-center gap-2 border border-slate-200/60 dark:border-white/5 cursor-pointer active:scale-[0.98] transition-all"
+                className="w-full py-2.5 min-h-[44px] rounded-xl glass-panel-subtle text-slate-800 dark:text-neutral-200 font-semibold text-xs flex items-center justify-center gap-2 border border-slate-200/60 dark:border-white/5 cursor-pointer active:scale-[0.98] transition-transform"
               >
                 <Users className="w-3.5 h-3.5" />
                 <span>Split with friends</span>
@@ -534,13 +543,13 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
             </div>
           )}
 
-          {/* 6. PRIMARY SAVE ACTION */}
-          <div className="pt-2">
+          {/* 6. PRIMARY SAVE ACTION — sticky bottom, keyboard-aware via BottomSheet inset */}
+          <div className="sticky bottom-0 -mx-1 px-1 pt-2 pb-safe bg-[var(--bg-surface-1)]/95 backdrop-blur border-t border-[var(--border-subtle)]">
             <button
               type="button"
               disabled={!isFormValid || isSaving}
               onClick={handleSave}
-              className="w-full py-3.5 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-lg disabled:opacity-40 cursor-pointer active:scale-[0.99] transition-all"
+              className="w-full py-3.5 min-h-[52px] rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-lg disabled:opacity-40 cursor-pointer active:scale-[0.99] transition-transform"
             >
               {isSaving ? (
                 <span>Recording...</span>

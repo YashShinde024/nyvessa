@@ -17,6 +17,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { SplitBillModal } from '../modals/SplitBillModal';
+import { NyvessaSection } from '../ui/primitives';
 import { useReviewStore } from '../../store/useReviewStore';
 import { processSharedPayment } from '../../domain/parser/shareReceiver';
 import { PARSER_FIXTURES } from '../../domain/parser/fixtures';
@@ -69,11 +70,22 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
     setQualityAdvice(null);
     try {
       const q = await analyzeImageQuality({ base64: await preprocessImageForOcr(blob) });
+      if (!mountedRef.current) return;
       setQualityAdvice(qualityToAdvice(q));
     } catch {
       // advisory only
     }
   };
+
+  // Async continuations (quality analysis, OCR) must not setState after
+  // the Capture tab unmounts.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -166,8 +178,11 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
     setOcrError(null);
     try {
       const preview = await createThumbnail(file, 720, 0.8);
+      if (!mountedRef.current) return;
       setPendingImage({ blob: file, preview });
-      void refreshQuality(file);
+      void refreshQuality(file).catch(() => {
+        // advisory only — refreshQuality already guards internally
+      });
     } catch {
       // Preview generation failed; run OCR directly on the original file
       await runOcrOnBlob(file);
@@ -250,8 +265,11 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
     try {
       const rotated = await rotateImageBlob(pendingImage.blob, 90);
       const preview = await createThumbnail(rotated, 720, 0.8);
+      if (!mountedRef.current) return;
       setPendingImage({ blob: rotated, preview });
-      void refreshQuality(rotated);
+      void refreshQuality(rotated).catch(() => {
+        // advisory only
+      });
     } finally {
       setIsPreparingImage(false);
     }
@@ -263,8 +281,11 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
     try {
       const trimmed = await autoTrimBorders(pendingImage.blob);
       const preview = await createThumbnail(trimmed, 720, 0.8);
+      if (!mountedRef.current) return;
       setPendingImage({ blob: trimmed, preview });
-      void refreshQuality(trimmed);
+      void refreshQuality(trimmed).catch(() => {
+        // advisory only
+      });
     } finally {
       setIsPreparingImage(false);
     }
@@ -292,18 +313,14 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
           </p>
         </div>
 
-        <button type="button" onClick={() => { triggerHaptic('medium'); setIsSplitBillOpen(true); }} className="glass-card w-full rounded-3xl p-4 flex items-center gap-3 text-left hover:scale-[1.01] active:scale-[.99] transition-transform">
+        <button type="button" onClick={() => { triggerHaptic('medium'); setIsSplitBillOpen(true); }} className="glass-card w-full rounded-3xl p-4 min-h-[88px] flex items-center gap-3 text-left active:scale-[0.98] transition-transform">
           <span className="w-11 h-11 rounded-2xl bg-[var(--color-accent-muted)] text-[var(--color-accent)] flex items-center justify-center"><UsersRound className="w-5 h-5" /></span>
           <span className="flex-1"><span className="block text-sm font-bold text-[var(--text-primary)]">{t('quickSplitBill')}</span><span className="block text-xs text-[var(--text-secondary)] mt-0.5">{t('settleShare')}</span></span>
           <ArrowRight className="w-4 h-4 text-[var(--text-secondary)]" />
         </button>
 
         {/* 1. MONEY MOVEMENT SECTION (Primary Spatial Actions) */}
-        <div className="space-y-2.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400 px-1">
-            {t('moneyMovement')}
-          </div>
-
+        <NyvessaSection title={t('moneyMovement')}>
           <div className="grid grid-cols-1 gap-2.5">
             {/* I SPENT (Hero Primary Action) */}
             <button
@@ -312,23 +329,23 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 triggerHaptic('medium');
                 onOpenManualAdd('expense');
               }}
-              className="w-full nyx-hero-card rounded-3xl p-4.5 text-left transition-all cursor-pointer group hover:scale-[1.01] active:scale-[0.99] border-emerald-500/20 shadow-md flex items-center justify-between"
+              className="w-full nyx-hero-card rounded-3xl min-h-[88px] p-4.5 text-left transition-transform cursor-pointer active:scale-[0.98] border-emerald-500/20 shadow-md flex items-center justify-between"
             >
               <div className="flex items-center gap-3.5">
                 <div className="w-11 h-11 rounded-2xl bg-rose-500/10 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center border border-rose-500/20 shadow-xs shrink-0">
                   <TrendingDown className="w-5 h-5 stroke-[2.5]" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-neutral-100">
+                  <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
                     I spent
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
+                  <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
                     Record an expense with smart category matching
                   </div>
                 </div>
               </div>
 
-              <div className="w-8 h-8 rounded-full bg-[var(--text-primary)] text-[var(--bg-canvas)] flex items-center justify-center group-hover:translate-x-0.5 transition-transform shrink-0">
+              <div className="w-8 h-8 rounded-full bg-[var(--text-primary)] text-[var(--bg-canvas)] flex items-center justify-center shrink-0">
                 <ArrowRight className="w-4 h-4 stroke-[2.5]" />
               </div>
             </button>
@@ -342,15 +359,15 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   triggerHaptic('medium');
                   onOpenManualAdd('income');
                 }}
-                className="glass-card rounded-3xl p-4 text-left transition-all cursor-pointer group hover:scale-[1.01] active:scale-[0.99]"
+                className="glass-card rounded-3xl min-h-[88px] p-4 text-left transition-transform cursor-pointer active:scale-[0.98]"
               >
                 <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/20 mb-2.5">
                   <TrendingUp className="w-5 h-5 stroke-[2.5]" />
                 </div>
-                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
                   I received
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
                   Log income or payout
                 </div>
               </button>
@@ -362,27 +379,24 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   triggerHaptic('medium');
                   onOpenManualAdd('transfer');
                 }}
-                className="glass-card rounded-3xl p-4 text-left transition-all cursor-pointer group hover:scale-[1.01] active:scale-[0.99]"
+                className="glass-card rounded-3xl min-h-[88px] p-4 text-left transition-transform cursor-pointer active:scale-[0.98]"
               >
                 <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-500/20 mb-2.5">
                   <ArrowLeftRight className="w-5 h-5 stroke-[2.5]" />
                 </div>
-                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
                   I moved money
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
                   Transfer between accounts
                 </div>
               </button>
             </div>
           </div>
-        </div>
+        </NyvessaSection>
 
         {/* 2. AUTOMATED CAPTURE CHANNELS */}
-        <div className="space-y-2.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400 px-1">
-            {t('captureAutomatically')}
-          </div>
+        <NyvessaSection title={t('captureAutomatically')}>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {/* Share / Paste Payment */}
@@ -391,24 +405,24 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 triggerHaptic('selection');
                 setActiveChannel(activeChannel === 'paste' ? 'hub' : 'paste');
               }}
-              className={`glass-card rounded-2xl p-4 cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99] ${
+              className={`glass-card rounded-3xl min-h-[88px] p-4 cursor-pointer transition-transform active:scale-[0.98] ${
                 activeChannel === 'paste' ? 'ring-2 ring-[var(--color-accent)]/40 bg-[var(--color-accent)]/[0.02]' : ''
               }`}
             >
               <div className="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-2.5">
                 <QrCode className="w-4 h-4" />
               </div>
-              <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+              <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
                 {t('sharePayment')}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+              <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
                 {t('pasteUpiDesc')}
               </div>
             </div>
 
             {/* Scan Receipt: direct camera + gallery picker */}
             <div
-              className="glass-card rounded-2xl p-4 cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99]"
+              className="glass-card rounded-3xl min-h-[88px] p-4 cursor-pointer transition-transform active:scale-[0.98]"
             >
               <div
                 onClick={() => {
@@ -419,10 +433,10 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-2.5">
                   <Camera className="w-4 h-4" />
                 </div>
-                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
                   {t('scanReceipt')}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
                   {t('ocrDesc')}
                 </div>
                 <div className="text-[10px] text-slate-400 dark:text-neutral-500 mt-0.5">
@@ -437,7 +451,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                     triggerHaptic('selection');
                     cameraInputRef.current?.click();
                   }}
-                  className="flex-1 py-1.5 rounded-lg glass-panel-subtle text-[10px] font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer hover:scale-[1.02] transition-transform"
+                  className="flex-1 py-1.5 min-h-[44px] rounded-lg glass-panel-subtle text-[10px] font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer active:scale-[0.98] transition-transform"
                 >
                   Take photo
                 </button>
@@ -448,7 +462,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                     triggerHaptic('selection');
                     fileInputRef.current?.click();
                   }}
-                  className="flex-1 py-1.5 rounded-lg glass-panel-subtle text-[10px] font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer hover:scale-[1.02] transition-transform"
+                  className="flex-1 py-1.5 min-h-[44px] rounded-lg glass-panel-subtle text-[10px] font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer active:scale-[0.98] transition-transform"
                 >
                   Gallery
                 </button>
@@ -461,20 +475,20 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 triggerHaptic('selection');
                 setIsStatementImportOpen(true);
               }}
-              className="glass-card rounded-2xl p-4 cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99]"
+              className="glass-card rounded-3xl min-h-[88px] p-4 cursor-pointer transition-transform active:scale-[0.98]"
             >
               <div className="w-9 h-9 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-2.5">
                 <FileText className="w-4 h-4" />
               </div>
-              <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+              <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
                 {t('importStatement')}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+              <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
                 {t('statementDesc')}
               </div>
             </div>
           </div>
-        </div>
+        </NyvessaSection>
 
         {/* Hidden inputs for scanning.
             Two paths with real Android behaviour:
@@ -529,6 +543,11 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 onChange={(e) => setPastedText(e.target.value)}
                 placeholder="Paid Rs 340 to Swiggy on 18 Aug via UPI Ref 4123..."
                 rows={3}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="done"
+                aria-label="Paste payment text"
                 className="w-full p-3 rounded-2xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs font-mono text-slate-900 dark:text-neutral-100 focus:outline-none focus:border-slate-400 dark:focus:border-white/20 transition-all placeholder:text-slate-400 dark:placeholder:text-neutral-500"
               />
 
@@ -567,7 +586,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 type="button"
                 disabled={!pastedText.trim() || isProcessing}
                 onClick={() => handleExtractUPI(pastedText)}
-                className="w-full py-3 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer shadow-sm hover:scale-[1.01] active:scale-[0.99] transition-all"
+                className="w-full py-3 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer shadow-sm active:scale-[0.99] transition-all"
               >
                 {isProcessing ? (
                   <>
@@ -604,7 +623,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                     triggerHaptic('selection');
                     setPendingImage(null);
                   }}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-neutral-200 cursor-pointer"
+                  className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -619,7 +638,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   type="button"
                   disabled={isPreparingImage}
                   onClick={() => { triggerHaptic('selection'); handleRotatePending(); }}
-                  className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer hover:scale-[1.01] transition-transform"
+                  className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer active:scale-[0.98] transition-transform"
                 >
                   <RotateCw className="w-3.5 h-3.5" /> {t('rotateImage')}
                 </button>
@@ -627,7 +646,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   type="button"
                   disabled={isPreparingImage}
                   onClick={() => { triggerHaptic('selection'); handleTrimPending(); }}
-                  className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer hover:scale-[1.01] transition-transform"
+                  className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer active:scale-[0.98] transition-transform"
                 >
                   <Crop className="w-3.5 h-3.5" /> {t('trimImage')}
                 </button>
@@ -635,7 +654,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                   type="button"
                   disabled={isPreparingImage}
                   onClick={() => { triggerHaptic('selection'); fileInputRef.current?.click(); }}
-                  className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer hover:scale-[1.01] transition-transform"
+                  className="py-2 rounded-xl glass-panel-subtle text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer active:scale-[0.98] transition-transform"
                 >
                   <Camera className="w-3.5 h-3.5" /> {t('retakePhoto')}
                 </button>
@@ -664,7 +683,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
                 type="button"
                 disabled={isPreparingImage}
                 onClick={() => { triggerHaptic('medium'); setQualityAdvice(null); runOcrOnBlob(pendingImage.blob); }}
-                className="w-full py-3 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer shadow-sm hover:scale-[1.01] active:scale-[0.99] transition-all"
+                className="w-full py-3 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer shadow-sm active:scale-[0.99] transition-all"
               >
                 {isPreparingImage ? (
                   <>
@@ -684,13 +703,20 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
           )}
         </AnimatePresence>
 
-        {/* OCR In-Progress Feedback */}
+        {/* OCR In-Progress Feedback — real pipeline progress only, cancellable */}
         {isScanningReceipt && ocrProgress && (
-          <div className="glass-card rounded-3xl p-5 space-y-3">
+          <div className={`glass-card rounded-3xl p-5 space-y-3 ${ocrProgress.stage === 'complete' ? 'nyvessa-pop' : ''}`}>
             <div className="flex items-center gap-3">
-              <Loader2 className="w-5 h-5 text-emerald-500 animate-spin" />
+              {ocrProgress.stage === 'complete' ? (
+                <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[11px] font-bold nyvessa-pop">✓</span>
+              ) : (
+                <Loader2 className="w-5 h-5 text-emerald-500 animate-spin" />
+              )}
               <div className="flex-1">
-                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
+                  {ocrProgress.stage === 'complete' ? 'Complete' : `Phase · ${ocrProgress.stage}`}
+                </div>
+                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100 mt-0.5">
                   Scanning document on-device
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-neutral-400">
@@ -700,10 +726,10 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
               <button
                 type="button"
                 onClick={handleCancelScan}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-neutral-200 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle text-xs font-bold text-slate-600 dark:text-neutral-300 cursor-pointer active:scale-[0.98]"
                 aria-label="Cancel scan"
               >
-                <X className="w-4 h-4" />
+                Cancel
               </button>
             </div>
 
@@ -722,12 +748,12 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{ocrError}</span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2">
               {canRetryOcr && (
                 <button
                   type="button"
                   onClick={() => { triggerHaptic('selection'); handleRetryOcr(); }}
-                  className="py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11px] font-bold text-rose-700 dark:text-rose-300 cursor-pointer hover:bg-rose-500/20 transition-colors"
+                  className="py-2 min-h-[44px] rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11px] font-bold text-rose-700 dark:text-rose-300 cursor-pointer active:scale-[0.98] transition-transform"
                 >
                   Retry
                 </button>
@@ -735,7 +761,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
               <button
                 type="button"
                 onClick={() => { triggerHaptic('selection'); setOcrError(null); setPendingImage(null); onOpenManualAdd('expense'); }}
-                className={`py-2 rounded-xl bg-slate-500/10 border border-slate-400/25 text-[11px] font-bold text-slate-700 dark:text-neutral-300 cursor-pointer hover:bg-slate-500/20 transition-colors ${canRetryOcr ? '' : 'col-span-2'}`}
+                className={`py-2 min-h-[44px] rounded-xl bg-slate-500/10 border border-slate-400/25 text-[11px] font-bold text-slate-700 dark:text-neutral-300 cursor-pointer active:scale-[0.98] transition-transform ${canRetryOcr ? '' : 'col-span-2'}`}
               >
                 Enter manually
               </button>

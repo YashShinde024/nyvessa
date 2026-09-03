@@ -15,14 +15,32 @@ const UI_CHROME_PATTERNS = [
  * Only applies when inside a string clearly representing an amount.
  */
 function fixOcrNumericConfusions(token: string): string {
-  // Check if token looks like a malformed amount: e.g. "34O.OO", "1,l79", "8S,000"
+  // Check if token looks like a malformed amount: e.g. "34O.OO", "1,l79", "8S,000", "1B,299"
   if (/[0-9]/.test(token) && (token.includes('.') || token.includes(',') || token.length >= 2)) {
     return token
       .replace(/([0-9,])O([0-9,.])/g, '$10$2')
       .replace(/([0-9,])o([0-9,.])/g, '$10$2')
       .replace(/([0-9,])[lI]([0-9,.])/g, '$11$2')
       .replace(/([0-9,])S([0-9,.])/g, '$15$2')
-      .replace(/([0-9,])s([0-9,.])/g, '$15$2');
+      .replace(/([0-9,])s([0-9,.])/g, '$15$2')
+      .replace(/([0-9,])B([0-9,.])/g, '$18$2');
+  }
+  return token;
+}
+
+/**
+ * Date-token OCR repair: "18/08/2O25", "l8-08-2025".
+ * Only fires when the repaired token matches a strict date shape, so
+ * merchant names and IDs are never corrupted.
+ */
+function fixOcrDateConfusions(token: string): string {
+  if (!/[/\-.]/.test(token) || /[a-zA-Z]{3,}/.test(token)) return token;
+  const repaired = token
+    .replace(/(?:^|(?<=[0-9/\-.]))O(?=[0-9/\-.])/g, '0')
+    .replace(/(?:^|(?<=[0-9/\-.]))o(?=[0-9/\-.])/g, '0')
+    .replace(/(?:^|(?<=[0-9/\-.]))[lI](?=[0-9/\-.])/g, '1');
+  if (repaired !== token && /^\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}$/.test(repaired)) {
+    return repaired;
   }
   return token;
 }
@@ -70,8 +88,8 @@ export function normalizeOcrText(rawOcrText: string): { normalizedText: string; 
         }
       );
 
-    // 4. Token-level numeric fixes
-    const tokens = line.split(/\s+/).map((tok) => fixOcrNumericConfusions(tok));
+    // 4. Token-level numeric + date fixes
+    const tokens = line.split(/\s+/).map((tok) => fixOcrDateConfusions(fixOcrNumericConfusions(tok)));
     line = tokens.join(' ');
 
     // 5. Deduplicate multiple spaces

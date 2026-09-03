@@ -3,6 +3,7 @@ import { motion, AnimatePresence, PanInfo } from 'motion/react';
 import { X } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import { useBackSurface } from '../../utils/backSurface';
+import { motionDurations, motionEasings, motionSprings, sheetSizes, SheetSize, shouldDismissSheet } from '../../styles/motion';
 
 interface BottomSheetProps {
   isOpen: boolean;
@@ -10,7 +11,8 @@ interface BottomSheetProps {
   title?: React.ReactNode;
   subtitle?: string;
   children: React.ReactNode;
-  maxHeight?: string; // e.g. 'max-h-[85vh]'
+  maxHeight?: string; // legacy override, e.g. 'max-h-[85vh]'
+  size?: SheetSize; // preferred: action | form | review | full
   showCloseButton?: boolean;
   /** Stable identity for the back-surface registry (must be unique per usage site). */
   surfaceId?: string;
@@ -46,7 +48,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   title,
   subtitle,
   children,
-  maxHeight = 'max-h-[85vh]',
+  maxHeight,
+  size = 'review',
   showCloseButton = true,
   surfaceId,
 }) => {
@@ -73,12 +76,14 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   }, [isOpen]);
 
   const handleDragEnd = (_: unknown, info: PanInfo) => {
-    // If dragged down with velocity or more than 100px
-    if (info.offset.y > 100 || info.velocity.y > 500) {
+    // Velocity-aware dismissal shared via motion system
+    if (shouldDismissSheet(info.offset.y, info.velocity.y)) {
       triggerHaptic('light');
       onClose();
     }
   };
+
+  const resolvedHeight = maxHeight ?? sheetSizes[size];
 
   return (
     <AnimatePresence>
@@ -88,18 +93,21 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         <div
           className="fixed inset-0 z-50 flex items-end justify-center"
           style={{ paddingBottom: keyboardInset > 0 ? keyboardInset : undefined }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={typeof title === 'string' ? title : 'Bottom sheet'}
         >
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
             onClick={() => {
               triggerHaptic('light');
               onClose();
             }}
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/60"
           />
 
           {/* Sheet Container */}
@@ -107,17 +115,17 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
-            transition={{ type: 'spring', damping: 30, stiffness: 350 }}
+            transition={motionSprings.sheet}
             drag="y"
             dragConstraints={{ top: 0 }}
-            dragElastic={{ top: 0.05, bottom: 0.5 }}
+            dragElastic={{ top: 0.04, bottom: 0.45 }}
             onDragEnd={handleDragEnd}
             style={keyboardInset > 0 ? { maxHeight: `calc(85vh - ${keyboardInset}px)` } : undefined}
-            className={`relative w-full max-w-md glass-elevated border-t border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-3xl shadow-2xl flex flex-col ${maxHeight} pb-safe z-10 transition-colors`}
+            className={`relative w-full max-w-md glass-elevated border-t border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-[28px] shadow-2xl flex flex-col ${resolvedHeight} pb-safe z-10 transition-colors`}
           >
             {/* Drag Handle Bar */}
-            <div className="pt-3 pb-2 flex justify-center cursor-grab active:cursor-grabbing shrink-0">
-              <div className="w-10 h-1 rounded-full bg-[var(--text-tertiary)]/40 hover:bg-[var(--text-tertiary)]/60 transition-colors" />
+            <div className="pt-2.5 pb-1.5 flex justify-center cursor-grab active:cursor-grabbing shrink-0 touch-none select-none" aria-hidden>
+              <div className="w-9 h-[5px] rounded-full bg-[var(--text-tertiary)]/35" />
             </div>
 
             {/* Header (if title exists) */}

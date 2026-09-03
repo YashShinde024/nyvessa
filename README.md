@@ -116,12 +116,38 @@ npm run build        # outputs to dist/
 ### Test Suites
 
 ```bash
-# Receipt parser fixture suite (17 scenarios: clean, blurry, dark, tilted,
-# thermal, GST, UPI screenshots, Hindi/Marathi mixed, duplicates, …)
+# Receipt parser fixture suite (clean, blurry, dark, tilted, thermal, GST,
+# UPI screenshots, Hindi/Marathi mixed, duplicates, OCR V3 golden dark
+# screenshots, confusion repairs, consensus, cross-field, transfer flags)
 npx tsx scripts/run-ocr-tests.ts
+
+# Payment direction + transfer-signal + OCR date-repair suite
+npx tsx scripts/run-direction-tests.ts
+
+# Region-first spatial suite (zones, prominence, box alignment)
+npx tsx scripts/run-region-tests.ts
 
 # UPI share-text parser regression suite
 npx tsx scripts/run-parser-tests.ts
+
+# Statement document pipeline (classifier, amounts, dates, row
+# reconstruction, balance-chain validation, Hindi/Marathi)
+npx tsx scripts/run-document-tests.ts
+
+# Balance invariants (paise integrity, transfer exclusion, ledger ops,
+# split rules, duplicate detector)
+npx tsx scripts/run-balance-tests.ts
+
+# Input validation (UPI IDs, UTR/references, amount-not-phone, save gates)
+npx tsx scripts/run-validation-tests.ts
+
+# Local notification pool (100 unique EN/HI/Hinglish) + scheduler rules
+# (6h gap, quiet hours, no-repeat-until-exhausted, fresh-install delay)
+npx tsx scripts/run-notification-tests.ts
+
+# Share-pipeline state (overlay machine, statement queue order, 120-row
+# intra-batch duplicates, phone/UTR reference rejection)
+npx tsx scripts/run-share-tests.ts
 ```
 
 ---

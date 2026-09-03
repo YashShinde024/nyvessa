@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
 import { useAppStore } from './store/useAppStore';
 import { useTransactionStore } from './store/useTransactionStore';
 import { initShareIntentListener, consumeNativePendingIntents } from './domain/parser/shareReceiver';
@@ -13,6 +12,7 @@ import { SettingsScreen } from './components/screens/SettingsScreen';
 import { ReviewModal } from './components/modals/ReviewModal';
 import { ManualAddModal } from './components/modals/ManualAddModal';
 import { TransactionDetailModal } from './components/modals/TransactionDetailModal';
+import { SplitBillModal } from './components/modals/SplitBillModal';
 import { SecurityLockScreen } from './components/security/SecurityLockScreen';
 import { PrivacyScreenCover } from './components/security/PrivacyScreenCover';
 import { OnboardingModal } from './components/modals/OnboardingModal';
@@ -25,6 +25,8 @@ import { AutoLockInterval } from './security/types';
 import { useTranslation } from './i18n/useTranslation';
 import { initGoogleOAuthRedirectHandler } from './domain/backup/googleDriveService';
 import { closeTopBackSurface, subscribeBackSurfaces, backSurfaceCount } from './utils/backSurface';
+import { NyvessaTransition } from './components/ui/Dialog';
+import { ensureNextNotification } from './domain/notifications/scheduler';
 
 export default function App() {
   const { t } = useTranslation();
@@ -36,8 +38,24 @@ export default function App() {
 
   const [isManualAddOpen, setIsManualAddOpen] = useState(false);
   const [manualAddType, setManualAddType] = useState<TransactionType>('expense');
+  const [isSplitBillOpen, setIsSplitBillOpen] = useState(false);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+
+  // Preserve per-tab scroll position across tab switches (screens unmount).
+  const scrollPositions = useRef<Partial<Record<string, number>>>({});
+  const activeTabRef = useRef(activeTab);
+  useEffect(() => {
+    const prev = activeTabRef.current;
+    if (prev !== activeTab) {
+      scrollPositions.current[prev] = window.scrollY;
+      activeTabRef.current = activeTab;
+      const saved = scrollPositions.current[activeTab] ?? 0;
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: saved, behavior: 'instant' as ScrollBehavior });
+      });
+    }
+  }, [activeTab]);
 
   // One-time startup: initial data load + share listener + OAuth redirect handler + auto-lock lifecycle
   useEffect(() => {
@@ -47,7 +65,14 @@ export default function App() {
     // Pull any share/OAuth payload MainActivity queued while the WebView was
     // loading (deterministic cold-start handoff — runs after both handlers
     // above are installed).
-    void consumeNativePendingIntents();
+    void consumeNativePendingIntents().catch((e) => {
+      if (import.meta.env.DEV) console.warn('Cold-start share drain failed:', e);
+    });
+    // Re-plan local money reminders (also re-arms them after a reboot, since
+    // the scheduler only keeps one pending notification at a time).
+    void ensureNextNotification({ appLang: useAppStore.getState().settings.language }).catch((e) => {
+      if (import.meta.env.DEV) console.warn('Notification re-arm failed:', e);
+    });
 
     return () => {
       cleanupShareListener();
@@ -99,7 +124,7 @@ export default function App() {
   useEffect(() => subscribeBackSurfaces(() => setRegistryDepth(backSurfaceCount())), []);
 
   const anySurfaceOpen =
-    isManualAddOpen || Boolean(selectedTransaction) || isOnboardingOpen || activeTab !== 'dashboard' || registryDepth > 0;
+    isManualAddOpen || isSplitBillOpen || Boolean(selectedTransaction) || isOnboardingOpen || activeTab !== 'dashboard' || registryDepth > 0;
   const backGuardArmed = useRef(false);
   const suppressNextPop = useRef(false);
   const prevSurfaceOpen = useRef(anySurfaceOpen);
@@ -139,6 +164,8 @@ export default function App() {
       }
       if (isManualAddOpen) {
         setIsManualAddOpen(false);
+      } else if (isSplitBillOpen) {
+        setIsSplitBillOpen(false);
       } else if (selectedTransaction) {
         setSelectedTransaction(null);
       } else if (isOnboardingOpen) {
@@ -154,6 +181,8 @@ export default function App() {
         if (closeTopBackSurface()) return;
         if (isManualAddOpen) {
           setIsManualAddOpen(false);
+        } else if (isSplitBillOpen) {
+          setIsSplitBillOpen(false);
         } else if (selectedTransaction) {
           setSelectedTransaction(null);
         } else if (isOnboardingOpen) {
@@ -170,7 +199,7 @@ export default function App() {
       window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isManualAddOpen, selectedTransaction, isOnboardingOpen, activeTab, setActiveTab]);
+  }, [isManualAddOpen, isSplitBillOpen, selectedTransaction, isOnboardingOpen, activeTab, setActiveTab]);
 
   const handleOpenManualAdd = (type: TransactionType = 'expense') => {
     setManualAddType(type);
@@ -197,20 +226,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen relative bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased selection:bg-[var(--color-accent-muted)] selection:text-[var(--text-primary)] transition-colors duration-200 overflow-x-hidden">
-      {/* Deep Environment Ambient Lighting Elements (Layer 0) */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 opacity-[var(--ambient-opacity,0.5)]">
-        <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-[var(--color-accent)] opacity-[0.06] blur-3xl" />
-        <div className="absolute top-1/3 -left-32 w-80 h-80 rounded-full bg-[var(--color-accent)] opacity-[0.04] blur-3xl" />
+      {/* Single restrained ambient wash (Layer 0) — no heavy blurs, transform-free */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 opacity-[var(--ambient-opacity,0.5)]" aria-hidden>
+        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-[var(--color-accent)] opacity-[0.05]" />
       </div>
-
-      {/* Subtle Grain Texture for Premium Nyvessa feel */}
-      <div
-        className="fixed inset-0 pointer-events-none z-0 opacity-[0.02] dark:opacity-[0.035]"
-        style={{
-          backgroundImage: "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E\")",
-          backgroundRepeat: 'repeat'
-        }}
-      />
 
       {/* Top Header */}
       <Header
@@ -219,19 +238,15 @@ export default function App() {
       />
 
       {/* Main View Area — bottom padding clears the floating nav + gesture inset.
-          Each tab mounts with a short transform/opacity entrance (no exit) so
-          navigation feels connected without delaying the switch. */}
+          Tab switches use the shared NyvessaTransition (fast fade+rise, no exit
+          flash). Scroll position is preserved per tab via native scroll. */}
       <main className="relative z-10 max-w-md mx-auto pt-2" style={{ paddingBottom: 'calc(96px + var(--safe-bottom))' }}>
-        <motion.div
-          key={activeTab}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, ease: [0.22, 0.68, 0.3, 1] }}
-        >
+        <NyvessaTransition tabKey={activeTab}>
           {activeTab === 'dashboard' && (
             <DashboardScreen
               onOpenCapture={() => setActiveTab('capture')}
-              onOpenManualAdd={() => handleOpenManualAdd('expense')}
+              onOpenManualAdd={handleOpenManualAdd}
+              onOpenSplit={() => setIsSplitBillOpen(true)}
               onSelectTransaction={(tx) => setSelectedTransaction(tx)}
             />
           )}
@@ -253,7 +268,7 @@ export default function App() {
           {activeTab === 'insights' && <InsightsScreen />}
 
           {activeTab === 'settings' && <SettingsScreen />}
-        </motion.div>
+        </NyvessaTransition>
       </main>
 
       {/* Persistent Floating Glass Dock */}
@@ -271,6 +286,11 @@ export default function App() {
       <TransactionDetailModal
         transaction={selectedTransaction}
         onClose={() => setSelectedTransaction(null)}
+      />
+
+      <SplitBillModal
+        isOpen={isSplitBillOpen}
+        onClose={() => setIsSplitBillOpen(false)}
       />
 
       {/* Recent-Apps Background Privacy Shield */}
