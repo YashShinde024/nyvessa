@@ -45,7 +45,7 @@ export const DeleteDataConfirmModal: React.FC<DeleteDataConfirmModalProps> = ({ 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xl animate-in fade-in duration-150" style={{ paddingTop: 'max(16px, var(--safe-top))', paddingBottom: 'max(16px, var(--safe-bottom))' }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto bg-slate-950/70 backdrop-blur-xl animate-in fade-in duration-150" style={{ paddingTop: 'max(16px, var(--safe-top))', paddingBottom: 'max(16px, var(--safe-bottom))' }}>
       <div className="w-full max-w-sm glass-elevated rounded-3xl p-6 space-y-5 text-center relative border border-rose-500/20 shadow-2xl">
         <button
           type="button"

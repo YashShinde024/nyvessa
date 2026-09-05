@@ -43,7 +43,11 @@ export const pressScale = {
   icon: 0.9,
 } as const;
 
-/** Sheet sizes — use per content, never one generic size. */
+/**
+ * Sheet size keys. The vh classes below are display hints only — real
+ * max-heights come from sheetMetrics.computeSheetMaxHeight (px, visual
+ * viewport, keyboard-aware). Kept for backwards-compatible imports.
+ */
 export const sheetSizes = {
   action: 'max-h-[42vh]',
   form: 'max-h-[68vh]',

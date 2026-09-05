@@ -1,6 +1,7 @@
 import type { FinanceAnalysisResult } from './types';
 import type { Transaction } from '../types';
 import { toPaise } from '../utils/money';
+import { localDateISO, localDatePlusDays } from '../utils/dates';
 
 /**
  * Money Pulse (Phase 9) — 0–3 short home insights from REAL local data.
@@ -14,9 +15,7 @@ export interface PulseItem {
 }
 
 function isoDaysAgo(ref: Date, n: number): string {
-  const d = new Date(ref);
-  d.setDate(d.getDate() - n);
-  return d.toISOString().split('T')[0];
+  return localDatePlusDays(ref, -n);
 }
 
 function weekSpendPaise(txs: Transaction[], start: string, end: string): number {
@@ -39,7 +38,7 @@ export function buildMoneyPulse(
   const out: PulseItem[] = [];
   const txs = transactions || [];
   if (txs.length === 0) return out;
-  const today = referenceDate.toISOString().split('T')[0];
+  const today = localDateISO(referenceDate);
 
   // 1. Week-over-week spending (needs both weeks non-trivial).
   const thisW = weekSpendPaise(txs, isoDaysAgo(referenceDate, 6), today);

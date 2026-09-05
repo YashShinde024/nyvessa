@@ -27,8 +27,10 @@ export interface OcrFixture {
     tax?: number;
     discount?: number;
     unknownTotal?: boolean;
-    /** Golden-field assertions (OCR V3): direction, doc type, transfer flag. */
-    direction?: 'income' | 'expense';
+    /** Golden-field assertions (OCR V3): direction, doc type, transfer flag.
+     * 'unknown' is a valid expectation: bare success banners carry no actor
+     * evidence and must force Review confirmation. */
+    direction?: 'income' | 'expense' | 'unknown';
     docType?: 'receipt' | 'payment_screenshot' | 'document';
     transferSuspected?: boolean;
     /** Assert merchant confidence was penalized below this ceiling. */
@@ -438,7 +440,7 @@ UPI Ref 882233445566
       date: '2026-08-18',
       paymentMethod: 'UPI',
       referenceNumber: '882233445566',
-      direction: 'expense',
+      direction: 'unknown',
       docType: 'payment_screenshot',
     },
   },
@@ -501,7 +503,7 @@ UTR 998877665544
       amount: 5000,
       date: '2026-08-20',
       referenceNumber: '998877665544',
-      direction: 'expense',
+      direction: 'unknown',
       docType: 'payment_screenshot',
       transferSuspected: true,
     },
@@ -548,6 +550,61 @@ Ref: 9876543210
       amount: 450,
       merchant: 'Sharma Stores',
       date: '2026-08-18',
+    },
+  },
+  {
+    id: 'v3_phonepe_paid_merchant',
+    name: 'App-specific merchant form: Paid <name> on <date>',
+    scenario: 'screenshot-app',
+    rawOcrText: `Payment Successful
+Paid Swiggy
+on 18 Aug 2026, 08:15 PM
+₹349.00
+PhonePe
+UTR 412309874120`,
+    expected: {
+      amount: 349,
+      merchant: 'Swiggy',
+      date: '2026-08-18',
+      time: '20:15',
+      referenceNumber: '412309874120',
+      docType: 'payment_screenshot',
+    },
+  },
+  {
+    id: 'v3_hinglish_ko_bheje',
+    name: 'Hinglish dative merchant + expense direction',
+    scenario: 'screenshot-hinglish',
+    rawOcrText: `Payment Successful
+Rahul ko ₹500 bheje
+UPI Ref 998877665500
+19/08/2026`,
+    expected: {
+      amount: 500,
+      merchant: 'Rahul',
+      date: '2026-08-19',
+      referenceNumber: '998877665500',
+      direction: 'expense',
+      docType: 'payment_screenshot',
+    },
+  },
+  {
+    id: 'v3_collected_from_income',
+    name: 'UPI collect completion names sender, resolves income',
+    scenario: 'screenshot-app',
+    rawOcrText: `Payment Successful
+Collected from Priya Sharma
+₹1,200.00
+BHIM UPI
+Ref 778899001122
+20/08/2026`,
+    expected: {
+      amount: 1200,
+      merchant: 'Priya Sharma',
+      date: '2026-08-20',
+      referenceNumber: '778899001122',
+      direction: 'income',
+      docType: 'payment_screenshot',
     },
   },
 ];

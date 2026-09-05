@@ -31,6 +31,7 @@ import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
 import { AccountRepository } from '../../database/repositories/AccountRepository';
 import { triggerHaptic } from '../../utils/haptics';
+import { useSheetMetrics } from '../../utils/sheetMetrics';
 import { APP_CONFIG } from '../../constants/appConfig';
 import { PhotoCropperModal } from '../ui/PhotoCropperModal';
 import { PinSetupModal } from '../security/PinSetupModal';
@@ -61,25 +62,10 @@ interface OnboardingModalProps {
 const DRAFT_KEY_V2 = 'nyvessa_onboarding_draft_v2';
 const DRAFT_KEY_V1 = 'nyvessa_onboarding_draft_v1';
 
-/** Keyboard-aware bottom lift (mirrors BottomSheet behavior for IME overlap). */
+/** Keyboard-aware bottom lift — SINGLE shared visual-viewport hook (Phase 8). */
 function useKeyboardInset(enabled: boolean): number {
-  const [inset, setInset] = useState(0);
-  useEffect(() => {
-    if (!enabled || typeof window === 'undefined' || !window.visualViewport) return;
-    const vv = window.visualViewport;
-    const update = () => {
-      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      setInset(Math.round(kb));
-    };
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
-    };
-  }, [enabled]);
-  return inset;
+  const { keyboardInset } = useSheetMetrics(enabled);
+  return keyboardInset;
 }
 
 export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComplete }) => {
@@ -462,7 +448,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
       {/* Flowing Nyvessa Dynamic Wave Background */}
       <FlowingWaveBackground step={step} />
 
-      <div className="relative w-full max-w-sm glass-elevated rounded-3xl p-6 sm:p-7 shadow-2xl border border-[var(--border-glass)] overflow-hidden min-h-[480px] max-h-full overflow-y-auto flex flex-col justify-between z-10">
+      <div className="relative w-full max-w-sm glass-elevated rounded-3xl p-6 sm:p-7 shadow-2xl border border-[var(--border-glass)] overflow-hidden min-h-[min(480px,100%)] max-h-full overflow-y-auto flex flex-col justify-between z-10">
         {/* Subtle segmented progress — position only, never "Step N of 15" */}
         {!isTransitioningHome && (
           <div className="space-y-3 mb-2">
@@ -1224,9 +1210,20 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
 
       {/* Currency Selection Bottom Sheet */}
       {isCurrencySheetOpen && (
-        <div className="fixed inset-0 z-dialog flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-md" style={{ paddingTop: 'max(0px, var(--safe-top))', paddingBottom: 'max(0px, var(--safe-bottom))' }}>
-          <div className="w-full max-w-sm glass-elevated rounded-t-3xl sm:rounded-3xl p-5 pb-safe shadow-2xl border border-[var(--border-glass)] space-y-4 max-h-[80vh] flex flex-col">
-            <div className="flex items-center justify-between">
+        <div
+          className="fixed inset-0 z-dialog flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select currency"
+          // IME lift: single subtraction via keyboardInset — never with a
+          // viewport-derived max-height (Phase 8: no double subtraction).
+          style={{
+            paddingTop: 'max(0px, var(--safe-top))',
+            paddingBottom: `max(0px, calc(var(--safe-bottom) + ${keyboardInset}px))`,
+          }}
+        >
+          <div className="w-full max-w-sm glass-elevated rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-[var(--border-glass)] space-y-4 max-h-full min-h-0 flex flex-col">
+            <div className="flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-[var(--text-primary)]">
                   Select Currency
@@ -1298,8 +1295,14 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
 
       {/* Embedded Legal Document Viewer Modal */}
       {viewingLegalDoc && (
-        <div className="fixed inset-0 z-dialog flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xl" style={{ paddingTop: 'max(16px, var(--safe-top))', paddingBottom: 'max(16px, var(--safe-bottom))' }}>
-          <div className="relative w-full max-w-md glass-elevated rounded-3xl p-6 shadow-2xl border border-white/10 space-y-4 max-h-[85vh] flex flex-col">
+        <div
+          className="fixed inset-0 z-dialog flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xl overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label={viewingLegalDoc === 'terms' ? 'Terms of Use' : 'Privacy Policy'}
+          style={{ paddingTop: 'max(16px, var(--safe-top))', paddingBottom: 'max(16px, var(--safe-bottom))' }}
+        >
+          <div className="relative w-full max-w-md my-auto glass-elevated rounded-3xl p-6 shadow-2xl border border-white/10 space-y-4 max-h-full flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-3">
               <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100">
                 {viewingLegalDoc === 'terms' ? 'Terms of Use' : 'Privacy Policy'}

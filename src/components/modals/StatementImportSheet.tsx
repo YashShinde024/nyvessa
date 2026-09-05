@@ -425,7 +425,7 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
           ? 'Parsing & categorizing...'
           : `${currentFile?.name || 'Statement'} (${summary.totalFound} items)`
       }
-      maxHeight="max-h-[92vh]"
+      size="full"
     >
       {/* STEP 1: UPLOAD & FORMAT SELECTION */}
       {step === 'upload' && (

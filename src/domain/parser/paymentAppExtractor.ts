@@ -40,7 +40,7 @@ const KNOWN_BANKS: Array<{ name: string; patterns: RegExp[] }> = [
 
 export function extractPaymentAppAndBank(text: string): PaymentAppExtractionResult {
   if (!text) {
-    return { paymentMethod: 'UPI' };
+    return { paymentMethod: 'Other' };
   }
 
   let paymentApp: string | undefined;
@@ -71,8 +71,9 @@ export function extractPaymentAppAndBank(text: string): PaymentAppExtractionResu
     }
   }
 
-  // Determine PaymentMethod
-  let paymentMethod: PaymentMethod = 'UPI';
+  // Determine PaymentMethod. Unknown rail → 'Other': never silently label
+  // unknown payment activity as UPI (Review shows an editable selector).
+  let paymentMethod: PaymentMethod = 'Other';
   const lower = text.toLowerCase();
   if (lower.includes('credit card') || lower.includes('card ending')) {
     paymentMethod = 'Card';

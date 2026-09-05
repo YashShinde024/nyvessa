@@ -340,7 +340,7 @@ export class BackupService {
               t.subcategoryId || null,
               t.accountId,
               t.toAccountId || null,
-              t.paymentMethod || 'UPI',
+              t.paymentMethod || 'Other',
               t.date,
               t.time || '12:00',
               t.timestamp || Date.now(),

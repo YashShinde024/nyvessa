@@ -19,6 +19,7 @@ import {
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
 import { PaymentMethod, TransactionType } from '../../types';
+import { localDateISO, localDatePlusDays, localTimeHM } from '../../utils/dates';
 import { BottomSheet } from '../ui/BottomSheet';
 import { CategoryPickerSheet } from '../selectors/CategoryPickerSheet';
 import { AccountPickerSheet } from '../selectors/AccountPickerSheet';
@@ -50,9 +51,9 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
   const [accountId, setAccountId] = useState<string>(accounts[0]?.id || 'acc_hdfc');
   const [toAccountId, setToAccountId] = useState<string>(accounts[1]?.id || 'acc_icici_cc');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
-  const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(localDateISO());
   const [time, setTime] = useState<string>(
-    `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`
+    localTimeHM()
   );
   const [notes, setNotes] = useState<string>('');
   const [referenceNumber, setReferenceNumber] = useState<string>('');
@@ -116,9 +117,9 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
       setType(initialType);
       setAmount('');
       setMerchant('');
-      setDate(new Date().toISOString().split('T')[0]);
+      setDate(localDateISO());
       setTime(
-        `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`
+        localTimeHM()
       );
       setNotes('');
       setReferenceNumber('');
@@ -241,10 +242,8 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
   };
 
   const formattedDateLabel = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const yesterdayDate = new Date();
-    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-    const yesterdayStr = yesterdayDate.toISOString().split('T')[0];
+    const todayStr = localDateISO();
+    const yesterdayStr = localDatePlusDays(new Date(), -1);
 
     if (date === todayStr) return 'Today';
     if (date === yesterdayStr) return 'Yesterday';
@@ -351,8 +350,8 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                 onChange={(e) => handleMerchantChange(e.target.value)}
                 autoComplete="off"
                 autoCapitalize="words"
-                autoCorrect="off"
-                spellCheck={false}
+                autoCorrect="on"
+                spellCheck={true}
                 enterKeyHint="next"
                 aria-label="Merchant or source"
                 placeholder={type === 'income' ? 'Source (e.g. Salary, Client payout...)' : 'Merchant (e.g. Swiggy, Uber, Groceries...)'}

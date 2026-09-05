@@ -188,8 +188,8 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
           </div>
         </div>
 
-        {/* Actions */}
-        <div className="pt-2 flex gap-2">
+        {/* Actions — sticky so Apply never hides behind the IME (Phase 8) */}
+        <div className="sticky bottom-0 -mx-5 px-5 pt-3 pb-safe bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent flex gap-2">
           {activeCount > 0 && (
             <button
               type="button"

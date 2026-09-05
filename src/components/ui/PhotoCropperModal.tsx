@@ -84,6 +84,7 @@ async function normalizeOrientation(dataUrl: string): Promise<string> {
  */
 export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, imageSrc, onClose, onCropComplete }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const pointers = useRef(new Map<number, Point>());
   const panStart = useRef<{ point: Point; offset: Point } | null>(null);
@@ -95,6 +96,25 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, im
   const [preview, setPreview] = useState<string | null>(null);
   /** EXIF-normalized working image (null while preparing / on fallback). */
   const [workingSrc, setWorkingSrc] = useState<string | null>(null);
+  /**
+   * On-screen crop-square size. Landscape / short viewports get less than
+   * 280px of vertical space, so the circle shrinks instead of clipping
+   * (Phase 8). All gesture + crop math runs on this measured pixel size.
+   */
+  const [cropPx, setCropPx] = useState(CROP_SIZE);
+
+  useEffect(() => {
+    if (!isOpen || preview) return;
+    const stage = stageRef.current;
+    if (!stage || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const h = entries[0]?.contentRect.height ?? CROP_SIZE;
+      const w = entries[0]?.contentRect.width ?? CROP_SIZE;
+      setCropPx(Math.max(160, Math.min(CROP_SIZE, Math.floor(Math.min(h, w)))));
+    });
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, [isOpen, preview, workingSrc]);
 
   // Normalize orientation once per source image. The <img> below and the
   // crop math then operate on identical, correctly-oriented pixels.
@@ -118,14 +138,14 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, im
 
   const baseScale = useMemo(() => {
     if (!naturalSize.width || !naturalSize.height) return 1;
-    return Math.max(CROP_SIZE / naturalSize.width, CROP_SIZE / naturalSize.height);
-  }, [naturalSize]);
+    return Math.max(cropPx / naturalSize.width, cropPx / naturalSize.height);
+  }, [naturalSize, cropPx]);
 
   const clampOffset = (next: Point, candidateZoom = zoom): Point => {
     const renderedWidth = naturalSize.width * baseScale * candidateZoom;
     const renderedHeight = naturalSize.height * baseScale * candidateZoom;
-    const maxX = Math.max(0, (renderedWidth - CROP_SIZE) / 2);
-    const maxY = Math.max(0, (renderedHeight - CROP_SIZE) / 2);
+    const maxX = Math.max(0, (renderedWidth - cropPx) / 2);
+    const maxY = Math.max(0, (renderedHeight - cropPx) / 2);
     return { x: Math.max(-maxX, Math.min(maxX, next.x)), y: Math.max(-maxY, Math.min(maxY, next.y)) };
   };
 
@@ -149,8 +169,8 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, im
       // Keep the point beneath the gesture centre stable while zooming.
       if (!center) return clampOffset(current, clampedZoom);
       const ratio = clampedZoom / zoom;
-      const relative = { x: center.x - CROP_SIZE / 2 - current.x, y: center.y - CROP_SIZE / 2 - current.y };
-      return clampOffset({ x: center.x - CROP_SIZE / 2 - relative.x * ratio, y: center.y - CROP_SIZE / 2 - relative.y * ratio }, clampedZoom);
+      const relative = { x: center.x - cropPx / 2 - current.x, y: center.y - cropPx / 2 - current.y };
+      return clampOffset({ x: center.x - cropPx / 2 - relative.x * ratio, y: center.y - cropPx / 2 - relative.y * ratio }, clampedZoom);
     });
   };
 
@@ -218,7 +238,7 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, im
     const image = imageRef.current;
     if (!image || !naturalSize.width || !naturalSize.height) return;
     const sourceScale = baseScale * zoom;
-    const sourceCropSize = CROP_SIZE / sourceScale;
+    const sourceCropSize = cropPx / sourceScale;
     const sx = naturalSize.width / 2 - sourceCropSize / 2 - offset.x / sourceScale;
     const sy = naturalSize.height / 2 - sourceCropSize / 2 - offset.y / sourceScale;
     const size = Math.min(2048, Math.max(640, Math.round(sourceCropSize)));
@@ -245,17 +265,17 @@ export const PhotoCropperModal: React.FC<PhotoCropperModalProps> = ({ isOpen, im
         <button type="button" onClick={onClose} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-white/80" aria-label="Cancel crop"><X className="h-5 w-5" /></button>
       </header>
 
-      <div className="flex flex-1 items-center justify-center px-4">
+      <div ref={stageRef} className="flex flex-1 min-h-0 items-center justify-center px-4">
         {preview ? (
-          <div className="text-center"><img src={preview} alt="Avatar crop preview" className="h-[280px] w-[280px] rounded-full object-cover shadow-2xl" /><p className="mt-4 text-sm text-white/70">Preview looks good?</p></div>
+          <div className="text-center"><img src={preview} alt="Avatar crop preview" style={{ width: CROP_SIZE, height: CROP_SIZE }} className="rounded-full object-cover shadow-2xl" /><p className="mt-4 text-sm text-white/70">Preview looks good?</p></div>
         ) : !workingSrc ? (
           <div className="text-center" role="status" aria-label="Preparing photo">
-            <div className="h-[280px] w-[280px] rounded-full bg-white/5 animate-pulse" />
+            <div style={{ width: cropPx, height: cropPx }} className="rounded-full bg-white/5 animate-pulse" />
             <p className="mt-4 text-sm text-white/70">Preparing photo…</p>
           </div>
         ) : (
-          <div ref={viewportRef} className="relative h-[280px] w-[280px] overflow-hidden rounded-full bg-black shadow-2xl ring-2 ring-white/70" style={{ touchAction: 'none' }} onPointerDown={beginGesture} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
-            <img ref={imageRef} src={workingSrc} alt="Photo to crop" draggable={false} onLoad={(event) => setNaturalSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="absolute left-1/2 top-1/2 max-w-none select-none pointer-events-none" style={{ width: renderedWidth || CROP_SIZE, height: renderedHeight || CROP_SIZE, transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${zoom})`, transformOrigin: 'center' }} />
+          <div ref={viewportRef} className="relative overflow-hidden rounded-full bg-black shadow-2xl ring-2 ring-white/70" style={{ width: cropPx, height: cropPx, touchAction: 'none' }} onPointerDown={beginGesture} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
+            <img ref={imageRef} src={workingSrc} alt="Photo to crop" draggable={false} onLoad={(event) => setNaturalSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="absolute left-1/2 top-1/2 max-w-none select-none pointer-events-none" style={{ width: renderedWidth || cropPx, height: renderedHeight || cropPx, transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${zoom})`, transformOrigin: 'center' }} />
             <div className="pointer-events-none absolute inset-0 rounded-full border border-white/60" />
             <div className="pointer-events-none absolute inset-8 rounded-full border border-dashed border-white/25" />
           </div>

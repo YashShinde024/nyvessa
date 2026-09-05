@@ -12,6 +12,7 @@
 import { normalizeOcrText } from './ocrNormalizer';
 import { normalizeMerchantCandidate } from './merchantDictionary';
 import { reasonDirection } from '../direction/directionReasoner';
+import { detectPaymentApp, INDIC_MERCHANT_ANCHORS } from './appProfiles';
 import { extractReferenceNumber } from '../parser/referenceExtractor';
 import { extractUpiId } from '../parser/upiIdExtractor';
 import { alignSpatialsToNormalized } from './regions';
@@ -387,13 +388,25 @@ const MERCHANT_DISQUALIFIER_WORDS =
   /\b(?:INVOICE|TAX|BILL|DATE|GSTIN|GST|TABLE|CASHIER|GUEST|ORDER|RECEIPT|SUB\s?TOTAL|TOTAL|AMOUNT|AMT|QTY|ITEM|ITEMS|THANK|VISIT|FSSAI|TERMINAL|SERVER|MANAGER|CUST|CUSTOMER|MRP|SALE|SOLD|PAID|UPI|REF|TXN|VISA|MASTERCARD|CHANGE|CASH|CARD|PHONE|MOB|TEL|ADDRESS|BRANCH|IFSC|MICR|PAYMENT|SUCCESSFUL|SUCCESS|TRANSACTION|DEBITED|CREDITED|DELIVERED|PVT|LTD|LIMITED|LLP)\b/gi;
 
 /** Payment screenshots name the counterparty beside an explicit semantic
- * anchor, which is stronger evidence than a generic top-of-receipt line. */
-function extractPaymentScreenshotMerchant(lines: string[]): FieldResult<string> {
+ * anchor, which is stronger evidence than a generic top-of-receipt line.
+ * App profiles contribute ADDITIONAL anchor spellings (recall only); the
+ * generic anchors below always run too, and app identity never decides the
+ * value — a candidate still needs a real name to survive. */
+function extractPaymentScreenshotMerchant(lines: string[], appAnchors: RegExp[] = []): FieldResult<string> {
   const candidates: Array<{ value: string; confidence: number }> = [];
+  const anchorRes: RegExp[] = [
+    /\b(?:PAID\s+TO|SENT\s+TO|RECEIVED\s+FROM|COLLECTED\s+FROM|FROM|TO)\s+(.{2,70})/i,
+    // Handles compact UPI copy: "Paid ₹185 to Uber India".
+    /\bPAID\s+(?:₹|RS\.?|INR)?\s*[\d,.]+\s+TO\s+(.{2,70})/i,
+    ...appAnchors,
+    ...INDIC_MERCHANT_ANCHORS,
+  ];
   for (const line of lines) {
-    const match = line.match(/\b(?:PAID\s+TO|SENT\s+TO|RECEIVED\s+FROM|FROM|TO)\s+(.{2,70})/i)
-      // Handles compact UPI copy: "Paid ₹185 to Uber India".
-      || line.match(/\bPAID\s+(?:₹|RS\.?|INR)?\s*[\d,.]+\s+TO\s+(.{2,70})/i);
+    let match: RegExpMatchArray | null = null;
+    for (const re of anchorRes) {
+      match = line.match(re);
+      if (match?.[1]) break;
+    }
     if (!match?.[1]) continue;
     const value = match[1]
       .replace(/\b(?:UPI|UTR|TXN|TRANSACTION|REF(?:ERENCE)?|ON|AT)\b.*$/i, '')
@@ -517,59 +530,18 @@ function extractGstin(lines: string[]): FieldResult<string> {
 
 // ---------------- Payment direction ----------------
 //
-// Explicit transaction-direction semantics for payment screenshots.
-// Ordered: strong income signals first, then strong expense signals,
-// then weak standalone RECEIVED, defaulting to expense (store receipts
-// are purchases). Exclusion guards stop "NO REFUND" policy footers
-// from flipping a purchase into income.
-
-const INCOME_DIRECTION_PATTERNS: RegExp[] = [
-  /\bRECEIVED\s+FROM\b/i,
-  /\bMONEY\s+RECEIVED\b/i,
-  /\bAMOUNT\s+CREDITED\b/i,
-  /\bCREDITED\b/i,
-  /\bCASHBACK\b/i,
-  /प्राप्त/,
-  /पैसे\s+मिले/,
-  /paise\s+mile/i,
-  /paisa\s+mil[a-z]*/i,
-  /paisa\s+aay[a-z]*/i,
-  /receive\s+hua/i,
-];
-
-const EXPENSE_DIRECTION_PATTERNS: RegExp[] = [
-  /\bPAID\s+TO\b/i,
-  /\bSENT\s+TO\b/i,
-  /\bMONEY\s+SENT\b/i,
-  /\bAMOUNT\s+DEBITED\b/i,
-  /\bHAS\s+BEEN\s+DEBITED\b/i,
-  /\bDEBITED\b/i,
-  // NOTE: bare "PAYMENT SUCCESSFUL" / "TRANSACTION SUCCESSFUL" / "PAID" /
-  // "SENT" alone carry no actor evidence and MUST NOT decide direction.
-  // They resolve to 'unknown' via detectPaymentDirection fallback.
-  /\bPAID\s+(?:₹|RS\.?|INR)?\s*[\d,]+\s+TO\b/i,
-  /\bPAYMENT\s+OF\b/i,
-  /\bSPENT\b/i,
-  // Bare "भुगतान सफल" alone is ambiguous (same as "Payment successful").
-  // Expense only when actor evidence (भेजे/भेजा/PAID TO) is present.
-  /पैसे\s*भेजे/,
-  /भेजा/,
-  /paisa\s+bhej[a-z]*/i,
-  /paise\s+bhej[a-z]*/i,
-];
-
-const REFUND_EXCLUSION = /\bNO\s+REFUNDS?\b|\bNON[-\s]?REFUNDABLE\b|\bNO\s+RETURNS?\b/i;
+// Single authority: domain/direction/directionReasoner.ts. This module keeps
+// only a thin adapter (legacy return shape has no 'transfer': a transfer
+// verdict maps to 'unknown' so Review forces confirmation instead of
+// persisting a one-legged transfer).
 
 /** Deterministic direction suggestion. Review UI remains the authority.
  * Generic "Payment/Transaction successful" alone returns 'unknown' — it
  * carries no actor evidence and must force Review confirmation. */
 export function detectPaymentDirection(rawText: string): 'income' | 'expense' | 'unknown' {
-  const text = rawText || '';
-  if (INCOME_DIRECTION_PATTERNS.some((p) => p.test(text))) return 'income';
-  if (/\bREFUND(?:ED)?\b/i.test(text) && !REFUND_EXCLUSION.test(text)) return 'income';
-  if (EXPENSE_DIRECTION_PATTERNS.some((p) => p.test(text))) return 'expense';
-  if (/\bRECEIVED\b/i.test(text)) return 'unknown';
-  // No actor evidence: unknown, never a guessed expense/income.
+  const ev = reasonDirection(rawText || '');
+  if (ev.direction === 'income') return 'income';
+  if (ev.direction === 'expense') return 'expense';
   return 'unknown';
 }
 
@@ -749,7 +721,9 @@ export function parseReceipt(rawText: string, opts: ParseReceiptOptions = {}): P
     ? { value: discountCand[0].value, confidence: 0.6 }
     : { confidence: 0 };
 
-  const anchoredMerchant = sourceType === 'payment_screenshot' ? extractPaymentScreenshotMerchant(lines) : { confidence: 0 };
+  const anchoredMerchant = sourceType === 'payment_screenshot'
+    ? extractPaymentScreenshotMerchant(lines, detectPaymentApp(normalizedText).merchantAnchors)
+    : { confidence: 0 };
   const merchant = anchoredMerchant.value ? anchoredMerchant : extractReceiptMerchant(lines);
   const date = extractReceiptDate(lines);
   const time = extractReceiptTime(lines);

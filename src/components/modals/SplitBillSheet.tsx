@@ -271,8 +271,8 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
           </div>
         </div>
 
-        {/* Action */}
-        <div className="pt-2">
+        {/* Action — sticky so Confirm never hides behind the IME (Phase 8) */}
+        <div className="sticky bottom-0 -mx-5 px-5 pt-2 pb-safe bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent">
           <button
             type="button"
             disabled={!isValid}

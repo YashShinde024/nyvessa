@@ -7,13 +7,18 @@ android {
         applicationId "in.nyxen.nyvessa"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "0.2.0"
+        versionCode 3
+        versionName "0.3.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+        ndk {
+            // Prefer ARM64, drop x86 emulator ABIs: real devices only
+            // (Phase 2 — avoid unnecessary ABI bloat from the ORT fallback).
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
         }
     }
     buildTypes {
@@ -40,24 +45,14 @@ dependencies {
     def mlkitTextRecognition = project.findProperty('mlkitTextRecognition') ?: '16.0.1'
     implementation "com.google.mlkit:text-recognition:$mlkitTextRecognition"
     implementation "com.google.mlkit:text-recognition-devanagari:$mlkitTextRecognition"
-    // ---------------- Optional PaddleOCR fallback (ONNX Runtime) ----------------
-    // Deliberately NOT enabled yet: the fallback is wired optional-safe
-    // (PaddleOcrFallback.java loads ai.onnxruntime.* by reflection; without the
-    // AAR + models the hybrid router simply keeps the ML Kit result and reports
-    // fallbackStatus 'unavailable: <reason>'). Do NOT uncomment until the model
-    // packaging checklist in android/app/src/main/assets/ocr/README.md is done
-    // (measured APK delta, arm64 + armv7 ABI validation on a real device).
-    //
-    // Compatible version for this project (minSdk 24, AGP 8.13, Java 17):
-    //   implementation "com.microsoft.onnxruntime:onnxruntime-android:1.20.1"
-    // ORT Android 1.20.x requires minSdk 21+ (we are 24: OK), ships
-    // arm64-v8a + armeabi-v7a + x86_64 .so files (~15-25MB compressed delta;
-    // MEASURE, do not guess). PP-OCRv4 mobile models go in
-    // android/app/src/main/assets/ocr/ + ppocr_manifest.json (NEVER download
-    // models at runtime; default must work offline after install).
-    // if (project.findProperty('nyvessaOnnxFallback') == 'true') {
-    //     implementation "com.microsoft.onnxruntime:onnxruntime-android:1.20.1"
-    // }
+    // ---------------- PaddleOCR fallback (ONNX Runtime) — ACTIVE in v0.3 ----
+    // PP-OCRv4 mobile det/rec models are packaged under assets/ocr/ (see
+    // assets/ocr/README.md). PaddleOcrFallback.java loads ai.onnxruntime.*
+    // by reflection; if the .so files are missing on an exotic ABI it fails
+    // closed (fallbackStatus 'unavailable') and ML Kit remains the result.
+    // ORT 1.20.0: minSdk 21+ (project 24: OK), ships arm64-v8a + armeabi-v7a
+    // + x86_64. arm64-v8a required; x86_64 kept for emulator debugging.
+    implementation files('libs/onnxruntime-android-1.20.0.aar')
     implementation "androidx.exifinterface:exifinterface:1.3.7"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"

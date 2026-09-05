@@ -78,6 +78,15 @@ final class PaddleOcrFallback {
         String dictAsset;
         String detInput = "x";
         String recInput = "x";
+        /**
+         * Output classes of the recognition graph. Official PP-OCRv4 exports
+         * emit [1,T,C] with C = dict + 1 (blank) + 1 (space) = 6625 for
+         * ppocr_keys_v1 (6623 chars): blank at index 0, space as the LAST
+         * class. Defaults to dict+2, overridable via manifest "rec_classes".
+         */
+        int recClasses = -1;
+        /** True when the rec graph already ends in softmax (probabilities). */
+        boolean recOutputSoftmax = false;
     }
 
     /**
@@ -114,6 +123,14 @@ final class PaddleOcrFallback {
         String recInput = jsonString(manifest, "rec_input");
         if (detInput != null) s.detInput = detInput;
         if (recInput != null) s.recInput = recInput;
+        String classesStr = jsonString(manifest, "rec_classes");
+        if (classesStr != null) {
+            try {
+                s.recClasses = Integer.parseInt(classesStr.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        s.recOutputSoftmax = "true".equalsIgnoreCase(jsonString(manifest, "rec_output_softmax"));
         if (s.detModel == null || s.recModel == null || s.dictAsset == null) {
             s.reason = "manifest incomplete (need det_model, rec_model, dict)";
             return s;
@@ -183,7 +200,8 @@ final class PaddleOcrFallback {
                     float[] b = boxes.get(i);
                     Bitmap crop = cropClamped(frame, b);
                     if (crop == null) continue;
-                    RecResult rec = recognizeCrop(ort, recSession, status.recInput, crop, dict);
+                    RecResult rec = recognizeCrop(ort, recSession, status.recInput, crop, dict,
+                            status.recClasses, status.recOutputSoftmax);
                     crop.recycle();
                     if (rec == null || rec.text.isEmpty()) continue;
                     if (full.length() > 0) full.append('\n');
@@ -419,10 +437,12 @@ final class PaddleOcrFallback {
     private static final class RecResult {
         String text = "";
         float confidence = 0f;
+        String error = null;
     }
 
     private static RecResult recognizeCrop(OrtBridge ort, Object recSession, String inputName,
-                                           Bitmap crop, List<String> dict) throws Exception {
+                                           Bitmap crop, List<String> dict, int recClassesOverride,
+                                           boolean outputSoftmax) throws Exception {
         RecResult r = new RecResult();
         int w = crop.getWidth();
         int h = crop.getHeight();
@@ -435,9 +455,19 @@ final class PaddleOcrFallback {
             float[] input = bitmapToNchw(resized, rw, REC_HEIGHT);
             float[] logits = ort.runSingle(recSession, inputName, input, new long[]{1, 3, REC_HEIGHT, rw});
             if (logits == null || logits.length == 0) return r;
-            int classes = dict.size() + 1; // index 0 = CTC blank
+            // Class layout (PaddleOCR CTC export): 0 = blank, 1..dict = dict
+            // chars, LAST class = space. Official ch_PP-OCRv4 with
+            // ppocr_keys_v1: C = 6625 (dict 6623 + blank + space).
+            int classes = recClassesOverride > 0
+                    ? recClassesOverride
+                    : dict.size() + 2;
+            if (classes <= 1 || logits.length % classes != 0) {
+                // Shape mismatch: wrong model/dict pairing. Fail closed rather
+                // than decode garbage into the financial pipeline.
+                r.error = "class-mismatch";
+                return r;
+            }
             int steps = logits.length / classes;
-            if (steps <= 0) return r;
             StringBuilder sb = new StringBuilder();
             float sumMax = 0f;
             int kept = 0;
@@ -453,14 +483,20 @@ final class PaddleOcrFallback {
                     }
                 }
                 if (best != 0 && best != prev) {
-                    sb.append(dict.get(best - 1));
-                    // Softmax-free confidence proxy, clamped to a sane range.
-                    sumMax += Math.max(0f, Math.min(1f, (bestV + 3f) / 6f));
+                    if (best == classes - 1) {
+                        sb.append(' '); // trailing space class
+                    } else if (best - 1 < dict.size()) {
+                        sb.append(dict.get(best - 1));
+                    }
+                    // Confidence: probabilities when the graph ends in softmax
+                    // (official PP-OCR export), else a clamped logit proxy.
+                    float conf = outputSoftmax ? bestV : Math.max(0f, Math.min(1f, (bestV + 3f) / 6f));
+                    sumMax += Math.max(0f, Math.min(1f, conf));
                     kept++;
                 }
                 prev = best;
             }
-            r.text = sb.toString();
+            r.text = sb.toString().trim();
             r.confidence = kept == 0 ? 0f : sumMax / kept;
         } finally {
             resized.recycle();

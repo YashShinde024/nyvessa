@@ -23,6 +23,7 @@ import { Transaction } from '../../types';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
 import { formatINR, formatDate, formatTime } from '../../utils/formatters';
+import { localDateISO, localTimeHM } from '../../utils/dates';
 import { BottomSheet } from '../ui/BottomSheet';
 import { CategoryPickerSheet } from '../selectors/CategoryPickerSheet';
 import { triggerHaptic } from '../../utils/haptics';
@@ -137,10 +138,8 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
       setIsActionLoading(true);
       triggerHaptic('medium');
       const now = new Date();
-      const today = now.toISOString().split('T')[0];
-      const timeNow = `${String(now.getHours()).padStart(2, '0')}:${String(
-        now.getMinutes()
-      ).padStart(2, '0')}`;
+      const today = localDateISO(now);
+      const timeNow = localTimeHM(now);
 
       await addTransaction({
         amount: transaction.amount,
@@ -411,8 +410,8 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
             ) : null}
           </div>
 
-          {/* Action Controls */}
-          <div className="space-y-2 pt-1">
+          {/* Action Controls — sticky so Save/Actions never hide behind the IME (Phase 8) */}
+          <div className="sticky bottom-0 -mx-5 px-5 pt-3 pb-safe bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent space-y-2">
             {isEditing ? (
               <div className="grid grid-cols-2 gap-2">
                 <button

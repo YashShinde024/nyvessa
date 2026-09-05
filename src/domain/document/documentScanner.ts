@@ -36,6 +36,7 @@ import {
   StatementFileType,
 } from '../statement/types';
 import { suggestCategoryForTransaction } from '../parser/categorySuggester';
+import { localDateISO } from '../../utils/dates';
 import { getNativePlugin } from '../../native/nativeBridge';
 import { Filesystem } from '@capacitor/filesystem';
 import { PaymentMethod, TransactionType } from '../../types';
@@ -152,7 +153,7 @@ function toNormalizedTransaction(
     type: row.type as TransactionType,
     merchant: row.merchant || merchantRes || 'Unspecified Transaction',
     rawDescription: row.rawDescription,
-    date: row.date ?? new Date().toISOString().split('T')[0],
+    date: row.date ?? localDateISO(),
     time: row.time,
     timestamp: row.timestamp,
     isDateAmbiguous: row.isDateAmbiguous,

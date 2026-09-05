@@ -1,8 +1,16 @@
 import type { Database } from 'sql.js';
-import { migration_001, Migration } from './001_initial';
+import { migration_001 } from './001_initial';
+import { migration_002 } from './002_payment_method';
+
+export interface Migration {
+  version: number;
+  name: string;
+  up: (db: Database) => Promise<void> | void;
+}
 
 export const ALL_MIGRATIONS: Migration[] = [
   migration_001,
+  migration_002,
 ];
 
 export async function runMigrations(db: Database): Promise<void> {

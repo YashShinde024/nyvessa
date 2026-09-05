@@ -1,4 +1,5 @@
 import { ConfidenceLevel } from './types';
+import { localDateISO, localDatePlusDays, localTimeHM } from '../../utils/dates';
 
 export interface DateTimeExtractionResult {
   date: string; // YYYY-MM-DD
@@ -37,8 +38,8 @@ const MONTH_MAP: Record<string, string> = {
 
 export function extractDateTime(text: string): DateTimeExtractionResult {
   const now = new Date();
-  const defaultDateStr = now.toISOString().split('T')[0];
-  const defaultTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const defaultDateStr = localDateISO(now);
+  const defaultTimeStr = localTimeHM(now);
 
   if (!text) {
     return {
@@ -144,9 +145,7 @@ export function extractDateTime(text: string): DateTimeExtractionResult {
   if (!isDateDetected) {
     const lower = text.toLowerCase();
     if (lower.includes('yesterday')) {
-      const y = new Date(now);
-      y.setDate(y.getDate() - 1);
-      extractedDate = y.toISOString().split('T')[0];
+      extractedDate = localDatePlusDays(now, -1);
       isDateDetected = true;
       confidenceDate = 'medium';
     } else if (lower.includes('today')) {

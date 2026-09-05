@@ -17,7 +17,8 @@ export class MerchantNormalizer {
     if (!rawNarration || !rawNarration.trim()) {
       return {
         merchant: 'Unspecified Transaction',
-        paymentMethod: 'Bank',
+        // Unknown rail stays Unknown — never silently reported as UPI (Phase 6).
+        paymentMethod: 'Other',
         isTransferSuspect: false,
       };
     }
@@ -25,7 +26,9 @@ export class MerchantNormalizer {
     const raw = rawNarration.trim();
     let merchant = raw;
     let referenceNumber: string | undefined = undefined;
-    let paymentMethod: PaymentMethod = 'Bank';
+    // Statement rows are bank-rail by default, but any narration with no rail
+    // evidence must NOT become UPI. 'Other' until a pattern matches.
+    let paymentMethod: PaymentMethod = 'Other';
     let isTransferSuspect = false;
     let transferReason: string | undefined = undefined;
     let inferredType: TransactionType | undefined = currentType;

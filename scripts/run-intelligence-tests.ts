@@ -73,7 +73,7 @@ function tx(partial: Partial<Transaction> & { date: string; amount: number; type
   } as Transaction;
 }
 const accs: Account[] = [
-  { id: 'acc1', name: 'Main', type: 'bank', balance: 50000, balancePaise: 5000000, currency: 'INR', isActive: true, createdAt: 0, updatedAt: 0 },
+  { id: 'acc1', name: 'Main', type: 'bank', balance: 50000, balancePaise: 5000000, initialBalancePaise: 20000000, currency: 'INR', isActive: true, createdAt: 0, updatedAt: 0 },
 ];
 const cats: Category[] = [
   { id: 'cat_food', name: 'Food', icon: 'x', color: '#fff', type: 'expense', isDefault: true, subcategories: [], createdAt: 0 },
@@ -97,8 +97,15 @@ function summarySuite() {
   check('transfer-excluded-from-expense', s.expensePaise === 34900);
   check('range-excludes-august', s.transactionCount === 3, `got ${s.transactionCount}`);
   check('counts', s.expenseCount === 1 && s.incomeCount === 1);
-  check('closing', s.closingBalance === 50000);
-  check('opening', s.openingBalance === 50000 - (50000 - 349));
+  // Correct period accounting: opening = initial + pre-period legs,
+  // closing = opening + in-period legs. Never today's balance.
+  // initial 200000 − Aug expense 99999 = 100001 opening;
+  // 100001 + 50000 − 349 − 5000 (one-sided transfer leg) = 144652 closing.
+  check('closing', s.closingBalance === 144652, `got ${s.closingBalance}`);
+  check('closing-paise', s.closingBalancePaise === 14465200);
+  check('opening', s.openingBalance === 100001, `got ${s.openingBalance}`);
+  check('opening-paise', s.openingBalancePaise === 10000100);
+  check('close-minus-open-equals-flow-plus-edge', s.closingBalancePaise - s.openingBalancePaise === 4965100 - 500000);
   check('largest', s.largestTransaction?.merchant === 'Swiggy');
   check('savings-rate', s.savingsRate !== null && Math.abs(s.savingsRate - (50000 - 349) / 50000) < 1e-9);
   check('merchant-totals', s.merchantTotals.length === 1 && s.merchantTotals[0].merchant === 'Swiggy');
@@ -132,6 +139,128 @@ function summarySuite() {
     accs, cats, '2026-09-01', '2026-09-30'
   );
   check('refund-is-income', refund.income === 649 && refund.expense === 0);
+}
+
+// ---------------- Historical period accounting (Phase 5) ----------------
+function periodAccountingSuite() {
+  console.log('PeriodAccounting Suite:');
+  const A = (id: string, initialPaise: number, createdAt: number): Account => ({
+    id, name: id, type: 'bank', balance: 0, balancePaise: 0,
+    initialBalancePaise: initialPaise, currency: 'INR', isActive: true,
+    createdAt, updatedAt: createdAt,
+  });
+  const T = (date: string, amount: number, type: 'expense' | 'income' | 'transfer', accountId = 'a', extra: Partial<Transaction> = {}) =>
+    tx({ date, amount, type, accountId, ...extra });
+
+  // Past month, fully reconstructable ledger.
+  {
+    const accounts = [A('a', 1000000, 0)]; // ₹10,000 seed, ancient
+    const txs = [
+      T('2026-07-10', 2000, 'income'),
+      T('2026-07-11', 500, 'expense'),
+      T('2026-08-05', 300, 'expense'),
+      T('2026-08-20', 1000, 'income'),
+    ];
+    const aug = summarizePeriod(txs, accounts, cats, '2026-08-01', '2026-08-31');
+    check('past-opening', aug.openingBalance === 10000 + 2000 - 500, `got ${aug.openingBalance}`);
+    check('past-closing', aug.closingBalance === 10000 + 2000 - 500 + 1000 - 300, `got ${aug.closingBalance}`);
+    check('past-close-open-delta', aug.closingBalancePaise - aug.openingBalancePaise === 100000 - 30000);
+  }
+
+  // Future empty period: opening == closing == full history state.
+  {
+    const accounts = [A('a', 1000000, 0)];
+    const txs = [T('2026-07-10', 2000, 'income'), T('2026-07-11', 500, 'expense')];
+    const fut = summarizePeriod(txs, accounts, cats, '2027-01-01', '2027-01-31');
+    check('future-open', fut.openingBalance === 11500, `got ${fut.openingBalance}`);
+    check('future-flat', fut.closingBalance === fut.openingBalance && fut.transactionCount === 0);
+  }
+
+  // Transfers during period: two-legged neutrality (global unchanged).
+  {
+    const accounts = [A('a', 1000000, 0), A('b', 500000, 0)];
+    const txs = [T('2026-09-10', 3000, 'transfer', 'a', { toAccountId: 'b' })];
+    const s = summarizePeriod(txs, accounts, cats, '2026-09-01', '2026-09-30');
+    check('transfer-neutral', s.closingBalance === s.openingBalance, `open ${s.openingBalance} close ${s.closingBalance}`);
+    check('transfer-open-sums-seeds', s.openingBalance === 15000, `got ${s.openingBalance}`);
+    check('transfer-volume-tracked', s.transfer === 3000);
+  }
+
+  // Transfer before period moves money between accounts, not net worth.
+  {
+    const accounts = [A('a', 1000000, 0), A('b', 0, 0)];
+    const txs = [T('2026-08-10', 4000, 'transfer', 'a', { toAccountId: 'b' })];
+    const s = summarizePeriod(txs, accounts, cats, '2026-09-01', '2026-09-30');
+    check('transfer-before-neutral', s.openingBalance === 10000 && s.closingBalance === 10000, `got ${s.openingBalance}/${s.closingBalance}`);
+  }
+
+  // Income/expense before period shift opening, not in-period totals.
+  {
+    const accounts = [A('a', 0, 0)];
+    const txs = [
+      T('2026-08-01', 5000, 'income'),
+      T('2026-08-02', 1500, 'expense'),
+      T('2026-09-05', 200, 'expense'),
+    ];
+    const s = summarizePeriod(txs, accounts, cats, '2026-09-01', '2026-09-30');
+    check('before-shifts-opening', s.openingBalance === 3500, `got ${s.openingBalance}`);
+    check('before-closing', s.closingBalance === 3300, `got ${s.closingBalance}`);
+    check('before-period-count', s.transactionCount === 1);
+  }
+
+  // Edits: corrected amount recomputes both ends identically.
+  {
+    const accounts = [A('a', 1000000, 0)];
+    const mk = (amt: number) => summarizePeriod([T('2026-09-05', amt, 'expense')], accounts, cats, '2026-09-01', '2026-09-30');
+    check('edit-recomputes', mk(349).closingBalance - mk(999).closingBalance === 650);
+  }
+
+  // Deletions: removing a tx restores its legs.
+  {
+    const accounts = [A('a', 1000000, 0)];
+    const withTx = summarizePeriod([T('2026-09-05', 349, 'expense')], accounts, cats, '2026-09-01', '2026-09-30');
+    const withoutTx = summarizePeriod([], accounts, cats, '2026-09-01', '2026-09-30');
+    check('delete-restores', withoutTx.closingBalance - withTx.closingBalance === 349);
+  }
+
+  // Reversals: income then matching refund-expense nets to zero flow.
+  {
+    const accounts = [A('a', 0, 0)];
+    const s = summarizePeriod([
+      T('2026-09-05', 649, 'income', 'a', { merchant: 'Store' }),
+      T('2026-09-06', 649, 'expense', 'a', { merchant: 'Store refund' }),
+    ], accounts, cats, '2026-09-01', '2026-09-30');
+    check('reversal-nets-zero', s.netFlow === 0 && s.closingBalance === s.openingBalance);
+  }
+
+  // Multiple accounts, one created mid-period.
+  {
+    const midCreate = new Date('2026-09-15T00:00:00').getTime();
+    const accounts = [A('a', 1000000, 0), { ...A('b', 500000, midCreate) }];
+    const txs = [T('2026-09-20', 1000, 'income', 'b')];
+    const s = summarizePeriod(txs, accounts, cats, '2026-09-01', '2026-09-30');
+    check('mid-create-opening', s.openingBalance === 10000, `got ${s.openingBalance}`);
+    check('mid-create-closing', s.closingBalance === 10000 + 5000 + 1000, `got ${s.closingBalance}`);
+  }
+
+  // Account created after the period contributes nothing.
+  {
+    const later = new Date('2026-10-05T00:00:00').getTime();
+    const accounts = [A('a', 1000000, 0), { ...A('b', 500000, later) }];
+    const s = summarizePeriod([], accounts, cats, '2026-09-01', '2026-09-30');
+    check('late-create-excluded', s.openingBalance === 10000 && s.closingBalance === 10000);
+  }
+
+  // Current balance stays separate: future-dated txs do not leak into close.
+  {
+    const accounts = [A('a', 1000000, 0)];
+    const txs = [
+      T('2026-09-05', 100, 'expense'),
+      T('2026-10-05', 777, 'expense'),
+    ];
+    const s = summarizePeriod(txs, accounts, cats, '2026-09-01', '2026-09-30');
+    check('future-excluded', s.closingBalance === 10000 - 100 && s.expense === 100, `got ${s.closingBalance}/${s.expense}`);
+  }
 }
 
 // ---------------- Large dataset ----------------
@@ -292,7 +421,9 @@ function sheetSuite() {
   const tall = computeSheetMaxHeight({ viewportH: 900, keyboardInset: 0, safeBottom: 20, sizeFraction: 0.85 });
   check('tall-screen', tall === Math.floor((900 - 20 - 48) * 0.85), `got ${tall}`);
   const kb = computeSheetMaxHeight({ viewportH: 500, keyboardInset: 300, safeBottom: 20, sizeFraction: 0.85 });
-  check('keyboard-shrinks', kb === 280, `got ${kb}`); // floor wins, never zero
+  check('keyboard-single-subtract', kb === 367, `got ${kb}`); // vv height already excludes IME: no double count
+  check('floor-never-exceeds-usable', computeSheetMaxHeight({ viewportH: 200, keyboardInset: 0, safeBottom: 20, sizeFraction: 0.85 }) === 132);
+  check('zero-usable', computeSheetMaxHeight({ viewportH: 40, keyboardInset: 0, safeBottom: 20, sizeFraction: 0.85 }) === 0);
   check('fraction-clamped', computeSheetMaxHeight({ viewportH: 800, keyboardInset: 0, safeBottom: 0, sizeFraction: 5 }) <= 800 - 48);
 }
 
@@ -359,6 +490,7 @@ function directionSuite() {
 async function main() {
   summarySuite();
   largeDatasetSuite();
+  periodAccountingSuite();
   compareSuite();
   pulseSuite();
   feedbackSuite();

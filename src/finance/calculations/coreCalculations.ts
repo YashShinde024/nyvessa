@@ -207,7 +207,7 @@ export class CoreCalculations {
 
     expenseTxs.forEach((t) => {
       if (!t) return;
-      const method = (t.paymentMethod || 'UPI') as keyof typeof methodMap;
+      const method = (t.paymentMethod || 'Other') as keyof typeof methodMap;
       const p = txPaise(t as unknown as { amountPaise?: number; amount?: number });
       if (methodMap[method]) {
         methodMap[method].paise += p;

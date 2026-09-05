@@ -7,12 +7,13 @@ import { triggerHaptic } from '../../utils/haptics';
 import { useTranslation } from '../../i18n/useTranslation';
 import { BottomSheet } from '../ui/BottomSheet';
 import { SheetCTA } from '../ui/primitives';
+import { localDateISO } from '../../utils/dates';
 
 type SplitMode = 'equal' | 'amount' | 'percentage';
 
 interface Props { isOpen: boolean; onClose: () => void; }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDateISO();
 
 export const SplitBillModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const { t } = useTranslation();
@@ -51,7 +52,8 @@ export const SplitBillModal: React.FC<Props> = ({ isOpen, onClose }) => {
   };
 
   const save = async () => {
-    if (!canSave) return;
+    // Single-flight: a double tap must never create two split records.
+    if (!canSave || isSaving) return;
     const expenseCategory = categories.find((category) => category.type === 'expense');
     if (!expenseCategory) return;
     setIsSaving(true);
@@ -91,7 +93,7 @@ export const SplitBillModal: React.FC<Props> = ({ isOpen, onClose }) => {
       <div className={`mt-4 rounded-2xl p-3 text-sm ${Math.abs(difference) < .01 ? 'bg-[var(--color-accent-muted)]' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'}`}><span className="font-semibold">{t('yourShare')}</span><span className="float-right font-bold tabular-nums">{settings.currencySymbol || '₹'}{allocations[0].toFixed(2)}</span><p className="text-xs mt-1 opacity-80">{Math.abs(difference) < .01 ? t('splitBalanced') : difference > 0 ? t('splitRemaining', { amount: `${settings.currencySymbol || '₹'}${Math.abs(difference).toFixed(2)}` }) : t('splitExcess', { amount: `${settings.currencySymbol || '₹'}${Math.abs(difference).toFixed(2)}` })}</p></div>
       <label className="block mt-4 text-xs font-semibold">{t('payFrom')}</label><select value={accountId} onChange={e => setAccountId(e.target.value)} className="mt-1 w-full rounded-xl bg-[var(--bg-surface-2)] p-3 text-sm outline-none border border-[var(--border-glass)]"><option value="">{t('selectAccount')}</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select>{accounts.length === 0 && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{t('addAccountFirst')}</p>}
       <SheetCTA>
-        <button disabled={!canSave} onClick={save} className="w-full rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] py-3.5 min-h-[52px] text-sm font-bold disabled:opacity-40 flex justify-center items-center gap-2 cursor-pointer active:scale-[0.99] transition-transform"><ReceiptText className="w-4 h-4"/>{isSaving ? t('saving') : t('saveMyShare')}</button>
+        <button disabled={!canSave || isSaving} onClick={save} className="w-full rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] py-3.5 min-h-[52px] text-sm font-bold disabled:opacity-40 flex justify-center items-center gap-2 cursor-pointer active:scale-[0.99] transition-transform"><ReceiptText className="w-4 h-4"/>{isSaving ? t('saving') : t('saveMyShare')}</button>
       </SheetCTA>
     </BottomSheet>
   );

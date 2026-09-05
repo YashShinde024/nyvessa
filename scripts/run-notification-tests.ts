@@ -12,8 +12,30 @@ import {
   pickNextMessage,
   poolFor,
   sentToday,
+  saveSchedulerState,
+  loadSchedulerState,
+  ensureNextNotification,
+  recordNotificationSent,
   type NotificationSchedulerState,
 } from '../src/domain/notifications/scheduler';
+
+// Minimal localStorage polyfill: readout of what the scheduler persisted.
+const memStore = new Map<string, string>();
+(globalThis as unknown as { localStorage: Storage }).localStorage = {
+  getItem: (k: string) => (memStore.has(k) ? memStore.get(k)! : null),
+  setItem: (k: string, v: string) => void memStore.set(k, String(v)),
+  removeItem: (k: string) => void memStore.delete(k),
+  clear: () => memStore.clear(),
+  key: (i: number) => [...memStore.keys()][i] ?? null,
+  get length() {
+    return memStore.size;
+  },
+} as Storage;
+
+function todayKey(now: number): string {
+  const d = new Date(now);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 let failed = 0;
 function check(id: string, cond: boolean, detail = '') {
@@ -115,6 +137,49 @@ async function main() {
   };
   check('daily-cap-blocks', computeNextFireTime(capped, dayAt(15), () => 0) === null);
   check('sent-today', sentToday(capped, dayAt(15)) === NOTIF_DAILY_CAP);
+
+  console.log('Schedule-then-persist Suite (v0.3 fix):');
+  // Failure path: permission unavailable in Node → schedule() never runs →
+  // NOTHING may be persisted (no consumed IDs, no advanced counters).
+  const seed: NotificationSchedulerState = {
+    installedAt: dayAt(10) - 30 * 3600 * 1000,
+    lastSentAt: null,
+    usedIds: [],
+    enabled: true,
+  };
+  saveSchedulerState(seed);
+  const r = await ensureNextNotification({ now: dayAt(15, 30) });
+  check('failure-not-scheduled', r.scheduled === false, JSON.stringify(r));
+  const afterFail = loadSchedulerState(dayAt(15, 30));
+  check('failure-no-id-consumed', afterFail.usedIds.length === 0, JSON.stringify(afterFail.usedIds));
+  check('failure-no-gap-advance', afterFail.lastSentAt === null);
+  check('failure-no-count-advance', (afterFail.sentCount ?? 0) === 0);
+
+  // Delivery callback must not double-count the daily cap.
+  const seeded: NotificationSchedulerState = {
+    installedAt: 0,
+    lastSentAt: dayAt(15) - 3600 * 1000,
+    usedIds: ['en-spend-01'],
+    enabled: true,
+    sentDay: todayKey(dayAt(15)),
+    sentCount: 2,
+  };
+  saveSchedulerState(seeded);
+  recordNotificationSent('en-spend-02', dayAt(15));
+  const afterDelivery = loadSchedulerState(dayAt(15));
+  check('delivery-no-double-count', afterDelivery.sentCount === 2, `got ${afterDelivery.sentCount}`);
+  check('delivery-keeps-history', afterDelivery.usedIds.includes('en-spend-02'));
+  check('delivery-idempotent', (() => {
+    recordNotificationSent('en-spend-02', dayAt(15));
+    return loadSchedulerState(dayAt(15)).usedIds.filter((x) => x === 'en-spend-02').length === 1;
+  })());
+
+  // Concurrent ensureNextNotification calls share one flight.
+  const p1 = ensureNextNotification({ now: dayAt(15, 30) });
+  const p2 = ensureNextNotification({ now: dayAt(15, 30) });
+  check('single-flight', p1 === p2);
+  await Promise.all([p1, p2]);
+  check('single-flight-settles', true);
 
   console.log(failed === 0 ? 'All notification tests passed' : `${failed} FAILED`);
   if (failed > 0) process.exit(1);

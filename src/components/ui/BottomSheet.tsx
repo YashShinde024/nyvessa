@@ -3,8 +3,8 @@ import { motion, AnimatePresence, PanInfo } from 'motion/react';
 import { X } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import { useBackSurface } from '../../utils/backSurface';
-import { motionDuration, motionDurations, motionEasings, motionSprings, sheetSizes, SheetSize, shouldDismissSheet, prefersReducedMotion } from '../../styles/motion';
-import { computeSheetMaxHeight, SHEET_SIZE_FRACTIONS, readSafeBottom } from '../../utils/sheetMetrics';
+import { motionDuration, motionEasings, motionSprings, SheetSize, shouldDismissSheet, prefersReducedMotion } from '../../styles/motion';
+import { computeSheetMaxHeight, useSheetMetrics, SHEET_SIZE_FRACTIONS } from '../../utils/sheetMetrics';
 
 interface BottomSheetProps {
   isOpen: boolean;
@@ -12,33 +12,10 @@ interface BottomSheetProps {
   title?: React.ReactNode;
   subtitle?: string;
   children: React.ReactNode;
-  maxHeight?: string; // legacy override, e.g. 'max-h-[85vh]'
-  size?: SheetSize; // preferred: action | form | review | full
+  size?: SheetSize; // action | form | review | full — px height from sheetMetrics
   showCloseButton?: boolean;
   /** Stable identity for the back-surface registry (must be unique per usage site). */
   surfaceId?: string;
-}
-
-/** Tracks the visual-viewport keyboard inset so bottom-anchored sheets stay above the IME. */
-function useKeyboardInset(enabled: boolean): number {
-  const [inset, setInset] = useState(0);
-  useEffect(() => {
-    if (!enabled || typeof window === 'undefined' || !window.visualViewport) return;
-    const vv = window.visualViewport;
-    const update = () => {
-      // Height shrink = keyboard. Overlap with the bottom of the inner window.
-      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      setInset(Math.round(kb));
-    };
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
-    };
-  }, [enabled]);
-  return inset;
 }
 
 let sheetCounter = 0;
@@ -49,7 +26,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   title,
   subtitle,
   children,
-  maxHeight,
   size = 'review',
   showCloseButton = true,
   surfaceId,
@@ -61,24 +37,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   // Hardware back / Escape close this sheet while it is open.
   useBackSurface(isOpen, id, onClose);
 
-  // Keyboard-aware: lift the sheet above the IME instead of letting it cover inputs.
-  const keyboardInset = useKeyboardInset(isOpen);
-  const [visualH, setVisualH] = useState(() =>
-    typeof window !== 'undefined' ? window.innerHeight : 800
-  );
-  const [safeBottom, setSafeBottom] = useState(0);
-
-  useEffect(() => {
-    if (!isOpen || typeof window === 'undefined' || !window.visualViewport) return;
-    const vv = window.visualViewport;
-    const update = () => {
-      setVisualH(Math.round(vv.height));
-      setSafeBottom(readSafeBottom());
-    };
-    update();
-    vv.addEventListener('resize', update);
-    return () => vv.removeEventListener('resize', update);
-  }, [isOpen]);
+  // ONE shared geometry contract (Phase 8): keyboard lift on the wrapper,
+  // px max-height from the visual viewport (which already excludes the IME).
+  const { keyboardInset, visualH, safeBottom } = useSheetMetrics(isOpen);
 
   // Lock body scroll when open
   useEffect(() => {
@@ -100,20 +61,16 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     }
   };
 
-  const resolvedHeight = maxHeight ?? sheetSizes[size];
-  // Global usable-height contract: visual viewport − keyboard − safe-area.
-  // Sheets sit ABOVE the BottomNav (z-50 over z-40), so the nav never covers
-  // content; the only reserves are IME + gesture inset + top clearance.
-  const fraction =
-    SHEET_SIZE_FRACTIONS[size as keyof typeof SHEET_SIZE_FRACTIONS] ?? 0.85;
-  const usableMaxH = maxHeight
-    ? undefined
-    : computeSheetMaxHeight({
-        viewportH: visualH,
-        keyboardInset,
-        safeBottom,
-        sizeFraction: fraction,
-      });
+  // Global usable-height contract: visual viewport − safe-area − top clearance.
+  // The IME is already excluded from the visual viewport — never subtract
+  // keyboardInset here as well (that would double-count). The inline px
+  // max-height is the ONLY height authority; no vh classes.
+  const usableMaxH = computeSheetMaxHeight({
+    viewportH: visualH,
+    keyboardInset,
+    safeBottom,
+    sizeFraction: SHEET_SIZE_FRACTIONS[size],
+  });
 
   return (
     <AnimatePresence>
@@ -150,8 +107,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             dragConstraints={{ top: 0 }}
             dragElastic={{ top: 0.04, bottom: 0.45 }}
             onDragEnd={handleDragEnd}
-            style={usableMaxH ? { maxHeight: `${usableMaxH}px` } : undefined}
-            className={`relative w-full max-w-md glass-elevated border-t border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-[28px] shadow-2xl flex flex-col ${resolvedHeight} pb-safe z-10 transition-colors`}
+            style={{ maxHeight: `${usableMaxH}px` }}
+            className={`relative w-full max-w-md glass-elevated border-t border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-[28px] shadow-2xl flex flex-col pb-safe z-10 transition-colors`}
           >
             {/* Drag Handle Bar */}
             <div className="pt-2.5 pb-1.5 flex justify-center cursor-grab active:cursor-grabbing shrink-0 touch-none select-none" aria-hidden>

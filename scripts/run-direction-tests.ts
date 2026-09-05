@@ -1,5 +1,6 @@
 import { detectPaymentDirection, detectTransferSignal } from '../src/domain/ocr/receiptParser';
 import { reasonDirection } from '../src/domain/direction/directionReasoner';
+import { detectTransactionType } from '../src/domain/parser/typeDetector';
 import { normalizeOcrText } from '../src/domain/ocr/ocrNormalizer';
 
 interface Case {
@@ -37,6 +38,19 @@ const DIRECTION_CASES: Case[] = [
   { id: 'reg_hing_bheje', text: 'paise bheje\n₹500\nRahul', direction: 'expense' },
   { id: 'reg_hing_mile', text: 'paise mile\n₹500\nPriya', direction: 'income' },
   { id: 'reg_hing_receive_hua', text: 'receive hua\n₹500', direction: 'income' },
+  // v0.3 spec example matrix (Phase 1 unification)
+  { id: 'spec_sent_amt_to', text: 'Sent ₹500 to Rahul', direction: 'expense' },
+  { id: 'spec_amt_debited', text: 'Amount debited', direction: 'expense' },
+  { id: 'spec_credited_amt', text: '₹500 credited', direction: 'income' },
+  { id: 'spec_refund_received', text: 'Refund received', direction: 'income' },
+  { id: 'spec_upi_success', text: 'UPI payment successful', direction: 'unknown' },
+  { id: 'spec_bare_paid', text: 'Paid', direction: 'unknown' },
+  { id: 'spec_bare_sent', text: 'Sent', direction: 'unknown' },
+  { id: 'spec_bhugtan_safal', text: 'भुगतान सफल', direction: 'unknown' },
+  { id: 'spec_decimal_received', text: 'Received ₹85,000.00 from Acme Corp', direction: 'income' },
+  { id: 'spec_contradictory', text: 'Paid to Rahul\nCredited to your account', direction: 'unknown' },
+  { id: 'spec_collected_from', text: 'Collected from Rahul\n₹1,000', direction: 'income' },
+  { id: 'spec_ko_bheje', text: 'Rahul ko 500 bheje', direction: 'expense' },
 ];
 
 const TRANSFER_CASES: Array<{ id: string; text: string; transfer: boolean }> = [
@@ -90,6 +104,26 @@ async function main() {
     if (!ok) failed++;
     console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${c.id} — expected ${c.transfer}, got ${got}`);
   }
+  // Unification suite: legacy adapter must agree with the single authority
+  // on every direction case (unknown maps to expense-preselect + unknown
+  // confidence, never to silent income).
+  console.log('Unification Suite (typeDetector ≡ reasonDirection):');
+  for (const c of DIRECTION_CASES) {
+    const ev = reasonDirection(c.text);
+    const adapted = detectTransactionType(c.text);
+    const expectedType = ev.direction === 'unknown' ? 'expense' : ev.direction;
+    const expectedConf = ev.direction === 'unknown' ? 'unknown' : 'high';
+    const ok = adapted.type === expectedType && adapted.confidence === expectedConf;
+    if (!ok) failed++;
+    console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${c.id} — authority=${ev.direction}, adapter=${adapted.type}/${adapted.confidence}`);
+  }
+  // Unknown must NEVER surface as income through the legacy shape.
+  const unknownAsIncome = DIRECTION_CASES.filter((c) => {
+    const a = detectTransactionType(c.text);
+    return reasonDirection(c.text).direction === 'unknown' && a.type === 'income';
+  });
+  if (unknownAsIncome.length > 0) failed++;
+  console.log(`  [${unknownAsIncome.length === 0 ? 'PASS' : 'FAIL'}] unknown-never-income (${unknownAsIncome.length} violations)`);
   console.log(failed === 0 ? `All ${DIRECTION_CASES.length + DATE_CASES.length + TRANSFER_CASES.length} passed` : `${failed} FAILED`);
   if (failed > 0) process.exit(1);
 }

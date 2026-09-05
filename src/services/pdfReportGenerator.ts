@@ -62,8 +62,10 @@ export class PdfReportGenerator {
   public static async generateReportHtmlAsync(params: ReportGenerationParams): Promise<string> {
     const html = this.generateReportHtml(params);
     const logo = await this.resolveLogoDataUri();
-    if (!logo) return html;
-    return html.replace('src="brand/nyvessa-wordmark.png"', `src="${logo}"`);
+    // Embed the real wordmark bytes; when the asset cannot be read the
+    // slot stays empty and the styled text mark stands alone — a relative
+    // image path NEVER reaches the offline renderer.
+    return html.replace('<!--NYVESSA_LOGO_SLOT-->', logo ? `<img src="${logo}" alt="NYVESSA" />` : '');
   }
 
   /** Test seam: pre-seed or clear the cached logo (keeps tests hermetic). */
@@ -462,8 +464,7 @@ export class PdfReportGenerator {
     <!-- Cover / header with real NYVESSA brand assets -->
     <div class="cover">
       <div class="brand-row">
-        <img src="brand/nyvessa-wordmark.png" alt="NYVESSA" onerror="this.style.display='none';document.getElementById('nyvessa-fallback-mark').style.display='flex'" />
-        <div id="nyvessa-fallback-mark" class="brand-mono" style="display:none">N</div>
+        <!--NYVESSA_LOGO_SLOT-->
         <div>
           <div class="brand-title">${esc(APP_CONFIG.APP_NAME).toUpperCase()}</div>
           <div class="brand-tagline">${esc(APP_CONFIG.APP_TAGLINE)}</div>
@@ -581,7 +582,7 @@ export class PdfReportGenerator {
           </tr>
         ` : renderedTxs.map((t) => {
           const cat = esc(categories.find((c) => c.id === t.categoryId)?.name || L('reportGeneral', 'General'));
-          const method = esc(t.paymentMethod || 'UPI');
+          const method = esc(t.paymentMethod || 'Other');
           const acc = esc(accountById.get(t.accountId)?.name || '');
           const badge = t.type === 'income' ? 'badge-income' : t.type === 'transfer' ? 'badge-transfer' : 'badge-expense';
           const typeLabel = esc(t.type === 'income' ? L('reportIncome', 'income') : t.type === 'transfer' ? L('reportTransfer', 'transfer') : L('reportExpense', 'expense'));

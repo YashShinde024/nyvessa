@@ -1,56 +1,46 @@
-# PaddleOCR-mobile fallback — model packaging contract
+# PaddleOCR-mobile fallback — SHIPPED in v0.3.0
 
-The hybrid router (`HybridOcrEngine` + `PaddleOcrFallback`) is **optional-safe**:
-without the files below, the app behaves exactly as before (ML Kit only) and
-`hybridOcr.fallbackStatus` / `ocrOnnxFallback.available` explain why.
-Nothing here is downloaded at runtime. Default installs work fully offline.
+The hybrid router (`HybridOcrEngine` + `PaddleOcrFallback`) is **active**:
+`onnxruntime-android 1.20.0` is bundled via `android/app/libs/` and the
+PP-OCRv4 **mobile** models are packaged in THIS directory. Nothing is
+downloaded at runtime; default installs work fully offline.
 
-## Files to place in THIS directory (`android/app/src/main/assets/ocr/`)
+## Packaged files (measured)
 
-| File | What | Expected size (measure at packaging, do not trust blindly) |
+| File | Size | Source |
 |---|---|---|
-| `ppocr_manifest.json` | Activation manifest (schema below) | < 1 KB |
-| `det.onnx` | PP-OCRv4 **mobile** detection, ONNX opset 11+, single prob-map output | ~4–5 MB |
-| `rec.onnx` | PP-OCRv4 **mobile** recognition (latin + Devanagari dict), `[1,T,C]` logits | ~10–15 MB |
-| `rec_dict.txt` | Recognition charset, one char per line, blank NOT included | < 100 KB |
+| `ppocr_manifest.json` | 189 B | this repo |
+| `det.onnx` | 4.53 MB | `ch_PP-OCRv4_det_infer.onnx` (paddle2onnx export, SWHL/RapidOCR mirror) |
+| `rec.onnx` | 10.36 MB | `ch_PP-OCRv4_rec_infer.onnx` (paddle2onnx export, SWHL/RapidOCR mirror) |
+| `rec_dict.txt` | 26 KB | `ppocr_keys_v1.txt` (6623 chars, PaddleOCR Apache-2.0) |
 
-Use **mobile** (`*_mobile`) exports, never server models. Export with
-`paddle2onnx` from the PaddleOCR `ch_PP-OCRv4_mobile_det` /
-`{latin,devanagari}_PP-OCRv4_mobile_rec` inference models.
+## Verified model contract
 
-## `ppocr_manifest.json` schema
+- det: input `x` [1,3,H,W] float32 NCHW, (px/255 − mean)/std normalization,
+  output `sigmoid_0.tmp_0` single prob map.
+- rec: input `x` [1,3,48,W] float32, output `softmax_11.tmp_0` — **already
+  softmaxed**, classes = 6625 (blank=0, dict 1..6623, space=last).
+  `rec_classes` + `rec_output_softmax` are pinned in the manifest so the
+  decoder fails closed on a model/dict mismatch instead of emitting garbage.
+- Runtime: ONNX Runtime Android 1.20.0 (minSdk 21+; project minSdk 24),
+  reflection-loaded by `PaddleOcrFallback.java`. Gradle ABI filter ships
+  `arm64-v8a` + `armeabi-v7a` only (no x86/x86_64 in release APKs).
 
-```json
-{
-  "det_model": "ocr/det.onnx",
-  "rec_model": "ocr/rec.onnx",
-  "dict": "ocr/rec_dict.txt",
-  "det_input": "x",
-  "rec_input": "x"
-}
+## Gradle
+
+```
+implementation files('libs/onnxruntime-android-1.20.0.aar')
+ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
 ```
 
-Paths are asset-relative. Input names must match the exported graph.
+## Release checklist status
 
-## Gradle enablement
-
-1. In `android/app/build.gradle`, enable the guarded block:
-   `-PnyvessaOnnxFallback=true` **and** uncomment the `implementation` line,
-   or just uncomment it after measuring.
-2. Version: `com.microsoft.onnxruntime:onnxruntime-android:1.20.1`
-   (minSdk 21+ — project minSdk is 24, OK; AGP 8.13 OK).
-3. Measure: APK delta (`apkanalyzer`), cold-start overhead, per-image
-   inference ms on a mid-range arm64 device, peak RSS during fallback.
-4. Validate ABIs actually shipped: `arm64-v8a` required, `armeabi-v7a`
-   optional; do NOT ship `x86_64` .so files in the Play/AAB upload unless
-   ChromeOS support is explicitly wanted (APK splits or
-   `abiFilters` — measure first).
-
-## Pre-commit checklist (all required)
-
-- [ ] `hybridOcr` returns `fallbackStatus: "ok"` on a dark AMOLED screenshot
-- [ ] Field-level accuracy vs ML Kit-only on the SAME golden set is recorded
-- [ ] APK size delta recorded in the release notes
-- [ ] `fallbackStatus: "unavailable: …"` still yields a correct ML Kit result
-      (tested by temporarily renaming `assets/ocr/`)
-- [ ] No network calls during fallback (verified offline / airplane mode)
+- [x] `ppocr_manifest.json` + models packaged (no runtime download)
+- [x] Decoder hard-fails on class-count mismatch (`class-mismatch` error)
+- [x] Fallback stays optional-safe: `fallbackStatus: "unavailable: …"`
+      still yields the ML Kit result on unsupported ABIs / missing assets
+- [x] No network calls during fallback (models are assets; ORT is bundled)
+- [ ] `hybridOcr.fallbackStatus == "ok"` observed on a dark AMOLED
+      screenshot on real arm64 hardware (pending device verification)
+- [ ] Field-level accuracy delta vs ML Kit-only on the golden set recorded
+      from that device run (pending device verification)

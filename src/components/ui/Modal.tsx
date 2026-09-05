@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
 import { useBackSurface } from '../../utils/backSurface';
 import { triggerHaptic } from '../../utils/haptics';
+import { useSheetMetrics, computeSheetMaxHeight, readSafeBottom } from '../../utils/sheetMetrics';
 import { dialogVariants, fadeVariants, motionDurations, motionEasings, motionSprings } from '../../styles/motion';
 
 interface ModalProps {
@@ -32,35 +33,23 @@ export const Modal: React.FC<ModalProps> = ({
   const [autoId] = useState(() => `modal-${++modalCounter}`);
   useBackSurface(isOpen, surfaceId ?? autoId, onClose);
 
-  // Keyboard inset: keep the modal panel above the IME (transform on the
-  // panel, since it is not motion-animated).
-  const [keyboardInset, setKeyboardInset] = useState(0);
-  useEffect(() => {
-    if (!isOpen || typeof window === 'undefined' || !window.visualViewport) return;
-    const vv = window.visualViewport;
-    const update = () => {
-      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      setKeyboardInset(Math.round(kb));
-    };
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
-    };
-  }, [isOpen]);
+  // ONE shared geometry contract (Phase 8): visual viewport already excludes
+  // the IME, so the max-height budget subtracts safe-area + clearance only.
+  // The keyboard lift itself is applied as wrapper padding (never as a
+  // transform on the motion panel — framer-motion owns that transform).
+  const { keyboardInset, visualH, safeBottom } = useSheetMetrics(isOpen);
+  const topClearance = 32;
+  const panelMaxH = isOpen
+    ? computeSheetMaxHeight({
+        viewportH: visualH,
+        keyboardInset,
+        safeBottom: Math.max(safeBottom, readSafeBottom()),
+        sizeFraction: 0.92,
+        topClearance,
+      })
+    : 0;
 
   // (Escape and hardware back are handled by the back-surface registry in App.tsx)
-
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen]);
 
   const maxWidthStyles = {
     sm: 'max-w-sm',
@@ -76,6 +65,7 @@ export const Modal: React.FC<ModalProps> = ({
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
+          style={{ paddingBottom: keyboardInset > 0 ? keyboardInset : undefined }}
         >
           <motion.div
             variants={fadeVariants}
@@ -95,10 +85,10 @@ export const Modal: React.FC<ModalProps> = ({
             animate="animate"
             exit="exit"
             transition={motionSprings.snappy}
-            className={`relative w-full ${maxWidthStyles[maxWidth]} glass-elevated border border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col`}
+            className={`relative w-full ${maxWidthStyles[maxWidth]} glass-elevated border border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl overflow-hidden flex flex-col`}
             style={{
+              maxHeight: panelMaxH > 0 ? `${panelMaxH}px` : undefined,
               paddingBottom: 'max(20px, var(--safe-bottom))',
-              transform: keyboardInset > 0 ? `translateY(-${Math.round(keyboardInset / 2)}px)` : undefined,
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -130,7 +120,7 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
         )}
 
-        <div className="overflow-y-auto flex-1 pr-1">{children}</div>
+        <div className="overflow-y-auto flex-1 pr-1 min-h-0">{children}</div>
           </motion.div>
         </div>
       )}

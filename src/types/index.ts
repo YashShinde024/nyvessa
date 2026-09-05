@@ -56,6 +56,8 @@ export interface Account {
   bankName?: string;
   balance: number; // in Rupees
   balancePaise: number; // in minor units (paise)
+  /** Opening seed at account creation (paise). Basis for historical reconstruction. */
+  initialBalancePaise?: number;
   currency: string;
   isActive: boolean;
   createdAt: number;

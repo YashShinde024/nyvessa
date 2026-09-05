@@ -2,6 +2,7 @@ import { AccountRepository } from '../database/repositories/AccountRepository';
 import { TransactionRepository } from '../database/repositories/TransactionRepository';
 import { SQLiteEngine } from '../database/sqlite';
 import { toRupees } from '../utils/money';
+import { localDateISO } from '../utils/dates';
 
 export interface FinancialOverview {
   totalBalance: number; // In Rupees
@@ -44,10 +45,13 @@ export class BalanceService {
    * Calculates complete financial metrics for a specific month (defaults to current month).
    */
   public static async getFinancialOverview(yearMonth?: string): Promise<FinancialOverview> {
-    const targetMonth = yearMonth || new Date().toISOString().substring(0, 7); // 'YYYY-MM'
+    // LOCAL calendar month — toISOString() would derive the UTC month, which
+    // is the previous local month until 05:30 IST (Phase 7 fix).
+    const targetMonth = yearMonth || localDateISO().substring(0, 7); // 'YYYY-MM'
     const [yearStr, monthStr] = targetMonth.split('-');
-    const year = parseInt(yearStr, 10) || new Date().getFullYear();
-    const month = parseInt(monthStr, 10) || (new Date().getMonth() + 1);
+    const now = new Date();
+    const year = parseInt(yearStr, 10) || now.getFullYear();
+    const month = parseInt(monthStr, 10) || (now.getMonth() + 1);
     const lastDay = new Date(year, month, 0).getDate();
 
     const startOfMonth = `${targetMonth}-01`;
@@ -92,7 +96,7 @@ export class BalanceService {
    * Calculates category-wise expense breakdown for a given month.
    */
   public static async getCategorySpendingBreakdown(yearMonth?: string): Promise<CategorySpendingSummary[]> {
-    const targetMonth = yearMonth || new Date().toISOString().substring(0, 7);
+    const targetMonth = yearMonth || localDateISO().substring(0, 7);
     const sql = `
       SELECT 
         c.id as category_id,

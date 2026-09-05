@@ -28,6 +28,7 @@ import { PaymentMethodSheet } from '../selectors/PaymentMethodSheet';
 import { DatePickerSheet } from '../selectors/DatePickerSheet';
 import { formatINR, formatDate, formatTime } from '../../utils/formatters';
 import { saveMerchantCorrection } from '../../domain/ocr/merchantDictionary';
+import { localDateISO, localTimeHM } from '../../utils/dates';
 import { PaymentMethod, TransactionType } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -45,7 +46,7 @@ export const ReviewModal: React.FC = () => {
   const [categoryId, setCategoryId] = useState<string>('');
   const [subcategoryId, setSubcategoryId] = useState<string | undefined>();
   const [accountId, setAccountId] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Other');
   const [type, setType] = useState<TransactionType>('expense');
   const [date, setDate] = useState<string>('');
   const [time, setTime] = useState<string>('');
@@ -84,10 +85,10 @@ export const ReviewModal: React.FC = () => {
       setAccountId(matchedAcc?.id || accounts[0]?.id || 'acc_upi_wallet');
 
       setPaymentMethod(pendingTransaction.paymentMethod || 'Other');
-      setDate(pendingTransaction.date || new Date().toISOString().split('T')[0]);
+      setDate(pendingTransaction.date || localDateISO());
       setTime(
         pendingTransaction.time ||
-          `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`
+          localTimeHM()
       );
       setReferenceNumber(pendingTransaction.referenceNumber || '');
       setUpiId(pendingTransaction.upiId || '');
@@ -199,7 +200,7 @@ export const ReviewModal: React.FC = () => {
         onClose={clear}
         title="Review Transaction"
         subtitle={isScreenshotSource ? "Extracted from receipt · please verify" : "Detected payment ready to organize"}
-        maxHeight="max-h-[92vh]"
+        size="full"
       >
         <div className="space-y-4">
           {/* POSSIBLE DUPLICATE WARNING */}
@@ -340,8 +341,8 @@ export const ReviewModal: React.FC = () => {
                   inputMode="text"
                   enterKeyHint="done"
                   autoCapitalize="words"
-                  autoCorrect="off"
-                  spellCheck={false}
+                  autoCorrect="on"
+                  spellCheck={true}
                   aria-label="Merchant name"
                   autoFocus
                   value={merchant}

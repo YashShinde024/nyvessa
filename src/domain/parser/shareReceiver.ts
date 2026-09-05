@@ -1,5 +1,6 @@
 import { TransactionParser } from './transactionParser';
 import { SharedPaymentInput, ParsedTransaction, ConfidenceLevel } from './types';
+import { reasonDirection } from '../direction/directionReasoner';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { useReviewStore } from '../../store/useReviewStore';
 import { useToastStore } from '../../store/useToastStore';
@@ -82,7 +83,10 @@ export async function processSharedPayment(
     }
   }
 
-  // 3. Prepare normalized ExtractedTransaction for ReviewModal
+  // 3. Prepare normalized ExtractedTransaction for ReviewModal.
+  // Direction comes from the SINGLE authoritative reasoner; unknown forces
+  // the Review confirmation card via receiptMeta.directionEvidence.
+  const directionEv = reasonDirection(parsed.rawText);
   const extractedTx: ExtractedTransaction = {
     amount: parsed.amount,
     amountPaise: parsed.amountPaise,
@@ -113,6 +117,16 @@ export async function processSharedPayment(
     rawText: parsed.rawText,
     isDuplicate,
     duplicateOfId: existing?.id,
+    receiptMeta: {
+      sourceType: 'document',
+      transferSuspected: directionEv.direction === 'transfer' || undefined,
+      directionEvidence: {
+        direction: directionEv.direction,
+        confidence: directionEv.confidence,
+        evidence: directionEv.evidence,
+        needsConfirmation: directionEv.needsConfirmation,
+      },
+    },
   };
 
   // 4. Open Review Modal

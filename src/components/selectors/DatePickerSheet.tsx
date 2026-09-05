@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Calendar, Clock, Check } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
 import { triggerHaptic } from '../../utils/haptics';
+import { localDateISO, localDatePlusDays, localTimeHM } from '../../utils/dates';
 
 interface DatePickerSheetProps {
   isOpen: boolean;
@@ -19,17 +20,11 @@ export const DatePickerSheet: React.FC<DatePickerSheetProps> = ({
   onSelect,
 }) => {
   const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = localDateISO(now);
+  const yesterdayStr = localDatePlusDays(now, -1);
+  const twoDaysAgoStr = localDatePlusDays(now, -2);
 
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().split('T')[0];
-
-  const twoDaysAgo = new Date();
-  twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
-  const twoDaysAgoStr = twoDaysAgo.toISOString().split('T')[0];
-
-  const currentTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const currentTimeStr = localTimeHM(now);
 
   const [customDate, setCustomDate] = useState(selectedDate || todayStr);
   const [customTime, setCustomTime] = useState(selectedTime || currentTimeStr);
@@ -119,14 +114,16 @@ export const DatePickerSheet: React.FC<DatePickerSheetProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleCustomApply}
-            className="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white dark:bg-neutral-100 dark:text-neutral-950 hover:bg-slate-800 dark:hover:bg-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-[0.99]"
-          >
-            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>Apply custom date</span>
-          </button>
+          <div className="sticky bottom-0 -mx-5 px-5 pt-3 pb-safe bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent">
+            <button
+              type="button"
+              onClick={handleCustomApply}
+              className="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white dark:bg-neutral-100 dark:text-neutral-950 hover:bg-slate-800 dark:hover:bg-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-[0.99]"
+            >
+              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>Apply custom date</span>
+            </button>
+          </div>
         </div>
       </div>
     </BottomSheet>

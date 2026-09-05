@@ -11,6 +11,7 @@ import {
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useTransactionViewStore } from '../../store/useTransactionViewStore';
 import { formatINR, formatTime } from '../../utils/formatters';
+import { localDateISO, localDatePlusDays } from '../../utils/dates';
 import { useActiveCurrency } from '../../utils/useActiveCurrency';
 import { Transaction } from '../../types';
 import { FilterSheet } from '../selectors/FilterSheet';
@@ -149,10 +150,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   }, [categories]);
 
   const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
-  const yesterdayDate = new Date(now);
-  yesterdayDate.setDate(now.getDate() - 1);
-  const yesterdayStr = yesterdayDate.toISOString().split('T')[0];
+  const todayStr = localDateISO(now);
+  const yesterdayStr = localDatePlusDays(now, -1);
 
   const formatTimelineHeader = useMemo(() => {
     return (dateStr: string) => {

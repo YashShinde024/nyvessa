@@ -184,11 +184,71 @@ final class OcrEngine {
     }
 
     /**
+     * Color-preserving shadow/highlight balancer for dark screenshots
+     * (AMOLED black, dark grey cards, colored success banners). Dark-grey
+     * text is lifted toward midtones while bright text is gently compressed,
+     * improving text/background separation for thin fonts and low-contrast
+     * grey labels. Gains are computed from luminance but applied per-channel
+     * as a ratio, so green/white/yellow payment-UI hues survive (ML Kit reads
+     * color screenshots better than destructive grayscale). Recycles input.
+     */
+    static Bitmap shadowHighlightBalance(Bitmap src) {
+        if (src == null) return null;
+        int w = src.getWidth();
+        int h = src.getHeight();
+        if ((long) w * h > 8_000_000L) return src;
+        int total = w * h;
+        int[] pixels;
+        try {
+            pixels = new int[total];
+        } catch (OutOfMemoryError e) {
+            return src;
+        }
+        src.getPixels(pixels, 0, w, 0, 0, w, h);
+        for (int i = 0; i < total; i++) {
+            int px = pixels[i];
+            int a = Color.alpha(px);
+            int r = Color.red(px);
+            int g = Color.green(px);
+            int b = Color.blue(px);
+            float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+            float target;
+            if (lum < 90f) {
+                // Shadow lift: smooth curve toward 150, strongest in deep darks.
+                float t = lum / 90f;
+                target = 150f * (1f - (1f - t) * (1f - t));
+            } else if (lum > 200f) {
+                // Highlight compression: keep bright text bright, avoid clipping.
+                target = 200f + (lum - 200f) * 0.6f;
+            } else {
+                // Midtones: gentle S-curve for separation.
+                float t = (lum - 90f) / 110f;
+                target = 150f + 50f * (t * t * (3f - 2f * t));
+            }
+            float gain = lum > 1f ? target / lum : 1f;
+            // Clamp gain so near-black noise is not amplified into speckle.
+            if (gain > 6f) gain = 6f;
+            int nr = Math.max(0, Math.min(255, Math.round(r * gain)));
+            int ng = Math.max(0, Math.min(255, Math.round(g * gain)));
+            int nb = Math.max(0, Math.min(255, Math.round(b * gain)));
+            pixels[i] = Color.argb(a, nr, ng, nb);
+        }
+        Bitmap out;
+        try {
+            out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        } catch (OutOfMemoryError e) {
+            return src;
+        }
+        out.setPixels(pixels, 0, w, 0, 0, w, h);
+        src.recycle();
+        return out;
+    }
+
+    /**
      * Mild per-channel gamma lift (gamma > 1 brightens shadows) for washed
      * or dim receipts. Non-destructive curve — no binarization.
      */
-    static Bitmap gammaLift(Bitmap src, double gamma) {
-        if (src == null || gamma <= 0) return src;
+    static Bitmap gammaLift(Bitmap src, double gamma) {        if (src == null || gamma <= 0) return src;
         int w = src.getWidth();
         int h = src.getHeight();
         if ((long) w * h > 8_000_000L) return src;

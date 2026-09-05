@@ -18,7 +18,15 @@ export const ShareImportOverlay: React.FC = () => {
   const Icon = isWorking ? LoaderCircle : isError ? AlertCircle : CheckCircle2;
 
   return (
-    <div className="fixed inset-0 z-toast flex items-end sm:items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-live="assertive" aria-label="Share import status">
+    <div
+      className="fixed inset-0 z-toast flex items-end sm:items-center justify-center bg-black/75 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-live="assertive"
+      aria-label="Share import status"
+      // Bottom-anchored on phones: clear the gesture/nav bar (Phase 8).
+      style={{ paddingBottom: 'max(16px, var(--safe-bottom))' }}
+    >
       <div className="w-full max-w-md rounded-3xl glass-elevated border border-[var(--border-glass)] p-6 text-center shadow-2xl">
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--color-accent)]/15 text-[var(--color-accent)]">
           {isWorking ? <LoaderCircle className="h-7 w-7 animate-spin" /> : <Icon className="h-7 w-7" />}

@@ -221,7 +221,7 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 pt-2">
+              <div className="sticky bottom-0 -mx-5 px-5 pt-2 pb-safe bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleSaveAccount}

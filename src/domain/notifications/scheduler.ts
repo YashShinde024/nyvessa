@@ -186,8 +186,29 @@ async function ensureChannel(): Promise<void> {
 /**
  * Plan (and persist) the next notification. Call at app start and whenever
  * settings change. Never throws.
+ *
+ * CORRECT ORDER (v0.3 fix): choose message → schedule → persist state ONLY
+ * after schedule() succeeds. Persisting before scheduling consumed message
+ * IDs and advanced gap/cap counters for sends that never happened (denied
+ * permission, reboot race, OS rejection), silently starving future nudges.
+ * Planned vs delivered stay conceptually separate: this function records
+ * PLANNED sends; the delivery listener below only refines lastSentAt.
  */
-export async function ensureNextNotification(opts: {
+let ensureInFlight: Promise<{ scheduled: boolean; fireAt: number | null }> | null = null;
+
+export function ensureNextNotification(opts: {
+  now?: number;
+  appLang?: string;
+  rand?: () => number;
+} = {}): Promise<{ scheduled: boolean; fireAt: number | null }> {
+  if (ensureInFlight) return ensureInFlight;
+  ensureInFlight = ensureNextNotificationInner(opts).finally(() => {
+    ensureInFlight = null;
+  });
+  return ensureInFlight;
+}
+
+async function ensureNextNotificationInner(opts: {
   now?: number;
   appLang?: string;
   rand?: () => number;
@@ -210,19 +231,6 @@ export async function ensureNextNotification(opts: {
 
     const lang = appLanguageToNotifLang(opts.appLang);
     const { message, usedIds } = pickNextMessage(lang, state.usedIds, opts.rand);
-    // Persist planned send time + history NOW (not only on delivery): without
-    // a reliable delivery callback on all Android versions, this is what
-    // enforces the 6h gap + daily cap across restarts. recordNotificationSent
-    // refines it when a delivery/action event arrives.
-    const dk = dayKey(fireAt);
-    const sameDay = state.sentDay === dk;
-    saveSchedulerState({
-      ...state,
-      usedIds,
-      lastSentAt: fireAt,
-      sentDay: dk,
-      sentCount: (sameDay ? (state.sentCount ?? 0) : 0) + 1,
-    });
 
     await ensureChannel();
     await LocalNotifications.schedule({
@@ -237,24 +245,39 @@ export async function ensureNextNotification(opts: {
         },
       ],
     });
+
+    // SUCCESS ONLY: record the planned send (message consumed, gap + cap
+    // advanced). A schedule() throw above persists nothing, so the message
+    // stays fresh and counters stay honest for the next attempt.
+    const dk = dayKey(fireAt);
+    const sameDay = state.sentDay === dk;
+    saveSchedulerState({
+      ...state,
+      usedIds,
+      lastSentAt: fireAt,
+      sentDay: dk,
+      sentCount: (sameDay ? (state.sentCount ?? 0) : 0) + 1,
+    });
     return { scheduled: true, fireAt };
   } catch {
     return { scheduled: false, fireAt: null };
   }
 }
 
-/** Record a delivery so throttling + history stay correct. Call on action/listen. */
+/**
+ * Delivery/action callback: refines lastSentAt toward the real delivery time
+ * and guarantees the delivered ID is in history. Deliberately does NOT touch
+ * sentCount — the planned send already counted it; incrementing again would
+ * double-count one nudge against the daily cap. Never call this a delivery
+ * unless it came from an actual OS delivery/action event.
+ */
 export function recordNotificationSent(messageId: string, now: number = Date.now()): void {
   const state = loadSchedulerState(now);
-  const dk = dayKey(now);
-  const sameDay = state.sentDay === dk;
   const used = state.usedIds.includes(messageId) ? state.usedIds : [...state.usedIds, messageId];
   saveSchedulerState({
     ...state,
-    lastSentAt: now,
+    lastSentAt: Math.max(state.lastSentAt ?? 0, now),
     usedIds: used,
-    sentDay: dk,
-    sentCount: (sameDay ? (state.sentCount ?? 0) : 0) + 1,
   });
 }
 

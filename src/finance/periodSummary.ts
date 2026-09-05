@@ -42,9 +42,18 @@ export interface FinancialPeriodSummary {
   transferPaise: number;
   netFlow: number;
   netFlowPaise: number;
-  /** Derived from live ledger total minus period net flow (matches PDF convention). */
+  /**
+   * Correct period accounting (v0.3): reconstructed from each account's
+   * initial seed plus its own ledger legs — NEVER from today's balances.
+   * opening = state immediately before startDate.
+   * closing = opening + income − expense (± transfer edge legs).
+   * Internal transfers cancel out globally; source↓ / destination↑ per leg.
+   * Precondition: pass the complete account list (active + inactive).
+   */
   openingBalance: number;
+  openingBalancePaise: number;
   closingBalance: number;
+  closingBalancePaise: number;
   transactionCount: number;
   expenseCount: number;
   incomeCount: number;
@@ -78,6 +87,61 @@ function txPaise(t: Transaction): number {
 function inRange(date: string | undefined, start: string, end: string): boolean {
   if (!date) return false;
   return date >= start && date <= end;
+}
+
+/**
+ * Per-account ledger reconstruction for one period (integer paise).
+ * Mirrors AccountRepository.deriveAccountBalancePaise leg-by-leg, split at
+ * the period boundary:
+ *   open_i   = (existed at start ? initial_i : 0) + pre-period legs
+ *   close_i  = open_i + in-period legs + (created inside period ? initial_i : 0)
+ * Legs: income→account +, expense→account −, transfer source −, transfer dest +.
+ * Internal transfers cancel globally; one-sided transfer legs move net worth
+ * exactly once. Accounts created after the period contribute zero.
+ */
+function reconstructPeriodBalances(
+  transactions: Transaction[],
+  accounts: Account[],
+  startDate: string,
+  endDate: string
+): { openingPaise: number; closingPaise: number } {
+  const startMs = new Date(`${startDate}T00:00:00`).getTime();
+  const endMs = new Date(`${endDate}T00:00:00`).getTime() + 24 * 60 * 60 * 1000 - 1;
+  let openingPaise = 0;
+  let closingPaise = 0;
+
+  for (const a of accounts) {
+    if (!a) continue;
+    const initial =
+      typeof a.initialBalancePaise === 'number' && Number.isFinite(a.initialBalancePaise)
+        ? Math.round(a.initialBalancePaise)
+        : 0;
+    const createdAt = typeof a.createdAt === 'number' ? a.createdAt : 0;
+    const existedAtStart = createdAt < startMs;
+    const createdInside = createdAt >= startMs && createdAt <= endMs;
+
+    let before = 0;
+    let inside = 0;
+    for (const t of transactions) {
+      if (!t || !t.date) continue;
+      const p = txPaise(t);
+      if (p === 0) continue;
+      let delta = 0;
+      if (t.type === 'income' && t.accountId === a.id) delta = p;
+      else if (t.type === 'expense' && t.accountId === a.id) delta = -p;
+      else if (t.type === 'transfer') {
+        if (t.accountId === a.id) delta -= p;
+        if (t.toAccountId === a.id) delta += p;
+      }
+      if (delta === 0) continue;
+      if (t.date < startDate) before += delta;
+      else if (t.date <= endDate) inside += delta;
+    }
+
+    openingPaise += (existedAtStart ? initial : 0) + before;
+    closingPaise += (existedAtStart ? initial : 0) + before + inside + (createdInside ? initial : 0);
+  }
+  return { openingPaise, closingPaise };
 }
 
 export function summarizePeriod(
@@ -116,8 +180,14 @@ export function summarizePeriod(
   const expensePaise = Math.round(summary.totalExpense * 100);
   const transferPaise = Math.round(summary.totalTransfers * 100);
   const netFlowPaise = incomePaise - expensePaise;
-  const closingBalance = (accounts || []).reduce((s, a) => s + (a?.balance || 0), 0);
-  const openingBalance = closingBalance - netFlowPaise / 100;
+  const { openingPaise, closingPaise } = reconstructPeriodBalances(
+    transactions || [],
+    accounts || [],
+    startDate,
+    endDate
+  );
+  const openingBalance = openingPaise / 100;
+  const closingBalance = closingPaise / 100;
 
   return {
     startDate,
@@ -131,7 +201,9 @@ export function summarizePeriod(
     netFlow: netFlowPaise / 100,
     netFlowPaise,
     openingBalance,
+    openingBalancePaise: openingPaise,
     closingBalance,
+    closingBalancePaise: closingPaise,
     transactionCount: summary.txCount,
     expenseCount: summary.expenseTxCount,
     incomeCount: summary.incomeTxCount,

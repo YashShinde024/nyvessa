@@ -19,6 +19,7 @@ import {
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
 import { formatINR, formatDate, formatTime } from '../../utils/formatters';
+import { localDateISO, localDatePlusDays } from '../../utils/dates';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Transaction, TransactionType } from '../../types';
 import { BudgetEditSheet } from '../modals/BudgetEditSheet';
@@ -74,7 +75,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       : t('greetingEvening');
   const userName = settings.userName ? settings.userName.trim() : '';
   const userAvatar = settings.userAvatar || '';
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = localDateISO(now);
   const currentMonthFull = now.toLocaleString('en-IN', { month: 'long' });
 
   // Deterministic on-device finance analysis from real SQLite state
@@ -125,9 +126,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   // Group recent transactions into natural day clusters (Today, Yesterday, etc.)
   const recentGroupedTransactions = useMemo(() => {
-    const yesterdayDate = new Date();
-    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-    const yesterdayStr = yesterdayDate.toISOString().split('T')[0];
+    const yesterdayStr = localDatePlusDays(now, -1);
 
     const groups: { label: string; date: string; items: Transaction[] }[] = [];
     const recentSlice = (transactions || []).slice(0, 8);

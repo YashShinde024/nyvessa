@@ -1,4 +1,5 @@
 import { getCurrencyConfig, formatCurrencyAmount } from '../constants/currencies';
+import { localDateISO } from './dates';
 
 /**
  * Active display currency. Centralized here so every formatINR/formatCompactINR
@@ -61,12 +62,10 @@ export function formatCompactINR(amount: number): string {
 export function formatDate(dateString: string): string {
   if (!dateString) return '';
   try {
-    const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
-    
-    const yesterday = new Date(today);
+    const todayStr = localDateISO();
+    const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayStr = yesterday.toISOString().split('T')[0];
+    const yesterdayStr = localDateISO(yesterday);
 
     if (dateString === todayStr) {
       return 'Today';
@@ -77,11 +76,11 @@ export function formatDate(dateString: string): string {
 
     const [year, month, day] = dateString.split('-').map(Number);
     const dateObj = new Date(year, month - 1, day);
-    
+
     return dateObj.toLocaleDateString('en-IN', {
       day: 'numeric',
       month: 'short',
-      year: dateObj.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
+      year: dateObj.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined,
     });
   } catch {
     return dateString;

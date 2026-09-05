@@ -17,6 +17,7 @@ import { useToastStore } from '../../store/useToastStore';
 import { PdfReportGenerator } from '../../services/pdfReportGenerator';
 import { formatCurrencyAmount } from '../../constants/currencies';
 import { triggerHaptic } from '../../utils/haptics';
+import { localDateISO } from '../../utils/dates';
 import { useTranslation } from '../../i18n/useTranslation';
 
 interface PdfReportModalProps {
@@ -33,10 +34,10 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
   const { showToast } = useToastStore();
 
   const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = localDateISO(now);
 
-  // Calculate default month start
-  const firstDayThisMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
+  // Calculate default month start (local calendar — never UTC-shifted)
+  const firstDayThisMonth = localDateISO(new Date(now.getFullYear(), now.getMonth(), 1));
 
   const [period, setPeriod] = useState<PeriodChoice>('this_month');
   const [startDate, setStartDate] = useState(firstDayThisMonth);
@@ -50,19 +51,18 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
     const curr = new Date();
     if (choice === 'this_week') {
       const day = curr.getDay() || 7; // 1 = Monday
-      const monday = new Date(curr);
-      monday.setDate(curr.getDate() - day + 1);
-      setStartDate(monday.toISOString().split('T')[0]);
-      setEndDate(curr.toISOString().split('T')[0]);
+      const monday = new Date(curr.getFullYear(), curr.getMonth(), curr.getDate() - day + 1);
+      setStartDate(localDateISO(monday));
+      setEndDate(localDateISO(curr));
     } else if (choice === 'this_month') {
       const firstDay = new Date(curr.getFullYear(), curr.getMonth(), 1);
-      setStartDate(firstDay.toISOString().split('T')[0]);
-      setEndDate(curr.toISOString().split('T')[0]);
+      setStartDate(localDateISO(firstDay));
+      setEndDate(localDateISO(curr));
     } else if (choice === 'last_month') {
       const firstDayLastMonth = new Date(curr.getFullYear(), curr.getMonth() - 1, 1);
       const lastDayLastMonth = new Date(curr.getFullYear(), curr.getMonth(), 0);
-      setStartDate(firstDayLastMonth.toISOString().split('T')[0]);
-      setEndDate(lastDayLastMonth.toISOString().split('T')[0]);
+      setStartDate(localDateISO(firstDayLastMonth));
+      setEndDate(localDateISO(lastDayLastMonth));
     }
   };
 

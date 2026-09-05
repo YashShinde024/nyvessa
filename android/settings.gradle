@@ -1,3 +1,12 @@
+// Toolchain auto-provisioning: the Capacitor Android plugins request a
+// JDK 21 toolchain via jvmToolchain(21). Machines whose only JDKs are 25/26
+// (Android Studio JBR) cannot compile without provisioning. This resolver
+// downloads the exact toolchain on first build — build-machine convenience
+// only; nothing about it ships inside the APK.
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.9.0'
+}
+
 include ':app'
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')

@@ -1,0 +1,9 @@
+{
+  "det_model": "ocr/det.onnx",
+  "rec_model": "ocr/rec.onnx",
+  "dict": "ocr/rec_dict.txt",
+  "det_input": "x",
+  "rec_input": "x",
+  "rec_classes": 6625,
+  "rec_output_softmax": true
+}

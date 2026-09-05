@@ -28,6 +28,7 @@ function mapRowToAccount(row: SQLiteAccountRow, derivedBalancePaise?: number): A
     bankName: row.bank_name || undefined,
     balance: toRupees(balancePaise),
     balancePaise,
+    initialBalancePaise: row.initial_balance_paise || 0,
     currency: row.currency || 'INR',
     isActive: row.is_active === 1,
     createdAt: row.created_at || Date.now(),

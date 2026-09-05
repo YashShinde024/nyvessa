@@ -365,12 +365,13 @@ final class HybridOcrEngine {
                 if (screenshotMode) {
                     // ENHANCED screenshot ladder B-G (bounded, early-exit).
                     String[][] ladder = dark
-                            // Dark route: contrast, inversion-first, normalize.
+                            // Dark route: normalize, contrast, shadow/highlight
+                            // balance (subsumes gamma for AMOLED), inversion last.
                             ? new String[][]{
                                     {"B:luminance-normalized", "norm"},
                                     {"C:local-contrast", "contrast"},
+                                    {"D:shadow-highlight-balanced", "balance"},
                                     {"F:intelligent-inversion", "invert"},
-                                    {"D:gamma-adjusted", "gamma"},
                             }
                             // Light route: normalize, contrast, gamma, safe-enhance.
                             : new String[][]{
@@ -565,6 +566,8 @@ final class HybridOcrEngine {
                     return OcrEngine.invertGrayscale(copy);
                 case "gamma":
                     return OcrEngine.gammaLift(copy, 1.6);
+                case "balance":
+                    return OcrEngine.shadowHighlightBalance(copy);
                 case "safe":
                     return screenshotSafeEnhance(copy);
                 default:

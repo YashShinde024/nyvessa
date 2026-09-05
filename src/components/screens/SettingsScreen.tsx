@@ -25,6 +25,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
 import { formatINR } from '../../utils/formatters';
+import { localDateISO } from '../../utils/dates';
 import { BudgetEditSheet } from '../modals/BudgetEditSheet';
 import { triggerHaptic } from '../../utils/haptics';
 import { PinSetupModal } from '../security/PinSetupModal';
@@ -243,7 +244,7 @@ export const SettingsScreen: React.FC = () => {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `nyvessa_export_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `nyvessa_export_${localDateISO()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

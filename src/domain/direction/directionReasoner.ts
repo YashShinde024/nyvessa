@@ -34,7 +34,8 @@ const TRANSFER_RULES: PatternRule[] = [
   { re: /\bown\s+account\b/i, evidence: 'OWN ACCOUNT' },
   { re: /between\s+(?:my|own)\s+accounts/i, evidence: 'BETWEEN OWN ACCOUNTS' },
   { re: /moved\s+to\s+(?:own|self)\b/i, evidence: 'MOVED TO OWN' },
-  { re: /transfer\s+to\s+self/i, evidence: 'TRANSFER TO SELF' },
+  { re: /transfer\s+to\s+own\s+a\/c/i, evidence: 'TRANSFER TO OWN A/C' },
+  { re: /moved\s+between\s+accounts/i, evidence: 'MOVED BETWEEN ACCOUNTS' },
   { re: /apne\s+(?:khate|account)/i, evidence: 'APNE KHATE (Hinglish self)' },
   { re: /अपने\s*खाते/, evidence: 'अपने खाते' },
   { re: /खुद\s*के\s*खाते/, evidence: 'खुद के खाते' },
@@ -42,7 +43,13 @@ const TRANSFER_RULES: PatternRule[] = [
 ];
 
 const INCOME_RULES: PatternRule[] = [
-  { re: /\breceived\b[^.\n]{0,70}?\bfrom\b/i, evidence: 'RECEIVED ... FROM' },
+  // The amount may sit between verb and "from" ("Received ₹85,000.00 from
+  // Acme"). Periods must be allowed inside the span (decimals!); only
+  // newlines terminate it. 70-char cap bounds cross-sentence overreach.
+  { re: /\breceived\b[^\n]{0,70}?\bfrom\b/i, evidence: 'RECEIVED ... FROM' },
+  // UPI collect completed into your account ("Collected from Rahul").
+  // Past tense + FROM + counterparty; bare "collect (request)" never matches.
+  { re: /\bcollected\s+from\b/i, evidence: 'COLLECTED FROM' },
   { re: /\bmoney\s+received\b/i, evidence: 'MONEY RECEIVED' },
   { re: /\bamount\s+credited\b/i, evidence: 'AMOUNT CREDITED' },
   { re: /\bhas\s+been\s+credited\b/i, evidence: 'HAS BEEN CREDITED' },
@@ -72,10 +79,13 @@ const EXPENSE_RULES: PatternRule[] = [
   { re: /\bhas\s+been\s+debited\b/i, evidence: 'HAS BEEN DEBITED' },
   { re: /\bdebited\b/i, evidence: 'DEBITED' },
   { re: /\bpaid\s+(?:₹|rs\.?|inr)?\s*[\d,]+\s+to\b/i, evidence: 'PAID <AMOUNT> TO' },
+  { re: /\bsent\s+(?:₹|rs\.?|inr)?\s*[\d,]+\s+to\b/i, evidence: 'SENT <AMOUNT> TO' },
   { re: /\bpayment\s+of\b/i, evidence: 'PAYMENT OF' },
   { re: /\bspent\b/i, evidence: 'SPENT' },
   { re: /paisa\s+bhej[a-z]*/i, evidence: 'PAISA BHEJA' },
   { re: /paise\s+bhej[a-z]*/i, evidence: 'PAISE BHEJE' },
+  // "<name> ko <amount> bheje" (Hinglish dative without the word paisa).
+  { re: /\bko\s+(?:₹|rs\.?|inr)?\s*[\d,]*\s*bhej[a-z]*/i, evidence: 'KO ... BHEJE' },
   { re: /debit\s*hua/i, evidence: 'DEBIT HUA' },
   // Bare "भुगतान सफल" alone is ambiguous — never direction evidence.
   // Expense requires पैसे भेजे / भेजा / PAID TO alongside.
@@ -116,6 +126,19 @@ export function reasonDirection(rawText: string): DirectionEvidence {
   // Guard: "NO REFUND" policy footer is not a refund.
   const isExcludedRefund =
     REFUND_EXCLUSION.test(text) && incomeHit === 'REFUND';
+  const expenseHit = matchFirst(text, EXPENSE_RULES);
+
+  // Contradictory actor evidence (e.g. "Paid to X" + "Credited ..."): neither
+  // side is trustworthy — force unknown + Review confirmation.
+  if (incomeHit && !isExcludedRefund && expenseHit) {
+    return {
+      direction: 'unknown',
+      confidence: 0.3,
+      evidence: [`CONFLICT: ${incomeHit} vs ${expenseHit}`],
+      needsConfirmation: true,
+    };
+  }
+
   if (incomeHit && !isExcludedRefund) {
     const counterparty = extractCounterparty(text, 'income');
     return {
@@ -126,7 +149,6 @@ export function reasonDirection(rawText: string): DirectionEvidence {
     };
   }
 
-  const expenseHit = matchFirst(text, EXPENSE_RULES);
   if (expenseHit) {
     const counterparty = extractCounterparty(text, 'expense');
     return {

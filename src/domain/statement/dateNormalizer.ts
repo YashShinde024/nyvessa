@@ -1,3 +1,5 @@
+import { localDateISO } from '../../utils/dates';
+
 const MONTH_MAP: Record<string, string> = {
   jan: '01',
   feb: '02',
@@ -48,7 +50,7 @@ function validatedDate(yStr: string, mStr: string, dStr: string, time: string): 
   if (!isFinite(y) || !isFinite(m) || !isFinite(d)) return null;
   if (y < 1900 || y > 2200) return null;
   if (m < 1 || m > 12) return null;
-  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const daysInMonth = new Date(y, m, 0).getDate();
   if (d < 1 || d > daysInMonth) return null;
   const formatted = `${yStr.padStart(4, '0')}-${mStr.padStart(2, '0')}-${dStr.padStart(2, '0')}`;
   const ts = new Date(`${formatted}T${time}:00`).getTime();
@@ -71,7 +73,7 @@ export class DateNormalizer {
    */
   public static normalizeDate(rawVal: string | number | Date | null | undefined): NormalizedDateResult {
     const today = new Date();
-    const fallbackDate = today.toISOString().split('T')[0];
+    const fallbackDate = localDateISO(today);
     const fallbackTime = '12:00';
     const fallbackTimestamp = today.getTime();
 
@@ -106,18 +108,24 @@ export class DateNormalizer {
     // 2. If Excel serial number (e.g. 45123)
     if (typeof rawVal === 'number') {
       if (rawVal > 20000 && rawVal < 70000) {
-        // Excel serial date epoch: Dec 30 1899
-        const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+        // Excel serial date epoch: Dec 30 1899. Serial day numbers are whole
+        // LOCAL calendar days — decoded with plain local Date arithmetic so
+        // UTC offsets (e.g. IST) can never shift a statement row across
+        // midnight (Phase 7 fix).
         const msPerDay = 86400 * 1000;
-        const targetDate = new Date(excelEpoch.getTime() + rawVal * msPerDay);
+        const days = Math.floor(rawVal);
+        const frac = rawVal - days;
+        const targetDate = new Date(1899, 11, 30 + days, 12, 0, 0);
         if (!isNaN(targetDate.getTime())) {
-          const y = targetDate.getUTCFullYear();
-          const m = String(targetDate.getUTCMonth() + 1).padStart(2, '0');
-          const d = String(targetDate.getUTCDate()).padStart(2, '0');
+          const y = targetDate.getFullYear();
+          const m = String(targetDate.getMonth() + 1).padStart(2, '0');
+          const d = String(targetDate.getDate()).padStart(2, '0');
           return {
             date: `${y}-${m}-${d}`,
             time: '12:00',
-            timestamp: targetDate.getTime(),
+            // Exact local noon of the decoded day keeps the timestamp inside
+            // the intended calendar date under any timezone offset.
+            timestamp: targetDate.getTime() + frac * msPerDay,
             isAmbiguous: false,
             isValid: true,
           };

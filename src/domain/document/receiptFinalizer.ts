@@ -9,6 +9,7 @@ import { ledgerFallback } from '../direction/directionReasoner';
 import { fuseParsedAcrossEngines } from '../ocr/hybridRouter';
 import type { SpatialLine } from '../ocr/regions';
 import { suggestCategoryForMerchant } from '../parser/categorySuggester';
+import { localDateISO, localTimeHM } from '../../utils/dates';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { useReviewStore } from '../../store/useReviewStore';
 import { ExtractedTransaction } from '../../types';
@@ -84,8 +85,7 @@ export async function finalizeReceiptForReview(
     const ledgerType = directionEv.direction === 'unknown' ? ledgerFallback(directionEv) : directionEv.direction === 'transfer' ? 'transfer' : directionEv.direction;
 
     const now = new Date();
-    const extractedTx: ExtractedTransaction = {
-      amount: receipt.total.value,
+    const extractedTx: ExtractedTransaction = {      amount: receipt.total.value,
       amountPaise: Math.round(receipt.total.value * 100),
       merchant: receipt.merchant.value || '',
       // Payment screenshot semantics use explicit actor evidence. Generic
@@ -94,10 +94,10 @@ export async function finalizeReceiptForReview(
       suggestedCategoryId: category.categoryId,
       suggestedSubcategoryId: category.subcategoryId,
       paymentMethod: receipt.paymentMethod.value || 'Other',
-      date: receipt.date.value || now.toISOString().split('T')[0],
+      date: receipt.date.value || localDateISO(now),
       time:
         receipt.time.value ||
-        `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        localTimeHM(now),
       isDateDetected: receipt.date.value !== undefined,
       isTimeDetected: receipt.time.value !== undefined,
       referenceNumber: receipt.referenceNumber.value,

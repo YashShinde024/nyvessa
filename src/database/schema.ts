@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   subcategory_id TEXT,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
   to_account_id TEXT REFERENCES accounts(id) ON DELETE RESTRICT,
-  payment_method TEXT CHECK(payment_method IN ('UPI', 'Card', 'Cash', 'Bank', 'Other')) NOT NULL DEFAULT 'UPI',
+  payment_method TEXT CHECK(payment_method IN ('UPI', 'Card', 'Cash', 'Bank', 'Other')) NOT NULL DEFAULT 'Other',
   transaction_date TEXT NOT NULL, -- YYYY-MM-DD
   transaction_time TEXT NOT NULL, -- HH:mm:ss or HH:mm
   timestamp INTEGER NOT NULL,     -- Epoch ms for ordering
