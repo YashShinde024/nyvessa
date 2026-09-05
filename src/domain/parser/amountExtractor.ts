@@ -16,8 +16,10 @@ export function extractAmount(text: string): AmountExtractionResult {
   }
 
   // Strategy 1: Explicit Currency Symbol match (e.g., ₹ 349.00, ₹ 1,179, ₹ 85,000)
-  // Our normalizer ensures all currency variants are mapped to '₹'
-  const currencyRegex = /₹\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)/g;
+  // Our normalizer ensures all currency variants are mapped to '₹'.
+  // Grouped-with-commas requires >=1 comma group; otherwise the FULL plain
+  // digit run matches (so "₹7990" reads 7990, never a truncated "799").
+  const currencyRegex = /₹\s*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)/g;
   const currencyMatches: Array<{ val: number; raw: string; index: number }> = [];
 
   let match: RegExpExecArray | null;
@@ -62,7 +64,7 @@ export function extractAmount(text: string): AmountExtractionResult {
 
   // Strategy 2: Look for labeled amounts without currency symbol
   // e.g. "Amount: 349.00", "Amt: 1179"
-  const labeledRegex = /\b(?:amount|amt|total|paid|sum)\s*(?::|=|-)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\b/i;
+  const labeledRegex = /\b(?:amount|amt|total|paid|sum)\s*(?::|=|-)?\s*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\b/i;
   const labeledMatch = text.match(labeledRegex);
   if (labeledMatch && labeledMatch[1]) {
     const val = parseFloat(labeledMatch[1].replace(/,/g, ''));

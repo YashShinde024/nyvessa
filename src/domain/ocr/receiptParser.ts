@@ -11,6 +11,7 @@
 
 import { normalizeOcrText } from './ocrNormalizer';
 import { normalizeMerchantCandidate } from './merchantDictionary';
+import { reasonDirection } from '../direction/directionReasoner';
 import { extractReferenceNumber } from '../parser/referenceExtractor';
 import { extractUpiId } from '../parser/upiIdExtractor';
 import { alignSpatialsToNormalized } from './regions';
@@ -75,10 +76,15 @@ const RECEIPT_HINTS = [
 ];
 const PAYMENT_SCREENSHOT_HINTS = [
   'PAID TO', 'PAYMENT SUCCESSFUL', 'TRANSACTION SUCCESSFUL', 'UPI TRANSACTION',
-  'DEBITED FROM', 'CREDITED TO', 'MONEY RECEIVED', 'PAYMENT OF', 'SENT TO',
+  'DEBITED FROM', 'CREDITED TO', 'MONEY RECEIVED', 'MONEY SENT', 'PAYMENT OF', 'SENT TO',
   'BANK REF', 'FROM:', 'TO:', 'SUCCESS',
-  // Hindi/Hinglish payment UI (Devanagari unaffected by case folding)
+  // Hindi/Hinglish payment UI (Devanagari unaffected by case folding).
+  // Roman Hinglish included: Hinglish screenshots otherwise misroute to the
+  // document ladder on-device. All multi-word: no collision with bank
+  // statement DEBIT/CREDIT column vocabulary.
   'भुगतान', 'सफल', 'प्राप्त', 'भेजा', 'पैसे भेजे', 'पैसे मिले', 'यूपीआई',
+  'PAISE BHEJE', 'PAISA BHEJA', 'PAISE MILE', 'PAISA MILA', 'CREDITED HUA',
+  'DEBIT HUA', 'RECEIVE HUA',
 ];
 
 export function classifyReceiptSource(lines: string[]): ReceiptSourceType {
@@ -159,11 +165,11 @@ function detectLabel(line: string): { label: AmountLabel; weight: number } {
 }
 
 const CURRENCY_AMOUNT_RE =
-  /(?:₹|\bINR\b|\bRs\.?|\bRs\b)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)/gi;
+  /(?:₹|\bINR\b|\bRs\.?|\bRs\b)\s*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)/gi;
 
 // Labeled amounts without a currency symbol: "TOTAL    129", "CGST   225.00"
 const LABELED_BARE_AMOUNT_RE =
-  /(?:^|\s)(TOTAL(?:\s+(?:PAYABLE|DUE|AMOUNT))?|NET\s+TOTAL|GRAND\s+TOTAL|SUB\s?TOTAL|ITEM\s+TOTAL|TAXABLE(?:\s+VALUE)?|CGST|SGST|IGST|GST|TAX|VAT|DISCOUNT|SAVINGS|TIP|SERVICE\s+CHARGE|AMOUNT(?:\s+PAID)?|AMT|PAID|CHANGE)\b\s*[:.\-]?\s*₹?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\b/gi;
+  /(?:^|\s)(TOTAL(?:\s+(?:PAYABLE|DUE|AMOUNT))?|NET\s+TOTAL|GRAND\s+TOTAL|SUB\s?TOTAL|ITEM\s+TOTAL|TAXABLE(?:\s+VALUE)?|CGST|SGST|IGST|GST|TAX|VAT|DISCOUNT|SAVINGS|TIP|SERVICE\s+CHARGE|AMOUNT(?:\s+PAID)?|AMT|PAID|CHANGE)\b\s*[:.\-]?\s*₹?\s*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\b/gi;
 
 function parseAmountString(raw: string): number {
   const cleaned = raw.replace(/,/g, '');
@@ -173,6 +179,9 @@ function parseAmountString(raw: string): number {
 
 export function extractAmountCandidates(lines: string[]): AmountCandidate[] {
   const candidates: AmountCandidate[] = [];
+  // Same-number-same-line dedupe: CURRENCY + LABELED_BARE regexes both fire
+  // on "TOTAL ₹1,299.00" — counting it twice inflates consensus (+0.08).
+  const seen = new Set<string>();
 
   lines.forEach((line, lineIndex) => {
     // Strip percentage tokens so "CGST 9% 225.00" reads as amount 225
@@ -182,16 +191,22 @@ export function extractAmountCandidates(lines: string[]): AmountCandidate[] {
     CURRENCY_AMOUNT_RE.lastIndex = 0;
     while ((m = CURRENCY_AMOUNT_RE.exec(cleanLine)) !== null) {
       const value = parseAmountString(m[1]);
-      if (value <= 0 || value >= 10000000) continue;
+      if (value <= 0 || value >= 100000000) continue;
       const { label, weight } = detectLabel(line);
+      const key = `${lineIndex}:${value.toFixed(2)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       candidates.push({ value, raw: m[0], lineIndex, charIndex: m.index, label, labelWeight: weight });
     }
 
     LABELED_BARE_AMOUNT_RE.lastIndex = 0;
     while ((m = LABELED_BARE_AMOUNT_RE.exec(cleanLine)) !== null) {
       const value = parseAmountString(m[2]);
-      if (value <= 0 || value >= 10000000) continue;
+      if (value <= 0 || value >= 100000000) continue;
       const { label, weight } = detectLabel(m[1]);
+      const key = `${lineIndex}:${value.toFixed(2)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       candidates.push({ value, raw: m[0], lineIndex, charIndex: m.index, label, labelWeight: weight });
     }
   });
@@ -279,24 +294,38 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
+/**
+ * Two-digit years resolve to 2000s, but never to an impossible future
+ * ("18/08/99" → 2099 rejected; reinterpret as 1999 when within reason).
+ */
+function resolveTwoDigitYear(yy: number): number {
+  const full = 2000 + yy;
+  const thisYear = new Date().getFullYear();
+  if (full > thisYear + 1 && full - 100 >= 2000) return full - 100;
+  return full;
+}
+
 function extractReceiptDate(lines: string[]): FieldResult<string> {
   const candidates: Array<{ value: string; confidence: number }> = [];
 
   lines.forEach((line, idx) => {
     const upper = line.toUpperCase();
     const dateLabeled = /\b(?:DATE|DT|BILL DATE|INVOICE DATE|TXN DATE|TRANSACTION DATE)\b/i.test(line);
-    // Guard: never read GSTIN or invoice numbers as dates
-    if (GSTIN_RE.test(upper)) return;
-    if (/\b(?:INVOICE|INV|BILL)\s*(?:NO|NUM|#)/i.test(upper) && !dateLabeled) return;
+    // Guard: mask GSTIN substrings instead of skipping the whole line — a
+    // co-located date ("Date:19/08/2026 GSTIN:29ABC…") must still parse.
+    const masked = upper.replace(GSTIN_RE, ' ');
+    if (GSTIN_RE.test(upper) && masked.trim().length === 0) return;
+    const scan = masked;
+    if (/\b(?:INVOICE|INV|BILL)\s*(?:NO|NUM|#)/i.test(scan) && !dateLabeled) return;
 
     // DD MMM YYYY / DD-MMM-YY variants
     const wordRe = /\b([0-3]?[0-9])\s*(?:ST|ND|RD|TH)?[\s\-.,]+([A-Z]{3,9})[\s\-.,]+([0-9]{2,4})\b/i;
-    const wm = upper.match(wordRe);
+    const wm = scan.match(wordRe);
     if (wm) {
       const month = MONTH_MAP[wm[2].slice(0, 3)];
       if (month) {
         let year = parseInt(wm[3], 10);
-        if (year < 100) year += 2000;
+        if (year < 100) year = resolveTwoDigitYear(year);
         const day = parseInt(wm[1], 10);
         if (isValidDate(day, month, year)) {
           candidates.push({ value: `${year}-${pad2(month)}-${pad2(day)}`, confidence: dateLabeled ? 0.95 : 0.85 });
@@ -307,13 +336,13 @@ function extractReceiptDate(lines: string[]): FieldResult<string> {
     // DD/MM/YYYY, DD-MM-YY, DD.MM.YYYY, YYYY-MM-DD
     const numRe = /\b([0-3]?[0-9])([/.-])([0-1]?[0-9])\2([0-9]{2,4})\b|\b([2][0-9]{3})-([0-1]?[0-9])-([0-3]?[0-9])\b/g;
     let nm: RegExpExecArray | null;
-    while ((nm = numRe.exec(upper)) !== null) {
+    while ((nm = numRe.exec(scan)) !== null) {
       let day: number, month: number, year: number;
       if (nm[1] !== undefined) {
         day = parseInt(nm[1], 10);
         month = parseInt(nm[3], 10);
         year = parseInt(nm[4], 10);
-        if (year < 100) year += 2000;
+        if (year < 100) year = resolveTwoDigitYear(year);
       } else {
         year = parseInt(nm[5], 10);
         month = parseInt(nm[6], 10);
@@ -503,6 +532,8 @@ const INCOME_DIRECTION_PATTERNS: RegExp[] = [
   /प्राप्त/,
   /पैसे\s+मिले/,
   /paise\s+mile/i,
+  /paisa\s+mil[a-z]*/i,
+  /paisa\s+aay[a-z]*/i,
   /receive\s+hua/i,
 ];
 
@@ -511,29 +542,45 @@ const EXPENSE_DIRECTION_PATTERNS: RegExp[] = [
   /\bSENT\s+TO\b/i,
   /\bMONEY\s+SENT\b/i,
   /\bAMOUNT\s+DEBITED\b/i,
+  /\bHAS\s+BEEN\s+DEBITED\b/i,
   /\bDEBITED\b/i,
-  /\bPAYMENT\s+SUCCESSFUL\b/i,
-  /\bTRANSACTION\s+SUCCESSFUL\b/i,
-  /\bPAYMENT\s+COMPLETED\b/i,
-  /\bPAID\b/i,
-  /\bSENT\b/i,
-  /भुगतान\s+सफल/,
-  /पैसे\s+भेजे/,
+  // NOTE: bare "PAYMENT SUCCESSFUL" / "TRANSACTION SUCCESSFUL" / "PAID" /
+  // "SENT" alone carry no actor evidence and MUST NOT decide direction.
+  // They resolve to 'unknown' via detectPaymentDirection fallback.
+  /\bPAID\s+(?:₹|RS\.?|INR)?\s*[\d,]+\s+TO\b/i,
+  /\bPAYMENT\s+OF\b/i,
+  /\bSPENT\b/i,
+  // Bare "भुगतान सफल" alone is ambiguous (same as "Payment successful").
+  // Expense only when actor evidence (भेजे/भेजा/PAID TO) is present.
+  /पैसे\s*भेजे/,
   /भेजा/,
-  /paisa\s+bhej/i,
-  /paise\s+bheje/i,
+  /paisa\s+bhej[a-z]*/i,
+  /paise\s+bhej[a-z]*/i,
 ];
 
 const REFUND_EXCLUSION = /\bNO\s+REFUNDS?\b|\bNON[-\s]?REFUNDABLE\b|\bNO\s+RETURNS?\b/i;
 
-/** Deterministic direction suggestion. Review UI remains the authority. */
-export function detectPaymentDirection(rawText: string): 'income' | 'expense' {
+/** Deterministic direction suggestion. Review UI remains the authority.
+ * Generic "Payment/Transaction successful" alone returns 'unknown' — it
+ * carries no actor evidence and must force Review confirmation. */
+export function detectPaymentDirection(rawText: string): 'income' | 'expense' | 'unknown' {
   const text = rawText || '';
   if (INCOME_DIRECTION_PATTERNS.some((p) => p.test(text))) return 'income';
   if (/\bREFUND(?:ED)?\b/i.test(text) && !REFUND_EXCLUSION.test(text)) return 'income';
   if (EXPENSE_DIRECTION_PATTERNS.some((p) => p.test(text))) return 'expense';
-  if (/\bRECEIVED\b/i.test(text)) return 'income';
-  return 'expense';
+  if (/\bRECEIVED\b/i.test(text)) return 'unknown';
+  // No actor evidence: unknown, never a guessed expense/income.
+  return 'unknown';
+}
+
+/** Full evidence-bearing direction reasoning (preferred by Review). */
+export function detectPaymentDirectionDetailed(rawText: string): {
+  direction: 'income' | 'expense' | 'transfer' | 'unknown';
+  confidence: number;
+  evidence: string[];
+  needsConfirmation: boolean;
+} {
+  return reasonDirection(rawText);
 }
 
 const TRANSFER_SIGNAL_PATTERNS: RegExp[] = [
@@ -571,12 +618,15 @@ export const APP_BANK_NAMES = new Set([
 /**
  * Numbers that must never become the transaction amount: phone numbers,
  * UTR/RRN-length digit runs, masked account fragments, bare calendar years.
- * Only applies to unanchored, unlabeled candidates — a currency symbol or a
- * semantic label (TOTAL/AMOUNT/PAID) always vouches for the number.
+ * Unlabeled candidates are rejected even with a stray currency glyph
+ * ("Rs 9876543210" is a phone number, not ₹9.8Cr). A real semantic label
+ * (TOTAL/AMOUNT/PAID) still vouches for the number.
  */
 export function isNonAmountNumber(value: number, raw: string, label: string, anchored: boolean): boolean {
-  if (anchored || label !== 'none') return false;
   const digits = raw.replace(/\D/g, '');
+  const phoneLike = /^[6-9]\d{9}$/.test(digits) || /^\d{12}$/.test(digits) || /^\d{10}$/.test(digits);
+  if (label === 'none' && phoneLike) return true;
+  if (anchored || label !== 'none') return false;
   if (/^[6-9]\d{9}$/.test(digits)) return true; // phone
   if (/^\d{12}$/.test(digits)) return true; // UTR/RRN/Aadhaar-length
   if (/^\d{10}$/.test(digits)) return true; // 10-digit ID

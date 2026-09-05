@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { Camera, User, Check, Sparkles, Image as ImageIcon } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
+import { SheetCTA } from '../ui/primitives';
 import { useAppStore } from '../../store/useAppStore';
 import { triggerHaptic } from '../../utils/haptics';
 import { PhotoCropperModal } from '../ui/PhotoCropperModal';
@@ -205,17 +206,17 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
             </div>
           </div>
 
-          {/* Save Button */}
-          <div className="pt-2">
+          {/* Save Button — canonical sticky CTA */}
+          <SheetCTA>
             <button
               type="button"
               onClick={handleSave}
-              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-md hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-md hover:opacity-90 active:scale-95 transition-all cursor-pointer min-h-[52px]"
             >
               <Check className="w-4 h-4 stroke-[2.5]" />
               <span>Save Profile</span>
             </button>
-          </div>
+          </SheetCTA>
         </div>
       </BottomSheet>
 

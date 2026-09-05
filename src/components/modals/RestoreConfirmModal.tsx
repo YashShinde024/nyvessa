@@ -9,8 +9,11 @@ import {
   Layers,
   X,
   ShieldCheck,
+  Tags,
+  Wallet,
 } from 'lucide-react';
 import { RestorePreviewInfo, BackupPackage } from '../../domain/backup/types';
+import { formatINRFromPaise } from '../../utils/money';
 import { triggerHaptic } from '../../utils/haptics';
 
 interface RestoreConfirmModalProps {
@@ -18,6 +21,7 @@ interface RestoreConfirmModalProps {
   onClose: () => void;
   preview: RestorePreviewInfo;
   backupPackage: BackupPackage;
+  warnings?: string[];
   onConfirmRestore: () => void;
   isRestoring: boolean;
 }
@@ -27,6 +31,7 @@ export const RestoreConfirmModal: React.FC<RestoreConfirmModalProps> = ({
   onClose,
   preview,
   onConfirmRestore,
+  warnings,
   isRestoring,
 }) => {
   if (!isOpen) return null;
@@ -142,6 +147,42 @@ export const RestoreConfirmModal: React.FC<RestoreConfirmModalProps> = ({
               </span>
             </div>
 
+            {/* Categories */}
+            <div className="flex items-center justify-between py-2">
+              <span className="text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
+                <Tags className="w-3.5 h-3.5 text-violet-400" />
+                Categories
+              </span>
+              <span className="font-medium text-slate-900 dark:text-neutral-200 font-mono">
+                {preview.categoryCount}
+              </span>
+            </div>
+
+            {/* Learned merchant rules */}
+            <div className="flex items-center justify-between py-2">
+              <span className="text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
+                <Wallet className="w-3.5 h-3.5 text-sky-400" />
+                Merchant rules
+              </span>
+              <span className="font-medium text-slate-900 dark:text-neutral-200 font-mono">
+                {preview.merchantRuleCount ?? 0}
+              </span>
+            </div>
+
+            {/* Totals */}
+            <div className="flex items-center justify-between py-2">
+              <span className="text-slate-500 dark:text-neutral-400">Total income</span>
+              <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                {formatINRFromPaise(preview.totalIncomePaise || 0)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-2">
+              <span className="text-slate-500 dark:text-neutral-400">Total expenses</span>
+              <span className="font-mono font-semibold text-rose-600 dark:text-rose-400">
+                {formatINRFromPaise(preview.totalExpensePaise || 0)}
+              </span>
+            </div>
+
             {/* App Version */}
             <div className="flex items-center justify-between py-2 last:pb-0">
               <span className="text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
@@ -162,6 +203,19 @@ export const RestoreConfirmModal: React.FC<RestoreConfirmModalProps> = ({
             <span className="font-mono text-slate-700 dark:text-neutral-300">
               {preview.dateRange.earliest} → {preview.dateRange.latest}
             </span>
+          </div>
+        )}
+
+        {/* Warnings from validation (zero-amount, unknown account/category) */}
+        {warnings && warnings.length > 0 && (
+          <div className="px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-500/20 text-[11px] text-sky-800 dark:text-sky-300 space-y-1">
+            <div className="font-semibold">Backup warnings ({warnings.length})</div>
+            <ul className="list-disc pl-4 space-y-0.5 max-h-24 overflow-y-auto">
+              {warnings.slice(0, 8).map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+              {warnings.length > 8 && <li>…and {warnings.length - 8} more</li>}
+            </ul>
           </div>
         )}
 

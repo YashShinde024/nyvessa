@@ -161,8 +161,22 @@ export class TransactionRepository {
     input: Omit<Transaction, 'id' | 'amountPaise' | 'createdAt' | 'updatedAt'> & { id?: string }
   ): Promise<Transaction> {
     const now = Date.now();
-    const id = input.id || `tx_${now}_${Math.random().toString(36).substring(2, 7)}`;
+    // Transfer integrity: a transfer must have a distinct destination account.
+    // A null/self destination would debit source with no credit and silently
+    // destroy net-worth conservation (AccountRepository derives both legs).
+    if (input.type === 'transfer') {
+      if (!input.toAccountId || input.toAccountId === input.accountId) {
+        throw new Error('Transfer requires a distinct destination account');
+      }
+    } else if (input.toAccountId) {
+      throw new Error('Only transfers may carry toAccountId');
+    }
+    if (!input.accountId) throw new Error('Transaction requires accountId');
     const amountPaise = toPaise(input.amount);
+    if (!Number.isFinite(amountPaise) || amountPaise <= 0) {
+      throw new Error('Transaction amount must be positive');
+    }
+    const id = input.id || `tx_${now}_${Math.random().toString(36).substring(2, 7)}`;
     const tagsJson = JSON.stringify(input.tags || []);
 
     const sql = `
@@ -343,6 +357,22 @@ export class TransactionRepository {
     const existing = await this.getTransaction(id);
     if (!existing) return null;
 
+    // Validate resulting type/account combination before writing.
+    const nextType = updates.type ?? existing.type;
+    const nextAccountId = updates.accountId ?? existing.accountId;
+    const nextToAccountId = updates.toAccountId !== undefined ? updates.toAccountId : existing.toAccountId;
+    if (nextType === 'transfer') {
+      if (!nextToAccountId || nextToAccountId === nextAccountId) {
+        throw new Error('Transfer requires a distinct destination account');
+      }
+    } else if (nextToAccountId) {
+      throw new Error('Only transfers may carry toAccountId');
+    }
+    if (updates.amount !== undefined) {
+      const p = updates.amountPaise !== undefined ? updates.amountPaise : toPaise(updates.amount);
+      if (!Number.isFinite(p) || p <= 0) throw new Error('Transaction amount must be positive');
+    }
+
     const fields: string[] = [];
     const params: (string | number | null)[] = [];
 
@@ -454,7 +484,7 @@ export class TransactionRepository {
       if (refMatch) return mapRowToTransaction(refMatch);
     }
 
-    // 2. Match by Amount + Merchant + Date
+    // 2. Match by Amount + Merchant + Date (exact, case-insensitive merchant).
     const amountPaise = params.amountPaise !== undefined ? params.amountPaise : (params.amount ? toPaise(params.amount) : undefined);
     if (amountPaise && params.merchant && params.date) {
       const cleanMerchant = params.merchant.trim().toLowerCase();
@@ -469,18 +499,10 @@ export class TransactionRepository {
       if (similar) return mapRowToTransaction(similar);
     }
 
-    // 3. Match by Amount + Date (same amount on the same day is a likely
-    // duplicate even when the merchant string differs due to OCR noise)
-    if (amountPaise && params.date) {
-      const sameDay = await SQLiteEngine.queryOne<SQLiteTransactionRow>(
-        `SELECT * FROM transactions 
-         WHERE amount_paise = ? 
-         AND transaction_date = ? 
-         LIMIT 1`,
-        [amountPaise, params.date]
-      );
-      if (sameDay) return mapRowToTransaction(sameDay);
-    }
+    // NOTE: step 3 (amount+date only) was removed — it flagged any two
+    // legitimate same-amount/same-day purchases (e.g. ₹450 Swiggy + ₹450 Uber)
+    // as duplicates. Callers needing fuzzy OCR-noise matching should compare
+    // merchant similarity explicitly instead of blanket amount+date matching.
 
     return null;
   }

@@ -10,7 +10,112 @@ export interface DuplicateEvaluation {
 
 export class DuplicateDetector {
   /**
+   * Indexed duplicate evaluation: O(1) ref lookup + O(K) paise/date bucket
+   * (K = same-amount-same-day rows, tiny) instead of O(N*M) full scans.
+   * Intra-batch handled via seenRefs/seenRows sets passed by the caller.
+   */
+  public static evaluateIndexed(
+    candidate: NormalizedStatementTransaction,
+    existingDbTransactions: Transaction[],
+    refIndex: Map<string, number>,
+    paiseDateIndex: Map<string, number[]>,
+    seenRefs: Set<string>,
+    seenRows: Set<string>
+  ): DuplicateEvaluation {
+    const candRef = candidate.referenceNumber?.trim().toLowerCase();
+    const candPaise = candidate.amountPaise;
+    const candMerchant = candidate.merchant.trim().toLowerCase();
+    const candDate = candidate.date;
+
+    if (candRef) {
+      const idx = refIndex.get(candRef);
+      if (idx !== undefined) {
+        const existing = existingDbTransactions[idx];
+        return {
+          status: 'likely_duplicate',
+          score: 1.0,
+          reason: `Exact Reference Number match in database (Ref: ${candidate.referenceNumber})`,
+          matchedExistingTxId: existing?.id,
+        };
+      }
+      if (seenRefs.has(candRef)) {
+        return {
+          status: 'likely_duplicate',
+          score: 0.99,
+          reason: `Duplicate row in this statement (Repeated Ref: ${candidate.referenceNumber})`,
+        };
+      }
+    }
+
+    const rowKey = `${candPaise}|${candDate}|${candMerchant}`;
+    if (seenRows.has(rowKey)) {
+      return {
+        status: 'possible_duplicate',
+        score: 0.75,
+        reason: `Identical row repeated in this statement`,
+      };
+    }
+
+    const bucket = paiseDateIndex.get(`${candPaise}|${candDate}`);
+    if (bucket) {
+      for (const idx of bucket) {
+        const existing = existingDbTransactions[idx];
+        if (!existing) continue;
+        const existMerchant = existing.merchant.trim().toLowerCase();
+        const existDate = existing.date;
+        if (
+          candMerchant === existMerchant ||
+          candMerchant.includes(existMerchant) ||
+          existMerchant.includes(candMerchant)
+        ) {
+          return {
+            status: 'likely_duplicate',
+            score: 0.95,
+            reason: `Exact amount (₹${candidate.amount}) and date (${candidate.date}) match existing record for "${existing.merchant}"`,
+            matchedExistingTxId: existing.id,
+          };
+        }
+      }
+      // Same amount+date but different merchant: NOT a duplicate (two legit
+      // purchases). Check ±1 day possible-duplicate only for same merchant.
+      for (const idx of bucket) {
+        const existing = existingDbTransactions[idx];
+        if (!existing) continue;
+        if (isNearDate(candDate, existing.date, 1)) {
+          const existMerchant = existing.merchant.trim().toLowerCase();
+          if (
+            candMerchant === existMerchant ||
+            candMerchant.includes(existMerchant) ||
+            existMerchant.includes(candMerchant)
+          ) {
+            return {
+              status: 'possible_duplicate',
+              score: 0.7,
+              reason: `Similar transaction exists on ${existing.date} for ₹${candidate.amount}`,
+              matchedExistingTxId: existing.id,
+            };
+          }
+        }
+      }
+    } else {
+      // No same-day bucket: still check ±1 day same-merchant via ref-adjacent?
+      // Bounded scan of ±1 day is expensive without date index; skip — the
+      // common duplicate (same ref / same day) is already covered. Fall back
+      // to legacy evaluate for correctness on small DBs.
+      if (existingDbTransactions.length < 2000) {
+        return DuplicateDetector.evaluate(candidate, existingDbTransactions, []);
+      }
+    }
+
+    return {
+      status: 'new',
+      score: 0,
+    };
+  }
+
+  /**
    * Evaluates duplicate probability against existing DB transactions and previous transactions in the same import.
+   * Kept for small-DB fallback + unit tests.
    */
   public static evaluate(
     candidate: NormalizedStatementTransaction,

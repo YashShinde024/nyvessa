@@ -1,44 +1,30 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
   Lock,
-  Download,
-  Upload,
   Trash2,
-  Check,
   ChevronRight,
-  Sun,
-  Moon,
   Vibrate,
   EyeOff,
   Sparkles,
   FileSpreadsheet,
   Target,
   Fingerprint,
-  Timer,
-  Shield,
   KeyRound,
   Info,
   Cloud,
-  HardDrive,
-  RefreshCw,
-  User,
-  HelpCircle,
-  Mail,
   FileText,
   Languages,
   Coins,
-  ExternalLink,
   Bell,
   BellOff,
   Camera,
+  HelpCircle,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
-import { dbClient } from '../../database/client';
 import { formatINR } from '../../utils/formatters';
-import { Switch } from '../ui/Switch';
 import { BudgetEditSheet } from '../modals/BudgetEditSheet';
 import { triggerHaptic } from '../../utils/haptics';
 import { PinSetupModal } from '../security/PinSetupModal';
@@ -48,21 +34,21 @@ import { BackupRestoreModal } from '../modals/BackupRestoreModal';
 import { SupportFaqSheet } from '../modals/SupportFaqSheet';
 import { PrivacyCenterSheet } from '../modals/PrivacyCenterSheet';
 import { TermsSheet } from '../modals/TermsSheet';
+import { AboutSheet } from '../modals/AboutSheet';
 import { ProfileEditSheet } from '../modals/ProfileEditSheet';
 import { PdfReportModal } from '../modals/PdfReportModal';
 import { ThemeSelectorSection } from '../settings/ThemeSelectorSection';
+import { LanguageSheet, CurrencySheet } from '../settings/SettingsSelectorSheets';
 import { BiometricService } from '../../security/biometricService';
 import { SecureStorage } from '../../security/secureStorage';
-import { ScreenPrivacyManager } from '../../security/screenPrivacyManager';
 import { GoogleDriveService } from '../../domain/backup/googleDriveService';
 import { DriveBackupFile } from '../../domain/backup/types';
-import { AutoLockInterval } from '../../security/types';
 import { APP_CONFIG } from '../../constants/appConfig';
 import { CHARACTER_AVATARS, NEUTRAL_AVATAR_PLACEHOLDER } from '../../constants/characterAvatars';
 import { useTranslation } from '../../i18n/useTranslation';
-import { AppLanguage } from '../../types';
+import type { AppLanguage } from '../../types';
 import { NativeDiagnosticsPanel } from '../settings/NativeDiagnosticsPanel';
-import { NyvessaSection, NyvessaListItem } from '../ui/primitives';
+import { NyvessaSection, SettingsRow } from '../ui/primitives';
 import {
   ensureNextNotification,
   getNotificationPermissionStatus,
@@ -72,10 +58,16 @@ import {
   type NotificationPermissionStatus,
 } from '../../domain/notifications/scheduler';
 
+const LANGUAGE_SHORT_LABEL: Record<AppLanguage, string> = {
+  en: 'English',
+  hi: 'हिन्दी',
+  mr: 'मराठी',
+};
+
 export const SettingsScreen: React.FC = () => {
   const { t } = useTranslation();
-  const { settings, updateSettings, setIsUnlocked } = useAppStore();
-  const { transactions, loadAllData } = useTransactionStore();
+  const { settings, updateSettings } = useAppStore();
+  const { transactions } = useTransactionStore();
   const { showToast } = useToastStore();
 
   const [showPinSetup, setShowPinSetup] = useState(false);
@@ -87,18 +79,19 @@ export const SettingsScreen: React.FC = () => {
   const [isFaqSheetOpen, setIsFaqSheetOpen] = useState(false);
   const [isPrivacySheetOpen, setIsPrivacySheetOpen] = useState(false);
   const [isTermsSheetOpen, setIsTermsSheetOpen] = useState(false);
+  const [isAboutSheetOpen, setIsAboutSheetOpen] = useState(false);
   const [isProfileSheetOpen, setIsProfileSheetOpen] = useState(false);
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [isLanguageSheetOpen, setIsLanguageSheetOpen] = useState(false);
+  const [isCurrencySheetOpen, setIsCurrencySheetOpen] = useState(false);
   const [biometricStatusMessage, setBiometricStatusMessage] = useState(() => t('checkingDevice'));
   const [notifPermission, setNotifPermission] = useState<NotificationPermissionStatus>('prompt');
   const [notifEnabled, setNotifEnabled] = useState(() => loadSchedulerState(Date.now()).enabled);
   const [googleUser, setGoogleUser] = useState(GoogleDriveService.getCurrentUser());
-  const [latestDriveBackup, setLatestDriveBackup] = useState<DriveBackupFile | null>(null);
+  const [, setLatestDriveBackup] = useState<DriveBackupFile | null>(null);
 
   useEffect(() => {
     getNotificationPermissionStatus().then(setNotifPermission).catch(() => undefined);
     BiometricService.checkAvailability().then((status) => {
-      setBiometricAvailable(status.isAvailable);
       setBiometricStatusMessage(
         status.isAvailable
           ? t('biometricStatusAvailable')
@@ -258,24 +251,35 @@ export const SettingsScreen: React.FC = () => {
     showToast('CSV export downloaded');
   };
 
+  const notifDescription =
+    notifEnabled && notifPermission === 'granted'
+      ? 'On · max 1 per 6 hours · quiet 10pm–7am'
+      : notifPermission === 'denied'
+        ? 'Blocked — enable in Android Settings → Apps → Nyvessa'
+        : 'Local nudges in English, Hindi & Hinglish';
+
   return (
     <>
-      <div className="max-w-md mx-auto px-5 pt-3 pb-28 space-y-6">
-        {/* 1. PERSONAL PROFILE HEADER CARD */}
-        <section
-          onClick={() => {
-            triggerHaptic('light');
-            setIsProfileSheetOpen(true);
-          }}
-          className="glass-card rounded-3xl p-4.5 min-h-[64px] flex items-center justify-between cursor-pointer active:scale-[0.99] transition-transform"
-        >
-          <div className="flex items-center gap-3.5 min-w-0 pr-2">
-            <div className="w-12 h-12 rounded-2xl glass-panel-subtle flex items-center justify-center text-2xl overflow-hidden border border-slate-200/80 dark:border-white/10 shrink-0">
+      {/* Page bottom padding is comfortable spacing only — BottomNav clearance
+          comes from the app shell (96px + safe-area). Never arbitrary hacks. */}
+      <div className="max-w-md mx-auto px-5 pt-3 pb-10 space-y-7">
+        {/* PROFILE */}
+        <section aria-label="Profile">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setIsProfileSheetOpen(true);
+            }}
+            aria-label={settings.userName ? `Edit profile, ${settings.userName}` : 'Edit profile'}
+            className="w-full glass-card rounded-3xl p-4 min-h-[72px] flex items-center gap-3.5 cursor-pointer active:scale-[0.99] transition-transform text-left"
+          >
+            <span className="w-12 h-12 rounded-2xl glass-panel-subtle flex items-center justify-center text-2xl overflow-hidden border border-slate-200/80 dark:border-white/10 shrink-0" aria-hidden>
               {settings.userAvatar && settings.userAvatar.startsWith('data:') ? (
-                <img src={settings.userAvatar} alt="Profile" className="w-full h-full object-cover" />
+                <img src={settings.userAvatar} alt="" className="w-full h-full object-cover" />
               ) : settings.userAvatar && settings.userAvatar.startsWith('char:') ? (
-                <div
-                  className="w-full h-full p-1"
+                <span
+                  className="w-full h-full p-1 block"
                   dangerouslySetInnerHTML={{
                     __html:
                       CHARACTER_AVATARS.find(
@@ -286,29 +290,29 @@ export const SettingsScreen: React.FC = () => {
               ) : (
                 <img
                   src={NEUTRAL_AVATAR_PLACEHOLDER}
-                  alt="Profile"
+                  alt=""
                   className="w-full h-full object-contain p-2 opacity-70"
                 />
               )}
-            </div>
+            </span>
 
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900 dark:text-neutral-100 truncate">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-slate-900 dark:text-neutral-100 truncate">
                 {settings.userName || 'Your profile'}
-              </div>
-              <div className="text-[11px] text-slate-400 dark:text-neutral-500 truncate mt-0.5">
+              </span>
+              <span className="block text-[11px] text-slate-400 dark:text-neutral-500 truncate mt-0.5">
                 {settings.userBio || 'Tap to personalize'} · {settings.currency || 'INR'} ({settings.currencySymbol || '₹'})
-              </div>
-            </div>
-          </div>
+              </span>
+            </span>
 
-          <div className="flex items-center gap-1 text-xs font-semibold text-slate-400 dark:text-neutral-500 shrink-0 min-h-[44px]">
-            <span>Edit</span>
-            <ChevronRight className="w-4 h-4" />
-          </div>
+            <span className="flex items-center gap-1 text-xs font-semibold text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden>
+              <span>Edit</span>
+              <ChevronRight className="w-4 h-4" />
+            </span>
+          </button>
         </section>
 
-        {/* 2. PRIVACY & SECURITY VAULT */}
+        {/* PRIVACY & SECURITY */}
         <NyvessaSection
           title="Privacy & Security"
           action={
@@ -320,429 +324,238 @@ export const SettingsScreen: React.FC = () => {
               }}
               className="text-[10px] text-[var(--color-accent)] font-bold flex items-center gap-1 cursor-pointer min-h-[44px]"
             >
-              <ShieldCheck className="w-3 h-3 stroke-[2.5]" />
+              <ShieldCheck className="w-3 h-3 stroke-[2.5]" aria-hidden />
               <span>Privacy Center</span>
             </button>
           }
         >
-
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
-            {/* Master App Lock */}
-            <div className="p-3.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2.5">
-                <Lock className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">
-                    PIN & Vault Lock
-                  </div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Require 4-digit PIN when opening app
-                  </div>
-                </div>
-              </div>
-              <Switch
-                checked={settings.isPinLocked}
-                onChange={handleToggleAppLock}
-              />
-            </div>
-
-            {/* Change PIN (if locked) */}
+            <SettingsRow
+              variant="toggle"
+              icon={<Lock className="w-4 h-4" />}
+              title="PIN & Vault Lock"
+              description="Require a 4-digit PIN when opening NYVESSA"
+              checked={settings.isPinLocked}
+              onCheckedChange={(checked) => void handleToggleAppLock(checked)}
+            />
             {settings.isPinLocked && (
-              <NyvessaListItem
+              <SettingsRow
+                variant="navigation"
                 icon={<KeyRound className="w-4 h-4" />}
                 title="Change PIN"
-                subtitle="Update your 4-digit security code"
-                chevron
-                onClick={() => {
-                  setShowPinChange(true);
-                }}
+                description="Update your 4-digit security code"
+                onSelect={() => setShowPinChange(true)}
               />
             )}
-
-            {/* Biometrics */}
-            <div className="p-3.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2.5">
-                <Fingerprint className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('biometrics')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    {biometricStatusMessage}
-                  </div>
-                </div>
-              </div>
-              <Switch
-                checked={settings.isBiometricEnabled}
-                onChange={(checked) => {
-                  void handleBiometricToggle(checked).catch((e) => {
-                    if (import.meta.env.DEV) console.warn('Biometric toggle failed:', e);
-                    showToast('Biometric setting could not be changed.', { type: 'error' });
-                  });
-                }}
-              />
-            </div>
-
-            {/* Screen Privacy in Recent Apps */}
-            <div className="p-3.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2.5">
-                <EyeOff className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">
-                    Mask Sensitive Account Data
-                  </div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Display account identifiers as •••• 4829
-                  </div>
-                </div>
-              </div>
-              <Switch
-                checked={settings.maskSensitiveData ?? true}
-                onChange={(checked) => updateSettings({ maskSensitiveData: checked })}
-              />
-            </div>
-          </div>
-        </NyvessaSection>
-
-        {/* 3. APPEARANCE & THEME */}
-        <ThemeSelectorSection />
-
-        {/* 4. PREFERENCES & BEHAVIOR */}
-        <NyvessaSection title="Preferences & Automation">
-
-          <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
-            {/* Monthly Budget Target */}
-            <NyvessaListItem
-              icon={<Target className="w-4 h-4 text-[var(--color-accent)]" />}
-              title={t('monthlyBudgetTarget')}
-              subtitle={settings.monthlyBudget ? `${formatINR(settings.monthlyBudget)} / month` : 'Not set'}
-              chevron
-              onClick={() => {
-                setIsBudgetSheetOpen(true);
+            <SettingsRow
+              variant="toggle"
+              icon={<Fingerprint className="w-4 h-4" />}
+              title={t('biometrics')}
+              description={biometricStatusMessage}
+              checked={settings.isBiometricEnabled}
+              onCheckedChange={(checked) => {
+                void handleBiometricToggle(checked).catch((e) => {
+                  if (import.meta.env.DEV) console.warn('Biometric toggle failed:', e);
+                  showToast('Biometric setting could not be changed.', { type: 'error' });
+                });
               }}
             />
-
-            {/* Language Preference */}
-            <div className="p-3.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2.5">
-                <Languages className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('language')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    {settings.language === 'hi' ? 'हिन्दी (Hindi)' : settings.language === 'mr' ? 'मराठी (Marathi)' : 'English'}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1">
-                {[
-                  { code: 'en' as AppLanguage, label: 'EN' },
-                  { code: 'hi' as AppLanguage, label: 'हिन्दी' },
-                  { code: 'mr' as AppLanguage, label: 'मराठी' },
-                ].map((lang) => (
-                  <button
-                    key={lang.code}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      updateSettings({ language: lang.code });
-                      showToast(`Language set to ${lang.label}`);
-                    }}
-                    className={`px-2 py-1 min-h-[44px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${(settings.language || 'en') === lang.code
-                        ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-xs font-bold'
-                        : 'glass-panel-subtle text-slate-600 dark:text-neutral-400'
-                      }`}
-                  >
-                    {lang.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Currency Preference */}
-            <div className="p-3.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2.5">
-                <Coins className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('defaultCurrency')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    {settings.currency || 'INR'} ({settings.currencySymbol || '₹'})
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1">
-                {[
-                  { code: 'INR', symbol: '₹' },
-                  { code: 'USD', symbol: '$' },
-                  { code: 'EUR', symbol: '€' },
-                  { code: 'GBP', symbol: '£' },
-                ].map((curr) => (
-                  <button
-                    key={curr.code}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      updateSettings({ currency: curr.code, currencySymbol: curr.symbol });
-                      showToast(`Currency set to ${curr.code} (${curr.symbol})`);
-                    }}
-                    className={`px-2 py-1 min-h-[44px] rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${settings.currency === curr.code
-                        ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-xs'
-                        : 'glass-panel-subtle text-slate-600 dark:text-neutral-400'
-                      }`}
-                  >
-                    {curr.symbol}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Haptic Feedback Switch */}
-            <div className="p-3.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2.5">
-                <Vibrate className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('hapticFeedback')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Tactile response on taps and confirmations
-                  </div>
-                </div>
-              </div>
-              <Switch
-                checked={settings.hapticsEnabled ?? true}
-                onChange={(checked) => {
-                  updateSettings({ hapticsEnabled: checked });
-                  if (checked) triggerHaptic('light');
-                }}
-              />
-            </div>
-
-            {/* Smart Learning */}
-            <div className="p-3.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2.5">
-                <Sparkles className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('smartCategoryLearning')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Auto-categorize repeated merchants locally
-                  </div>
-                </div>
-              </div>
-              <Switch
-                checked={settings.smartCategoryLearning ?? true}
-                onChange={(checked) => updateSettings({ smartCategoryLearning: checked })}
-              />
-            </div>
+            <SettingsRow
+              variant="toggle"
+              icon={<EyeOff className="w-4 h-4" />}
+              title="Mask Sensitive Data"
+              description="Display account identifiers as •••• 4829"
+              checked={settings.maskSensitiveData ?? true}
+              onCheckedChange={(checked) => updateSettings({ maskSensitiveData: checked })}
+            />
           </div>
         </NyvessaSection>
 
-        {/* 5. NOTIFICATIONS & PERMISSIONS */}
+        {/* VISUAL IDENTITY & THEME */}
+        <ThemeSelectorSection />
+
+        {/* PREFERENCES & AUTOMATION */}
+        <NyvessaSection title="Preferences & Automation">
+          <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
+            <SettingsRow
+              variant="navigation"
+              icon={<Target className="w-4 h-4 text-[var(--color-accent)]" />}
+              title={t('monthlyBudgetTarget')}
+              description={settings.monthlyBudget ? `${formatINR(settings.monthlyBudget)} / month` : 'Not set'}
+              onSelect={() => setIsBudgetSheetOpen(true)}
+            />
+            <SettingsRow
+              variant="selection"
+              icon={<Languages className="w-4 h-4" />}
+              title={t('language')}
+              description={LANGUAGE_SHORT_LABEL[(settings.language || 'en') as AppLanguage]}
+              onSelect={() => setIsLanguageSheetOpen(true)}
+            />
+            <SettingsRow
+              variant="selection"
+              icon={<Coins className="w-4 h-4" />}
+              title={t('defaultCurrency')}
+              description={`${settings.currency || 'INR'} (${settings.currencySymbol || '₹'})`}
+              onSelect={() => setIsCurrencySheetOpen(true)}
+            />
+            <SettingsRow
+              variant="toggle"
+              icon={<Vibrate className="w-4 h-4" />}
+              title={t('hapticFeedback')}
+              description="Tactile response on taps and confirmations"
+              checked={settings.hapticsEnabled ?? true}
+              onCheckedChange={(checked) => {
+                updateSettings({ hapticsEnabled: checked });
+                if (checked) triggerHaptic('light');
+              }}
+            />
+            <SettingsRow
+              variant="toggle"
+              icon={<Sparkles className="w-4 h-4" />}
+              title={t('smartCategoryLearning')}
+              description="Auto-categorize repeated merchants locally"
+              checked={settings.smartCategoryLearning ?? true}
+              onCheckedChange={(checked) => updateSettings({ smartCategoryLearning: checked })}
+            />
+          </div>
+        </NyvessaSection>
+
+        {/* NOTIFICATIONS & PERMISSIONS */}
         <NyvessaSection
           title="Notifications & Permissions"
           subtitle="Local only — nothing leaves your device"
         >
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
-            {/* Money reminders */}
-            <div className="p-3.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2.5">
-                {notifEnabled && notifPermission === 'granted' ? (
-                  <Bell className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
-                ) : (
-                  <BellOff className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-                )}
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Money reminders</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    {notifEnabled && notifPermission === 'granted'
-                      ? 'On · max 1 per 6 hours · quiet 10pm–7am'
-                      : notifPermission === 'denied'
-                        ? 'Blocked — enable in Android Settings → Apps → Nyvessa'
-                        : 'Local nudges in English, Hindi & Hinglish'}
-                  </div>
-                </div>
-              </div>
-              <Switch
-                checked={notifEnabled && notifPermission === 'granted'}
-                onChange={(checked) => {
-                  void handleNotifToggle(checked).catch((e) => {
-                    if (import.meta.env.DEV) console.warn('Notification toggle failed:', e);
-                    showToast('Notification setting could not be changed.', { type: 'error' });
-                  });
-                }}
-              />
-            </div>
-
-            {/* Camera & photos — system intents, no runtime permission */}
-            <div className="p-3.5 flex items-center gap-2.5 text-xs">
-              <Camera className="w-4 h-4 text-slate-700 dark:text-neutral-300 shrink-0" />
-              <div>
-                <div className="font-semibold text-slate-900 dark:text-neutral-200">Camera & photos</div>
-                <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                  Uses the system camera & photo picker — Nyvessa never asks for photo access
-                </div>
-              </div>
+            <SettingsRow
+              variant="toggle"
+              icon={
+                notifEnabled && notifPermission === 'granted'
+                  ? <Bell className="w-4 h-4 text-[var(--color-accent)]" />
+                  : <BellOff className="w-4 h-4" />
+              }
+              title="Money Reminders"
+              description={notifDescription}
+              checked={notifEnabled && notifPermission === 'granted'}
+              onCheckedChange={(checked) => {
+                void handleNotifToggle(checked).catch((e) => {
+                  if (import.meta.env.DEV) console.warn('Notification toggle failed:', e);
+                  showToast('Notification setting could not be changed.', { type: 'error' });
+                });
+              }}
+            />
+            <div className="w-full grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 px-4 min-h-[68px] py-3 bg-[var(--bg-surface-1)]">
+              <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--bg-surface-2)] text-[var(--text-secondary)]">
+                <Camera className="w-4 h-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-semibold leading-5 text-[var(--text-primary)] truncate">
+                  Camera & Photos
+                </span>
+                <span className="mt-[2px] block text-[13px] leading-[18px] text-[var(--text-secondary)] line-clamp-2">
+                  System camera & photo picker — no photo access needed
+                </span>
+              </span>
+              <span className="shrink-0" />
             </div>
           </div>
         </NyvessaSection>
 
-        {/* 6. BACKUP & DATA MANAGEMENT */}
+        {/* BACKUP & DATA */}
         <NyvessaSection
           title="Backup & Data"
           action={
             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
-              <ShieldCheck className="w-3 h-3 stroke-[2.5]" />
+              <ShieldCheck className="w-3 h-3 stroke-[2.5]" aria-hidden />
               AES-256-GCM Encrypted
             </span>
           }
         >
-
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
-            {/* Backup & Restore Center */}
-            <div
-              onClick={() => {
+            <SettingsRow
+              variant="action"
+              icon={<Cloud className="w-4 h-4" />}
+              title={t('backupSyncCenter')}
+              description={googleUser ? 'Drive connected · encrypted export (.enc)' : 'Google Drive sync & encrypted export (.enc)'}
+              onSelect={() => {
                 triggerHaptic('light');
                 setIsBackupModalOpen(true);
               }}
-              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                  <Cloud className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-900 dark:text-neutral-200">
-                      {t('backupSyncCenter')}
-                    </span>
-                    {googleUser && (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/20">
-                        Drive Active
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5 truncate">
-                    Google Drive sync & encrypted file export (.enc)
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600 shrink-0" />
-            </div>
-
-            {/* Export PDF Report */}
-            <div
-              onClick={() => {
+            />
+            <SettingsRow
+              variant="action"
+              icon={<FileText className="w-4 h-4" />}
+              title="Export PDF Report"
+              description="Custom date range financial report"
+              onSelect={() => {
                 triggerHaptic('light');
                 setIsPdfReportModalOpen(true);
               }}
-              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">Export PDF Statement</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Custom date range with itemized financial ledger
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
-            </div>
-
-            {/* Export CSV */}
-            <NyvessaListItem
+            />
+            <SettingsRow
+              variant="action"
               icon={<FileSpreadsheet className="w-4 h-4" />}
               title={t('exportCsv')}
-              subtitle="Excel & Sheets compatible report"
-              chevron
-              onClick={handleExportCsv}
+              description="Excel & Sheets compatible report"
+              onSelect={handleExportCsv}
             />
-
-            {/* Clear all data */}
-            <div
-              onClick={() => {
+            <SettingsRow
+              variant="destructive"
+              icon={<Trash2 className="w-4 h-4" />}
+              title={t('deleteLocalData')}
+              description="Permanently wipe on-device SQLite database"
+              onSelect={() => {
                 triggerHaptic('light');
                 setShowDeleteConfirm(true);
               }}
-              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-rose-500/5 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center shrink-0">
-                  <Trash2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-rose-600 dark:text-rose-400">{t('deleteLocalData')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    Permanently wipe on-device SQLite database
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
-            </div>
+            />
           </div>
         </NyvessaSection>
 
-        {/* 6. HELP, FAQ & ABOUT NYXEN */}
+        {/* SUPPORT & ABOUT */}
         <NyvessaSection title={t('securityAndAbout')}>
-
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
-            {/* Support & FAQ */}
-            <NyvessaListItem
+            <SettingsRow
+              variant="navigation"
               icon={<HelpCircle className="w-4 h-4" />}
               title={t('faqSupportCenter')}
-              subtitle={t('faqSubtitle')}
-              chevron
-              onClick={() => {
-                setIsFaqSheetOpen(true);
-              }}
+              description={t('faqSubtitle')}
+              onSelect={() => setIsFaqSheetOpen(true)}
             />
-
-            {/* Privacy Center */}
-            <div
-              onClick={() => {
+            <SettingsRow
+              variant="navigation"
+              icon={<ShieldCheck className="w-4 h-4" />}
+              title={t('privacyCenter')}
+              description={t('privacySubtitle')}
+              onSelect={() => {
                 triggerHaptic('light');
                 setIsPrivacySheetOpen(true);
               }}
-              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-slate-700 dark:text-neutral-300 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('privacyCenter')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    {t('privacySubtitle')}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
-            </div>
-
-            {/* Terms of Use */}
-            <div
-              onClick={() => {
+            />
+            <SettingsRow
+              variant="navigation"
+              icon={<FileText className="w-4 h-4" />}
+              title={t('termsOfUse')}
+              description={t('termsSubtitle')}
+              onSelect={() => {
                 triggerHaptic('light');
                 setIsTermsSheetOpen(true);
               }}
-              className="p-3.5 min-h-[44px] flex items-center justify-between text-xs active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-slate-700 dark:text-neutral-300 flex items-center justify-center shrink-0">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">{t('termsOfUse')}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                    {t('termsSubtitle')}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-600" />
-            </div>
+            />
+            <SettingsRow
+              variant="navigation"
+              icon={<Info className="w-4 h-4" />}
+              title="About NYVESSA"
+              description={`Beta v${APP_CONFIG.APP_VERSION_DISPLAY.replace('v', '')} · by ${APP_CONFIG.APP_COMPANY_NAME}`}
+              onSelect={() => {
+                triggerHaptic('light');
+                setIsAboutSheetOpen(true);
+              }}
+            />
           </div>
         </NyvessaSection>
 
-        {/* 7. MAKER ATTRIBUTION & VERSION — final logo lockup is the single
-            branding block. No text duplicate, no diagnostics near it. */}
-        <section className="flex flex-col items-center justify-center pt-4 pb-8 space-y-3">
+        {/* FOOTER — maker lockup with clearance from BottomNav via page padding */}
+        <section aria-label="About" className="flex flex-col items-center justify-center pt-2 pb-2 space-y-3">
           <img
             src="/brand/nyvessa-maker-lockup-light.png"
             alt="Nyvessa by Nyxen"
@@ -796,10 +609,38 @@ export const SettingsScreen: React.FC = () => {
         onClose={() => setIsTermsSheetOpen(false)}
       />
 
+      {/* About Sheet */}
+      <AboutSheet
+        isOpen={isAboutSheetOpen}
+        onClose={() => setIsAboutSheetOpen(false)}
+      />
+
       {/* Profile Edit Sheet */}
       <ProfileEditSheet
         isOpen={isProfileSheetOpen}
         onClose={() => setIsProfileSheetOpen(false)}
+      />
+
+      {/* Language Selector */}
+      <LanguageSheet
+        isOpen={isLanguageSheetOpen}
+        current={(settings.language || 'en') as AppLanguage}
+        onClose={() => setIsLanguageSheetOpen(false)}
+        onSelect={(code) => {
+          updateSettings({ language: code });
+          showToast(`Language set to ${LANGUAGE_SHORT_LABEL[code]}`);
+        }}
+      />
+
+      {/* Currency Selector */}
+      <CurrencySheet
+        isOpen={isCurrencySheetOpen}
+        current={settings.currency || 'INR'}
+        onClose={() => setIsCurrencySheetOpen(false)}
+        onSelect={(code, symbol) => {
+          updateSettings({ currency: code, currencySymbol: symbol });
+          showToast(`Currency set to ${code} (${symbol})`);
+        }}
       />
 
       {/* PIN Setup Modal */}

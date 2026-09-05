@@ -23,16 +23,21 @@ interface SQLiteMerchantRuleRow {
 export class BackupSerializer {
   /**
    * Serializes the complete application state into a versioned BackupPackage object.
+   * Preserves raw initial_balance_paise per account (not the derived balance)
+   * so restore cannot double-count the opening balance against the ledger.
    */
   public static async serialize(): Promise<BackupPackage> {
     // 1. Fetch SQLite data
-    const [accounts, categories, transactions, budgets, ruleRows] = await Promise.all([
+    const [accounts, categories, transactions, budgets, ruleRows, rawAccountRows] = await Promise.all([
       AccountRepository.getAccounts(true),
       CategoryRepository.getCategories(),
       TransactionRepository.getTransactions(),
       BudgetRepository.getBudgets(),
       SQLiteEngine.query<SQLiteMerchantRuleRow>(
         `SELECT id, merchant_pattern, category_id, subcategory_id, confidence FROM merchant_rules`
+      ),
+      SQLiteEngine.query<{ id: string; initial_balance_paise: number }>(
+        `SELECT id, initial_balance_paise FROM accounts`
       ),
     ]);
 
@@ -42,6 +47,12 @@ export class BackupSerializer {
       categoryId: r.category_id,
       subcategoryId: r.subcategory_id || undefined,
       confidence: r.confidence || 1.0,
+    }));
+
+    const initialById = new Map((rawAccountRows || []).map((r) => [r.id, r.initial_balance_paise || 0]));
+    const accountsWithInitial = accounts.map((a) => ({
+      ...a,
+      initialBalancePaise: initialById.has(a.id) ? initialById.get(a.id)! : undefined,
     }));
 
     // 2. Extract app settings
@@ -81,7 +92,7 @@ export class BackupSerializer {
       currency: settings.currency || 'INR',
       data: {
         transactions,
-        accounts,
+        accounts: accountsWithInitial,
         categories,
         budgets,
         merchantRules,

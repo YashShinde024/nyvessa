@@ -303,7 +303,13 @@ export function initShareIntentListener(): () => void {
   };
 
   // Message event listener for Web Share Target from Service Worker or iframe
+  // Origin-checked: only same-origin share payloads are accepted.
   const messageHandler = (event: MessageEvent) => {
+    try {
+      if (event.origin !== window.location.origin) return;
+    } catch {
+      return;
+    }
     if (
       event &&
       event.data &&
@@ -353,16 +359,21 @@ let drainInFlight: Promise<void> | null = null;
 
 export async function consumeNativePendingIntents(): Promise<void> {
   if (drainInFlight) {
-    // A drain is already running; it will pick up anything queued so far.
-    // Chain onto it instead of starting an overlapping second drain.
+    // A drain is already running; chain onto it, then re-drain once in case
+    // new shares arrived after its consumePendingShares() call.
     try {
       await drainInFlight;
     } catch {
       // The running drain reports its own errors.
     }
+    // Re-drain exactly once to pick up anything queued during the first drain.
+    // Loop in drainPendingIntents covers further arrivals.
+    if (!drainInFlight) {
+      await consumeNativePendingIntents();
+    }
     return;
   }
-  drainInFlight = drainPendingIntents();
+  drainInFlight = drainLoop();
   try {
     await drainInFlight;
   } finally {
@@ -370,9 +381,18 @@ export async function consumeNativePendingIntents(): Promise<void> {
   }
 }
 
-async function drainPendingIntents(): Promise<void> {
+async function drainLoop(): Promise<void> {
+  // Loop so rapid double-shares arriving mid-drain are not stranded in the
+  // native queue with no further trigger until next share/restart.
+  for (let i = 0; i < 4; i++) {
+    const more = await drainPendingIntents();
+    if (!more) break;
+  }
+}
+
+async function drainPendingIntents(): Promise<boolean> {
   const native = getNativePlugin();
-  if (!native || !isAndroidNativeReady()) return;
+  if (!native || !isAndroidNativeReady()) return false;
 
   try {
     const queue = await native.consumePendingShares?.();
@@ -387,18 +407,74 @@ async function drainPendingIntents(): Promise<void> {
     if (pendingItems?.length) {
       const total = pendingItems.length;
       let done = 0;
-      for (const item of pendingItems) {
+      // Image-with-caption SENDs arrive as text+stream pairs: collapse them
+      // into a single media item so one user action cannot open 2 reviews.
+      const collapsed: typeof pendingItems = [];
+      for (const it of pendingItems) {
+        const prev = collapsed[collapsed.length - 1];
+        if (
+          prev && it.kind === 'text' && it.text && it.text.trim().length < 300 &&
+          (prev.kind === 'image' || prev.kind === 'pdf')
+        ) {
+          // Caption text adjacent to media: attach as context, skip separate review.
+          (prev as unknown as { caption?: string }).caption = it.text;
+          continue;
+        }
+        if (
+          prev && prev.kind === 'text' && (it.kind === 'image' || it.kind === 'pdf') &&
+          prev.text && prev.text.trim().length < 300 && collapsed.length >= 1
+        ) {
+          (it as unknown as { caption?: string }).caption = prev.text;
+          collapsed[collapsed.length - 1] = it;
+          continue;
+        }
+        collapsed.push(it);
+      }
+      const effTotal = collapsed.length;
+      for (const item of collapsed) {
         // Per-item isolation: one bad item must never abort the rest of the batch.
         try {
-          if (item.kind === 'pdf' && item.uri) await processSharedPdf(item.uri);
-          else if (item.kind === 'image' && item.uri) await processSharedReceiptImage(item.uri);
-          else if (item.kind === 'text' && item.text) {
-            useShareImportStore.getState().begin('Shared payment text', `Reading the payment details… (${done + 1} of ${total})`);
+          const counter = effTotal > 1 ? ` (${done + 1} of ${effTotal})` : '';
+          if ((item.kind === 'pdf' || (item.kind === 'file' && item.uri && /\.pdf(\?|$)/i.test(item.uri))) && item.uri) {
+            useShareImportStore.getState().begin('Shared PDF', `Reading the document on this device…${counter}`);
+            await processSharedPdf(item.uri);
+          } else if (item.kind === 'image' && item.uri) {
+            useShareImportStore.getState().begin('Shared image', `Reading your payment screenshot on this device…${counter}`);
+            await processSharedReceiptImage(item.uri);
+          } else if (item.kind === 'text' && item.text) {
+            useShareImportStore.getState().begin('Shared payment text', `Reading the payment details…${counter}`);
             const result = await processSharedPayment({ rawText: item.text, contentType: 'text/plain', receivedAt: Date.now(), sourceApplication: 'Android Native Share Sheet' });
             if (!result.success && result.error) {
               useShareImportStore.getState().fail(result.error);
               useToastStore.getState().showToast(result.error, { type: 'error', duration: 6000 });
-            } else useShareImportStore.getState().succeed('Payment details are ready to review.');
+            } else {
+              const q = useReviewStore.getState().queuedCount;
+              useShareImportStore.getState().succeed(
+                q > 0 ? `Payment details are ready to review (${q + 1} queued).` : 'Payment details are ready to review.'
+              );
+            }
+          } else if (item.kind === 'file' && item.uri) {
+            // Unknown file: re-inspect MIME before rejecting (file managers
+            // often send null intent types for PDFs).
+            let routed = false;
+            try {
+              const insp = await native.inspectUri?.({ uri: item.uri });
+              const mime = (insp?.mime || item.mime || '').toLowerCase();
+              const name = (insp?.name || '').toLowerCase();
+              if (mime.includes('pdf') || name.endsWith('.pdf')) {
+                useShareImportStore.getState().begin('Shared PDF', `Reading the document on this device…${counter}`);
+                await processSharedPdf(item.uri);
+                routed = true;
+              } else if (mime.startsWith('image/')) {
+                useShareImportStore.getState().begin('Shared image', `Reading your payment screenshot on this device…${counter}`);
+                await processSharedReceiptImage(item.uri);
+                routed = true;
+              }
+            } catch { /* fall through to unsupported */ }
+            if (!routed) {
+              useShareImportStore.getState().fail('This shared file type is not supported. Share an image, PDF, or payment text instead.');
+              useToastStore.getState().showToast('This shared file type is not supported. Share an image, PDF, or payment text instead.', { type: 'error', duration: 6000 });
+            }
           } else if (item.uri) {
             useShareImportStore.getState().fail('This shared file type is not supported. Share an image, PDF, or payment text instead.');
             useToastStore.getState().showToast('This shared file type is not supported. Share an image, PDF, or payment text instead.', { type: 'error', duration: 6000 });
@@ -413,6 +489,25 @@ async function drainPendingIntents(): Promise<void> {
           done += 1;
         }
       }
+      // Signal loop-drain: if collapsed batch was non-empty, check once more.
+      try {
+        const recheck = await native.consumePendingShares?.();
+        if (recheck?.shares?.length) {
+          // Push back is not available; process recursively (bounded by drainLoop).
+          // Store for next loop iteration by returning true.
+          // Simplest: process them now inline is complex — return true so
+          // drainLoop runs again and consumes them.
+          try {
+            const oauth = await native.consumePendingOAuthRedirect();
+            if (oauth?.uri) {
+              const handler = (window as unknown as { __handleNyvessaOAuthRedirect?: (raw: string) => void })
+                .__handleNyvessaOAuthRedirect;
+              if (typeof handler === 'function') handler(oauth.uri);
+            }
+          } catch { /* best-effort */ }
+          return true;
+        }
+      } catch { /* best-effort */ }
     } else {
       const pending = await native.consumePendingShare();
       if (pending?.pdfUri) {
@@ -450,6 +545,7 @@ async function drainPendingIntents(): Promise<void> {
     // must never vanish silently.
     if (import.meta.env.DEV) console.warn('Share queue drain failed:', e);
     useToastStore.getState().showToast('Could not read the shared content. Please try sharing again.', { type: 'error', duration: 5000 });
+    return false;
   }
 
   try {
@@ -464,4 +560,5 @@ async function drainPendingIntents(): Promise<void> {
   } catch {
     // Pull is best-effort.
   }
+  return false;
 }

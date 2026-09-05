@@ -28,6 +28,7 @@ import {
   CURATED_ACCENTS,
   DEFAULT_CUSTOM_THEME,
   resolveTheme,
+  validateThemeContrast,
 } from '../../styles/themeManager';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -76,6 +77,13 @@ export const ThemeSelectorSection: React.FC = () => {
   };
 
   const handleApplyCustomTheme = () => {
+    // Contrast gate: refuse unreadable combinations instead of applying them.
+    const issues = validateThemeContrast(resolveTheme('custom', draftCustomConfig));
+    if (issues.length > 0) {
+      triggerHaptic('error');
+      showToast('That combination is hard to read. Try a different accent or background.');
+      return;
+    }
     triggerHaptic('success');
     try {
       updateSettings({
@@ -165,8 +173,8 @@ export const ThemeSelectorSection: React.FC = () => {
 
   return (
     <section className="space-y-3">
-      <div className="flex items-center justify-between px-1">
-        <div className="text-[11px] font-bold text-slate-400 dark:text-neutral-400 uppercase tracking-wider">
+      <div className="flex items-end justify-between gap-3 px-1">
+        <div className="text-[13px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
           Visual Identity & Theme
         </div>
         {currentTheme === 'custom' && (
@@ -184,8 +192,9 @@ export const ThemeSelectorSection: React.FC = () => {
         )}
       </div>
 
-      {/* 1. PRIMARY THEME SELECTOR GRID */}
-      <div className="grid grid-cols-2 gap-2.5">
+      {/* 1. PRIMARY THEME SELECTOR GRID — equal-height cards: fixed preview
+          height + fixed content area so tagline length never shifts layout. */}
+      <div className="grid grid-cols-2 gap-2.5 items-stretch">
         {themeCards.map((card) => {
           const isSelected =
             currentTheme === card.id ||
@@ -194,18 +203,18 @@ export const ThemeSelectorSection: React.FC = () => {
           const Icon = card.icon;
 
           return (
-            <motion.div
+            <motion.button
               key={card.id}
+              type="button"
               whileTap={{ scale: 0.98 }}
               onClick={() => handleSelectTheme(card.id)}
-              className={`relative rounded-2xl p-3.5 flex flex-col justify-between text-left cursor-pointer transition-all duration-200 border ${
+              aria-pressed={isSelected}
+              aria-label={`${card.name} theme${isSelected ? ', selected' : ''}`}
+              className={`relative rounded-2xl p-3.5 flex flex-col text-left cursor-pointer transition-all duration-200 border min-h-[196px] h-full ${
                 isSelected
                   ? 'border-emerald-500/80 dark:border-emerald-400 shadow-md shadow-emerald-500/10 ring-2 ring-emerald-500/20'
                   : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 glass-card'
               }`}
-              style={{
-                backgroundColor: isSelected ? undefined : undefined,
-              }}
             >
               {/* Top Row: Icon + Badge + Check */}
               <div className="flex items-center justify-between mb-3">
@@ -267,16 +276,16 @@ export const ThemeSelectorSection: React.FC = () => {
                 </div>
               </div>
 
-              {/* Bottom: Name and Tagline */}
-              <div>
+              {/* Bottom: Name and Tagline — fixed content area, clamped */}
+              <div className="min-h-[54px]">
                 <div className="text-xs font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-1.5">
-                  <span>{card.name}</span>
+                  <span className="truncate">{card.name}</span>
                 </div>
-                <div className="text-[11px] text-slate-400 dark:text-neutral-400 mt-0.5 leading-snug">
+                <div className="text-[11px] text-slate-400 dark:text-neutral-400 mt-0.5 leading-snug line-clamp-2">
                   {card.tagline}
                 </div>
               </div>
-            </motion.div>
+            </motion.button>
           );
         })}
       </div>

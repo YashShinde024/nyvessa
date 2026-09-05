@@ -302,8 +302,7 @@ export function resolveTheme(
   };
 }
 
-export function applyThemeToDOM(
-  theme: AppTheme,
+export function applyThemeToDOM(  theme: AppTheme,
   customConfig: CustomThemeConfig = DEFAULT_CUSTOM_THEME
 ) {
   if (typeof document === 'undefined') return;
@@ -342,4 +341,63 @@ export function applyThemeToDOM(
   root.style.setProperty('--radius-button', resolved.radiusButton);
   root.style.setProperty('--glass-blur', resolved.glassBlur);
   root.style.setProperty('--ambient-opacity', String(resolved.ambientOpacity));
+}
+
+// ---------------- Contrast validation (WCAG 2.2) ----------------
+// Pure helpers so the Custom Studio can refuse unreadable combinations
+// before Apply. Also unit-tested (see scripts/run-settings-onboarding-tests).
+
+function hexToRgb(hex: string): [number, number, number] | null {
+  const m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!m) return null;
+  let h = m[1];
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const f = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+/** WCAG contrast ratio between two hex colors (1–21). Null if unparsable. */
+export function contrastRatio(hexA: string, hexB: string): number | null {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  if (!a || !b) return null;
+  const l1 = relativeLuminance(a);
+  const l2 = relativeLuminance(b);
+  const [hi, lo] = l1 >= l2 ? [l1, l2] : [l2, l1];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+export interface ThemeContrastIssue {
+  pair: string;
+  ratio: number;
+  minimum: number;
+}
+
+/**
+ * Validates resolved tokens: body text needs ≥4.5, CTA text ≥3.
+ * Returns issues (empty = readable). Never throws.
+ */
+export function validateThemeContrast(tokens: ResolvedThemeTokens): ThemeContrastIssue[] {
+  const issues: ThemeContrastIssue[] = [];
+  try {
+    const body = contrastRatio(tokens.textPrimary, tokens.bgCanvas);
+    if (body !== null && body < 4.5) {
+      issues.push({ pair: 'text/canvas', ratio: Math.round(body * 100) / 100, minimum: 4.5 });
+    }
+    const cta = contrastRatio(tokens.accent, tokens.accentContrast);
+    if (cta !== null && cta < 3) {
+      issues.push({ pair: 'accent/cta-text', ratio: Math.round(cta * 100) / 100, minimum: 3 });
+    }
+  } catch {
+    // Validation is advisory — never block theming on a math failure.
+  }
+  return issues;
 }

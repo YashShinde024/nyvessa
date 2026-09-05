@@ -126,6 +126,28 @@ export async function saveQuarantineBinary(binary: Uint8Array): Promise<void> {
   });
 }
 
+/** Whether a quarantined (corrupt, unopenable) binary exists for inspection. */
+export async function hasQuarantineBinary(): Promise<boolean> {
+  try {
+    const db = await openIDB();
+    const val = await new Promise<unknown>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(IDB_QUARANTINE_KEY);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    });
+    return val instanceof Uint8Array || val instanceof ArrayBuffer;
+  } catch {
+    return false;
+  }
+}
+
+/** Discard the quarantined binary (user-acknowledged, after recovery/export). */
+export async function clearQuarantineBinary(): Promise<void> {
+  await deleteKeyedBinary(IDB_QUARANTINE_KEY);
+}
+
 async function writeKeyedBinary(key: string, binary: Uint8Array): Promise<void> {
   const db = await openIDB();
   await new Promise<void>((resolve, reject) => {
@@ -155,6 +177,41 @@ async function deleteKeyedBinary(key: string): Promise<void> {
 /** Persist the pre-restore safety snapshot (see IDB_RESTORE_SAFETY_KEY). */
 export async function saveRestoreSafetySnapshot(binary: Uint8Array): Promise<void> {
   await writeKeyedBinary(IDB_RESTORE_SAFETY_KEY, binary);
+}
+
+/** Read back the pre-restore safety snapshot, if one exists. */
+export async function loadRestoreSafetySnapshot(): Promise<Uint8Array | null> {
+  try {
+    const db = await openIDB();
+    const val = await new Promise<Uint8Array | null>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(IDB_RESTORE_SAFETY_KEY);
+      req.onsuccess = () => {
+        const v = req.result;
+        if (v instanceof Uint8Array) resolve(v);
+        else if (v instanceof ArrayBuffer) resolve(new Uint8Array(v));
+        else resolve(null);
+      };
+      req.onerror = () => resolve(null);
+    });
+    return val;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a pre-restore safety snapshot exists (crash leftovers). */
+export async function hasRestoreSafetySnapshot(): Promise<boolean> {
+  return (await loadRestoreSafetySnapshot()) !== null;
+}
+
+/** Recover by restoring the safety snapshot as the live database. */
+export async function recoverFromSafetySnapshot(): Promise<boolean> {
+  const snap = await loadRestoreSafetySnapshot();
+  if (!snap) return false;
+  await saveSQLiteBinary(snap);
+  return true;
 }
 
 /** Remove the safety snapshot after a successful restore. */

@@ -21,6 +21,7 @@ import { OcrDebugPanel } from '../dev/OcrDebugPanel';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
 import { BottomSheet } from '../ui/BottomSheet';
+import { SheetCTA } from '../ui/primitives';
 import { CategoryPickerSheet } from '../selectors/CategoryPickerSheet';
 import { AccountPickerSheet } from '../selectors/AccountPickerSheet';
 import { PaymentMethodSheet } from '../selectors/PaymentMethodSheet';
@@ -163,6 +164,17 @@ export const ReviewModal: React.FC = () => {
         source: isScreenshotSource ? 'screenshot' : 'upi_share',
       });
 
+      // Smart merchant memory: user-confirmed choice improves future
+      // suggestions. Never applied silently — only recorded on save.
+      try {
+        const { recordMerchantChoice } = await import('../../finance/merchantMemory');
+        if (type === 'expense' && merchant.trim() && categoryId) {
+          recordMerchantChoice(merchant.trim(), categoryId);
+        }
+      } catch {
+        // Memory is advisory; the save already succeeded.
+      }
+
       // Deliberate confirmation feedback
       showToast(`Saved · ${merchant} · ${formatINR(amount)}`);
       clear();
@@ -216,6 +228,34 @@ export const ReviewModal: React.FC = () => {
             </div>
           )}
 
+          {/* CLOSER-CHECK NOTICE — shown when engines disagreed or a fallback
+              ran weak. Plain language only: never engine names or percentages. */}
+          {pendingTransaction.receiptMeta?.needsCloserCheck && (
+            <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-500/25 flex items-start gap-2.5 text-xs text-sky-700 dark:text-sky-300">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="text-[11px] leading-relaxed">
+                Some details needed a closer check. Please verify the highlighted fields before saving.
+              </div>
+            </div>
+          )}
+
+          {/* DIRECTION EVIDENCE — shown when confidence is not high.
+              Never auto-saves an uncertain direction; user confirms type. */}
+          {pendingTransaction.receiptMeta?.directionEvidence &&
+            (pendingTransaction.receiptMeta.directionEvidence.needsConfirmation ||
+              pendingTransaction.receiptMeta.directionEvidence.direction === 'unknown') && (
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-semibold">Direction needs confirmation</div>
+                  <div className="text-[11px] leading-relaxed">
+                    Detected: {pendingTransaction.receiptMeta.directionEvidence.direction} —{' '}
+                    {pendingTransaction.receiptMeta.directionEvidence.evidence.join(' · ')}. Please confirm expense or income below before saving.
+                  </div>
+                </div>
+              </div>
+            )}
+
           {/* UNCERTAIN AMOUNT CARD */}
           {amountUncertain && (
             <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-700 dark:text-amber-300 space-y-2">
@@ -262,8 +302,13 @@ export const ReviewModal: React.FC = () => {
               <div className="flex items-center justify-center gap-1 font-mono nyvessa-amount-display text-slate-900 dark:text-neutral-100">
                 <span>₹</span>
                 <input
-                  type="number"
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
+                  enterKeyHint="done"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-label="Transaction amount"
                   autoFocus
                   value={amount || ''}
                   onChange={(e) => setAmount(Number(e.target.value))}
@@ -292,6 +337,12 @@ export const ReviewModal: React.FC = () => {
               {isEditingMerchant ? (
                 <input
                   type="text"
+                  inputMode="text"
+                  enterKeyHint="done"
+                  autoCapitalize="words"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-label="Merchant name"
                   autoFocus
                   value={merchant}
                   onChange={(e) => setMerchant(e.target.value)}
@@ -564,8 +615,33 @@ export const ReviewModal: React.FC = () => {
             )}
           </div>
 
-          {/* CONFIRMATION ACTION BUTTON (Visually Dominant) */}
-          <div className="pt-2 space-y-2">
+          {/* DIRECTION CONFIRMATION — expense / income / transfer.
+              Preselected from actor evidence; user is the authority. */}
+          <div role="radiogroup" aria-label="Transaction direction" className="grid grid-cols-3 gap-2">
+            {(['expense', 'income', 'transfer'] as TransactionType[]).map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                role="radio"
+                aria-checked={type === opt}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setType(opt);
+                }}
+                className={`py-2.5 min-h-[44px] rounded-2xl text-xs font-bold capitalize border transition-colors cursor-pointer ${
+                  type === opt
+                    ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] border-transparent'
+                    : 'bg-[var(--bg-surface-1)] text-slate-600 dark:text-neutral-300 border-[var(--border-glass)]'
+                }`}
+              >
+                {opt}
+              </button>
+            ))}
+          </div>
+
+          {/* CONFIRMATION ACTION BUTTON (Visually Dominant, sticky) */}
+          <SheetCTA>
+            <div className="space-y-2">
             <button
               type="button"
               disabled={isSaving || amount <= 0 || !merchant.trim()}
@@ -604,6 +680,7 @@ export const ReviewModal: React.FC = () => {
               </button>
             </div>
           </div>
+          </SheetCTA>
         </div>
       </BottomSheet>
 

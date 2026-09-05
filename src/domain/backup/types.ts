@@ -12,9 +12,14 @@ export interface BackupMerchantRule {
   confidence: number;
 }
 
+export interface BackupAccount extends Account {
+  /** Raw opening balance — preserved separately from ledger-derived balance. */
+  initialBalancePaise?: number;
+}
+
 export interface BackupFinancialData {
   transactions: Transaction[];
-  accounts: Account[];
+  accounts: BackupAccount[];
   categories: Category[];
   budgets: Budget[];
   merchantRules: BackupMerchantRule[];
@@ -91,6 +96,7 @@ export interface RestorePreviewInfo {
   accountCount: number;
   categoryCount: number;
   budgetCount: number;
+  merchantRuleCount: number;
   dateRange: {
     earliest: string | null;
     latest: string | null;

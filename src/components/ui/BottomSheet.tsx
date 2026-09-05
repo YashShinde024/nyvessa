@@ -3,7 +3,8 @@ import { motion, AnimatePresence, PanInfo } from 'motion/react';
 import { X } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import { useBackSurface } from '../../utils/backSurface';
-import { motionDurations, motionEasings, motionSprings, sheetSizes, SheetSize, shouldDismissSheet } from '../../styles/motion';
+import { motionDuration, motionDurations, motionEasings, motionSprings, sheetSizes, SheetSize, shouldDismissSheet, prefersReducedMotion } from '../../styles/motion';
+import { computeSheetMaxHeight, SHEET_SIZE_FRACTIONS, readSafeBottom } from '../../utils/sheetMetrics';
 
 interface BottomSheetProps {
   isOpen: boolean;
@@ -62,6 +63,22 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   // Keyboard-aware: lift the sheet above the IME instead of letting it cover inputs.
   const keyboardInset = useKeyboardInset(isOpen);
+  const [visualH, setVisualH] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800
+  );
+  const [safeBottom, setSafeBottom] = useState(0);
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const update = () => {
+      setVisualH(Math.round(vv.height));
+      setSafeBottom(readSafeBottom());
+    };
+    update();
+    vv.addEventListener('resize', update);
+    return () => vv.removeEventListener('resize', update);
+  }, [isOpen]);
 
   // Lock body scroll when open
   useEffect(() => {
@@ -84,6 +101,19 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   };
 
   const resolvedHeight = maxHeight ?? sheetSizes[size];
+  // Global usable-height contract: visual viewport − keyboard − safe-area.
+  // Sheets sit ABOVE the BottomNav (z-50 over z-40), so the nav never covers
+  // content; the only reserves are IME + gesture inset + top clearance.
+  const fraction =
+    SHEET_SIZE_FRACTIONS[size as keyof typeof SHEET_SIZE_FRACTIONS] ?? 0.85;
+  const usableMaxH = maxHeight
+    ? undefined
+    : computeSheetMaxHeight({
+        viewportH: visualH,
+        keyboardInset,
+        safeBottom,
+        sizeFraction: fraction,
+      });
 
   return (
     <AnimatePresence>
@@ -102,7 +132,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
+            transition={{ duration: motionDuration('fast'), ease: motionEasings.out }}
             onClick={() => {
               triggerHaptic('light');
               onClose();
@@ -112,15 +142,15 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
           {/* Sheet Container */}
           <motion.div
-            initial={{ y: '100%' }}
-            animate={{ y: 0 }}
-            exit={{ y: '100%' }}
-            transition={motionSprings.sheet}
+            initial={prefersReducedMotion() ? { opacity: 0 } : { y: '100%' }}
+            animate={prefersReducedMotion() ? { opacity: 1 } : { y: 0 }}
+            exit={prefersReducedMotion() ? { opacity: 0 } : { y: '100%' }}
+            transition={prefersReducedMotion() ? { duration: 0.01 } : motionSprings.sheet}
             drag="y"
             dragConstraints={{ top: 0 }}
             dragElastic={{ top: 0.04, bottom: 0.45 }}
             onDragEnd={handleDragEnd}
-            style={keyboardInset > 0 ? { maxHeight: `calc(85vh - ${keyboardInset}px)` } : undefined}
+            style={usableMaxH ? { maxHeight: `${usableMaxH}px` } : undefined}
             className={`relative w-full max-w-md glass-elevated border-t border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-[28px] shadow-2xl flex flex-col ${resolvedHeight} pb-safe z-10 transition-colors`}
           >
             {/* Drag Handle Bar */}

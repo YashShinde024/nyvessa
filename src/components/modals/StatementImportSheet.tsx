@@ -86,6 +86,7 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
     total: 0,
     percent: 0,
   });
+  const [analyzeProgress, setAnalyzeProgress] = useState<{ current: number; total: number; stage: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -134,10 +135,15 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
     setCurrentFile(file);
     setStep('analyzing');
     setErrorMessage(null);
+    setAnalyzeProgress({ current: 0, total: 100, stage: 'Reading file' });
     triggerHaptic('medium');
 
     try {
-      const result = await StatementService.processStatementFile(file);
+      const result = await StatementService.processStatementFile(file, {
+        onProgress: (c, t, stage) => {
+          if (mountedRef.current) setAnalyzeProgress({ current: c, total: t, stage });
+        },
+      });
       if (!mountedRef.current) return;
       if (!result.success) {
         setErrorMessage(result.error || 'Failed to parse statement.');
@@ -273,12 +279,37 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
   };
 
   /**
-   * Save changes from the Quick-Edit modal.
+   * Save changes from the Quick-Edit modal — re-evaluates merchant/type/
+   * duplicate state so an edited amount/date cannot keep a stale verdict.
    */
   const handleSaveRowEdit = (updated: NormalizedStatementTransaction) => {
-    setRows((prev) =>
-      prev.map((r) => (r.id === updated.id ? { ...updated, isEdited: true } : r))
-    );
+    setRows((prev) => {
+      const next = prev.map((r) => (r.id === updated.id ? { ...updated, isEdited: true } : r));
+      // Recompute duplicate flags locally: same ref or same amount+merchant+date
+      // among the edited set. Full DB check stays in the import service; this
+      // keeps the preview consistent without a DB round-trip per keystroke.
+      const refCount = new Map<string, number>();
+      const rowCount = new Map<string, number>();
+      for (const r of next) {
+        const ref = r.referenceNumber?.trim().toLowerCase();
+        if (ref) refCount.set(ref, (refCount.get(ref) || 0) + 1);
+        const k = `${r.amountPaise}|${r.date}|${r.merchant.trim().toLowerCase()}`;
+        rowCount.set(k, (rowCount.get(k) || 0) + 1);
+      }
+      return next.map((r) => {
+        if (r.id !== updated.id) return r;
+        const ref = r.referenceNumber?.trim().toLowerCase();
+        const k = `${r.amountPaise}|${r.date}|${r.merchant.trim().toLowerCase()}`;
+        let dup = r.duplicateStatus;
+        if (ref && (refCount.get(ref) || 0) > 1) dup = 'likely_duplicate';
+        else if ((rowCount.get(k) || 0) > 1) dup = 'possible_duplicate';
+        else if (r.duplicateStatus !== 'new' && r.isEdited) {
+          // Edited away from the colliding values: clear stale duplicate.
+          dup = 'new';
+        }
+        return { ...r, duplicateStatus: dup, selected: dup === 'new' ? true : r.selected };
+      });
+    });
     setEditingRow(null);
     triggerHaptic('success');
     showToast('Transaction updated', { type: 'success' });
@@ -293,8 +324,11 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
 
   const detectedCount = rows.length;
   const duplicatesCount = rows.filter((r) => r.duplicateStatus !== 'new').length;
+  // Mutually exclusive groups: Ready (new+clean), Needs Review (new+transfer
+  // suspect), Duplicates (likely or possible). Possible duplicates live in
+  // Duplicates only — never double-counted in Needs Review.
   const needsReviewCount = rows.filter(
-    (r) => r.isTransferSuspect || r.duplicateStatus === 'possible_duplicate'
+    (r) => r.duplicateStatus === 'new' && r.isTransferSuspect
   ).length;
   const readyCount = rows.filter(
     (r) => r.duplicateStatus === 'new' && !r.isTransferSuspect
@@ -336,7 +370,8 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
 
   /**
    * Performs bulk import into SQLite database (single atomic transaction).
-   * Guarded against double-tap: re-entry while importing is a no-op.
+   * Single write path via StatementService.importToDatabase — never hand-build
+   * txInputs here (drift risk). Guarded against double-tap.
    */
   const handleImport = async () => {
     if (step === 'importing') return;
@@ -348,41 +383,21 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
     triggerHaptic('medium');
 
     try {
-      const txInputs = selectedRows.map((t) => ({
-        amount: t.amount,
-        amountPaise: t.amountPaise,
-        type: t.type,
-        merchant: t.merchant,
-        categoryId: t.categoryId,
-        subcategoryId: t.subcategoryId,
-        accountId: selectedAccountId,
-        paymentMethod: t.paymentMethod,
-        date: t.date,
-        time: t.time || '12:00',
-        timestamp: t.timestamp || new Date(`${t.date}T${t.time || '12:00'}:00`).getTime() || Date.now(),
-        referenceNumber: t.referenceNumber,
-        notes: t.rawDescription !== t.merchant ? t.rawDescription : undefined,
-        source: 'statement' as const,
-        rawPayload: JSON.stringify({
-          sourceFile: t.sourceFile,
-          sheet: t.sheetName,
-          balanceAfter: t.balanceAfter,
-          rawDescription: t.rawDescription,
-          duplicateStatus: t.duplicateStatus,
-        }),
-      }));
-
-      const imported = await addBulkTransactions(txInputs, (current, total) => {
-        if (!mountedRef.current) return;
-        setImportProgress({
-          current,
-          total,
-          percent: Math.round((current / total) * 100),
-        });
-      });
+      const { importedCount } = await StatementService.importToDatabase(
+        rows,
+        selectedAccountId,
+        (current, total) => {
+          if (!mountedRef.current) return;
+          setImportProgress({
+            current,
+            total,
+            percent: Math.round((current / total) * 100),
+          });
+        }
+      );
 
       triggerHaptic('success');
-      showToast(`Successfully imported ${imported.length} transactions into SQLite!`, { type: 'success' });
+      showToast(`Successfully imported ${importedCount} transactions into SQLite!`, { type: 'success' });
       if (mountedRef.current) {
         onClose();
       }
@@ -552,8 +567,18 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
             Analyzing bank statement...
           </div>
           <div className="text-xs text-slate-500 dark:text-neutral-400 max-w-xs mx-auto">
-            Extracting transactions, normalizing amounts into paise, suggesting categories, and checking SQLite for duplicates.
+            {analyzeProgress
+              ? `${analyzeProgress.stage} — ${analyzeProgress.current}/${analyzeProgress.total}`
+              : 'Extracting transactions, normalizing amounts into paise, suggesting categories, and checking SQLite for duplicates.'}
           </div>
+          {analyzeProgress && (
+            <div className="w-full max-w-xs mx-auto bg-slate-100 dark:bg-white/10 h-2 rounded-full overflow-hidden">
+              <div
+                className="bg-slate-900 dark:bg-neutral-100 h-full transition-all duration-200 rounded-full"
+                style={{ width: `${Math.min(100, Math.round((analyzeProgress.current / Math.max(1, analyzeProgress.total)) * 100))}%` }}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -885,8 +910,8 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
                 },
                 {
                   key: 'dups',
-                  title: `Duplicates (${filteredRows.filter((r) => r.duplicateStatus === 'likely_duplicate').length})`,
-                  items: filteredRows.filter((r) => r.duplicateStatus === 'likely_duplicate'),
+                  title: `Duplicates (${filteredRows.filter((r) => r.duplicateStatus !== 'new' && !r.isTransferSuspect).length})`,
+                  items: filteredRows.filter((r) => r.duplicateStatus !== 'new' && !r.isTransferSuspect),
                 },
               ] as const).map((group) =>
                 group.items.length === 0 ? null : (

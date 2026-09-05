@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F8FAFC" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF7F2" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07080C" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -20,6 +20,36 @@
     <meta property="og:description" content="Privacy-first, offline-first personal finance with instant UPI capture." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      // Pre-paint theme: apply stored Aurora/Ivory before first paint so dark
+      // users never flash #FAF7F2. Mirrors useAppStore theme resolution.
+      try {
+        var raw = localStorage.getItem('nyvessa-app-settings');
+        var theme = null;
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          theme = parsed && parsed.state && parsed.state.settings
+            ? parsed.state.settings.theme
+            : parsed.settings
+              ? parsed.settings.theme
+              : null;
+        }
+        var dark = theme === 'aurora' || theme === 'dark';
+        if (theme === 'system') {
+          dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        }
+        if (theme === 'custom') {
+          try {
+            var cfg = (parsed.state && parsed.state.settings && parsed.state.settings.customThemeConfig) || null;
+            dark = !cfg || cfg.backgroundMood === 'deep' || cfg.backgroundMood === 'cool';
+          } catch (e) { dark = true; }
+        }
+        document.documentElement.style.background = dark ? '#07080C' : '#FAF7F2';
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      } catch (e) {
+        document.documentElement.style.background = '#FAF7F2';
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

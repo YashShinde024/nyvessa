@@ -37,12 +37,13 @@ async function readExifOrientation(blob: Blob): Promise<number> {
  * Render the source into an orientation-normalized working image (EXIF
  * applied, capped at 2048px). Canvas drawImage ignores EXIF, so without
  * this the crop math and the JPEG output rotate portrait phone photos.
- * Mirrors/flips (2/4/5/7) collapse to their nearest rotation.
+ * All orientations including mirrors/flips (2/4/5/7) are handled explicitly.
  */
 async function normalizeOrientation(dataUrl: string): Promise<string> {
   const blob = await (await fetch(dataUrl)).blob();
   const orientation = await readExifOrientation(blob);
-  if (orientation === 1) return dataUrl;
+  // Even orientation 1 must be downscaled: a 12MP camera photo as dataURL
+  // triple-retained (raw + working + custom) blows memory + localStorage.
   const bitmap = await createImageBitmap(blob);
   try {
     const w = bitmap.width;

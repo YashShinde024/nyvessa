@@ -19,6 +19,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { FinanceEngine } from '../../finance/financeEngine';
 import { FinancePeriodType } from '../../finance/types';
 import { PdfReportModal } from '../modals/PdfReportModal';
+import { BillsHubSheet } from '../intelligence/BillsHubSheet';
 import { useTranslation } from '../../i18n/useTranslation';
 import { NyvessaSection, AppearOnce } from '../ui/primitives';
 import { motion } from 'motion/react';
@@ -32,6 +33,7 @@ export const InsightsScreen: React.FC = () => {
 
   const [period, setPeriod] = useState<FinancePeriodType>('this_month');
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
+  const [isBillsHubOpen, setIsBillsHubOpen] = useState(false);
 
   // Deterministic on-device financial analytics from real transactions
   const analysis = useMemo(() => {
@@ -295,9 +297,16 @@ export const InsightsScreen: React.FC = () => {
             <NyvessaSection
               title="Recurring & Subscriptions"
               action={
-                <div className="text-xs font-bold font-mono text-slate-900 dark:text-neutral-100">
-                  {formatINR(analysis.totalMonthlySubscriptions || 0)} / mo
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setIsBillsHubOpen(true);
+                  }}
+                  className="text-[11px] font-bold text-[var(--color-accent)] cursor-pointer min-h-[32px]"
+                >
+                  {t('billsHub')} ›
+                </button>
               }
             >
             <AppearOnce className="glass-card rounded-3xl p-5 space-y-3">
@@ -370,6 +379,11 @@ export const InsightsScreen: React.FC = () => {
       <PdfReportModal
         isOpen={isPdfModalOpen}
         onClose={() => setIsPdfModalOpen(false)}
+      />
+
+      <BillsHubSheet
+        isOpen={isBillsHubOpen}
+        onClose={() => setIsBillsHubOpen(false)}
       />
     </div>
   );

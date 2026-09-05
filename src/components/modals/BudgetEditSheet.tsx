@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Target, Check, Layers, Plus, Trash2 } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
+import { SheetCTA } from '../ui/primitives';
 import { useAppStore } from '../../store/useAppStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
@@ -193,8 +194,8 @@ export const BudgetEditSheet: React.FC<BudgetEditSheetProps> = ({
               </span>
             </div>
 
-            {/* Submit */}
-            <div className="pt-2">
+            {/* Submit — canonical sticky CTA, always above keyboard/nav */}
+            <SheetCTA>
               <button
                 type="submit"
                 className="w-full py-3.5 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.99]"
@@ -202,7 +203,7 @@ export const BudgetEditSheet: React.FC<BudgetEditSheetProps> = ({
                 <Check className="w-4 h-4 stroke-[2.5]" />
                 <span>Update Overall Target</span>
               </button>
-            </div>
+            </SheetCTA>
           </form>
         ) : (
           <div className="space-y-4">

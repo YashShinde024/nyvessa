@@ -85,6 +85,33 @@ export const PrivacyCenterSheet: React.FC<PrivacyCenterSheetProps> = ({ isOpen, 
                 </div>
               </div>
             </div>
+            <div className="p-3.5 flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                <Smartphone className="w-4 h-4 text-slate-700 dark:text-neutral-200" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                  Permissions & Diagnostics
+                </div>
+                <div className="text-xs text-slate-500 dark:text-neutral-400 leading-relaxed">
+                  Camera, notifications and biometrics are used only for the feature you invoke. Diagnostics stay on-device and never include transaction content.
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                <EyeOff className="w-4 h-4 text-slate-700 dark:text-neutral-200" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
+                  Deletion & Network Use
+                </div>
+                <div className="text-xs text-slate-500 dark:text-neutral-400 leading-relaxed">
+                  Delete Local Data wipes the on-device database. The app uses the network only for optional Drive backup and nothing else — no analytics, no ads.
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 

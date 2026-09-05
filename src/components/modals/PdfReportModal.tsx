@@ -10,6 +10,7 @@ import {
   Check,
 } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
+import { SheetCTA } from '../ui/primitives';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useToastStore } from '../../store/useToastStore';
@@ -246,13 +247,13 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
           </div>
         </div>
 
-        {/* Generate Button */}
-        <div className="pt-2">
+        {/* Generate Button — canonical sticky CTA */}
+        <SheetCTA>
           <button
             type="button"
             disabled={!isRangeValid || isGenerating}
             onClick={handleGenerate}
-            className="w-full py-3.5 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-lg disabled:opacity-40 cursor-pointer active:scale-[0.99] transition-all"
+            className="w-full py-3.5 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-lg disabled:opacity-40 cursor-pointer active:scale-[0.99] transition-all min-h-[52px]"
           >
             {isGenerating ? (
               <span>{t('generatingPdf')}</span>
@@ -263,7 +264,7 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
               </>
             )}
           </button>
-        </div>
+        </SheetCTA>
       </div>
     </BottomSheet>
   );

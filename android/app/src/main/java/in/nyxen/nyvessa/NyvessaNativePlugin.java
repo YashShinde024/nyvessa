@@ -1050,7 +1050,14 @@ public class NyvessaNativePlugin extends Plugin {
     }
 
     private static Bitmap copyOf(Bitmap src) {
-        return src.copy(Bitmap.Config.ARGB_8888, false);
+        if (src == null || src.isRecycled()) return src;
+        try {
+            return src.copy(Bitmap.Config.ARGB_8888, false);
+        } catch (OutOfMemoryError e) {
+            // Low-end device under memory pressure: return original so the
+            // single-pass path can still run instead of crashing.
+            return src;
+        }
     }
 
     /**
@@ -1112,6 +1119,300 @@ public class NyvessaNativePlugin extends Plugin {
         } catch (Throwable t) {
             call.reject("Quality analysis failed: " + t.getMessage());
         }
+    }
+
+    // ---------------- Hybrid OCR router (ML Kit fast path + PaddleOCR fallback) ----------------
+    //
+    // ML Kit stays the fast path. hybridOcr routes each image through
+    // HybridOcrEngine: source analysis -> ML Kit fast pass -> financial gate
+    // -> screenshot-safe enhanced candidates -> optional PaddleOCR fallback.
+    // Heavy work runs on a background thread; the call resolves exactly once.
+    // The Paddle fallback is optional-safe: when models/ORT are not packaged
+    // the ML Kit result stands and fallbackStatus says why (never an error).
+
+    private volatile PaddleOcrFallback.Status cachedPaddleStatus = null;
+
+    private PaddleOcrFallback.Status getPaddleStatus() {
+        PaddleOcrFallback.Status s = cachedPaddleStatus;
+        if (s == null) {
+            synchronized (this) {
+                s = cachedPaddleStatus;
+                if (s == null) {
+                    s = PaddleOcrFallback.check(getContext());
+                    cachedPaddleStatus = s;
+                }
+            }
+        }
+        return s;
+    }
+
+    /**
+     * Single ML Kit recognition with line boxes, shared by the hybrid router.
+     * Never recycles {@code frame} (the router owns bitmap lifecycle).
+     * Merges Devanagari lines when present so Hindi/Marathi survives escalation.
+     */
+    private HybridOcrEngine.EnginePass recognizeWithBoxes(Bitmap frame) {
+        HybridOcrEngine.EnginePass pass = new HybridOcrEngine.EnginePass();
+        if (frame == null || frame.isRecycled()) return pass;
+        try {
+            com.google.mlkit.vision.text.Text visionText = awaitText(getLatinRecognizer(), frame);
+            StringBuilder sb = new StringBuilder();
+            if (visionText != null) {
+                if (visionText.getText() != null) sb.append(visionText.getText().trim());
+                collectLineBoxes(visionText, frame.getWidth(), frame.getHeight(), pass.boxes);
+            }
+            if (OcrEngine.containsDevanagari(sb.toString())) {
+                try {
+                    com.google.mlkit.vision.text.Text devText =
+                            awaitText(getDevanagariRecognizer(), frame);
+                    if (devText != null) {
+                        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+                        for (String l : sb.toString().split("\n")) {
+                            String t = l.trim();
+                            if (!t.isEmpty()) seen.add(t);
+                        }
+                        if (devText.getText() != null) {
+                            for (String l : devText.getText().split("\n")) {
+                                String t = l.trim();
+                                if (!t.isEmpty()) seen.add(t);
+                            }
+                        }
+                        sb.setLength(0);
+                        for (String l : seen) {
+                            if (sb.length() > 0) sb.append('\n');
+                            sb.append(l);
+                        }
+                        collectLineBoxes(devText, frame.getWidth(), frame.getHeight(), pass.boxes);
+                    }
+                } catch (Throwable ignored) {
+                    // Latin result stands; Devanagari merge is best-effort.
+                }
+            }
+            pass.text = sb.toString().trim();
+        } catch (Exception e) {
+            pass.text = "";
+            pass.error = e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
+        pass.confidence = OcrEngine.estimateTextConfidence(pass.text);
+        return pass;
+    }
+
+    private static com.google.mlkit.vision.text.Text awaitText(TextRecognizer recognizer, Bitmap frame)
+            throws Exception {
+        InputImage image = InputImage.fromBitmap(frame, 0);
+        com.google.android.gms.tasks.Task<com.google.mlkit.vision.text.Text> task =
+                recognizer.process(image);
+        return com.google.android.gms.tasks.Tasks.await(task, 25, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private static void collectLineBoxes(com.google.mlkit.vision.text.Text visionText,
+                                         int w, int h, java.util.List<HybridOcrEngine.LineBox> out) {
+        if (visionText == null || visionText.getTextBlocks() == null || w <= 0 || h <= 0) return;
+        for (com.google.mlkit.vision.text.Text.TextBlock block : visionText.getTextBlocks()) {
+            if (block.getLines() == null) continue;
+            for (com.google.mlkit.vision.text.Text.Line line : block.getLines()) {
+                android.graphics.Rect r = line.getBoundingBox();
+                String t = line.getText() == null ? "" : line.getText().trim();
+                if (r == null || t.isEmpty()) continue;
+                // De-dupe lines already harvested from the other recognizer.
+                boolean dup = false;
+                for (HybridOcrEngine.LineBox b : out) {
+                    if (b.text.equals(t)) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (dup) continue;
+                HybridOcrEngine.LineBox lb = new HybridOcrEngine.LineBox();
+                lb.text = t;
+                lb.x0 = Math.max(0f, r.left / (float) w);
+                lb.x1 = Math.min(1f, r.right / (float) w);
+                lb.y0 = Math.max(0f, r.top / (float) h);
+                lb.y1 = Math.min(1f, r.bottom / (float) h);
+                out.add(lb);
+            }
+        }
+    }
+
+    /**
+     * Hybrid OCR entry point. Same input contract as ocrReceipt/ocrDocument,
+     * plus {@code sourceHint} ('auto' | 'receipt' | 'screenshot' | 'document')
+     * and {@code budgetMs} (ML Kit pass budget, default 30000).
+     * Resolves the common schema: engine, text, lines, boxes, confidence,
+     * escalationScore, candidatesTried, processingMs, fallback status flags,
+     * darkScreenshot, sourceType, per-engine texts (<=3).
+     */
+    @PluginMethod
+    public void hybridOcr(PluginCall call) {
+        String base64 = call.getString("base64");
+        String uriStr = call.getString("uri");
+        if ((base64 == null || base64.isEmpty()) && (uriStr == null || uriStr.isEmpty())) {
+            call.reject("base64 image or uri required");
+            return;
+        }
+        final String sourceHint = call.getString("sourceHint", "auto");
+        Integer budgetOpt = call.getInt("budgetMs", 30000);
+        final long budgetMs = budgetOpt == null ? 30000L : Math.max(5000L, Math.min(60000L, budgetOpt));
+        Bitmap decoded;
+        try {
+            decoded = decodeOcrInput(call);
+        } catch (Throwable t) {
+            call.reject("OCR failed: " + t.getMessage());
+            return;
+        }
+        if (decoded == null) {
+            call.reject("Could not decode image");
+            return;
+        }
+        final Bitmap original = decoded;
+        java.util.concurrent.ExecutorService bg =
+                java.util.concurrent.Executors.newSingleThreadExecutor();
+        bg.execute(() -> {
+            try {
+                HybridOcrEngine.Recognizer recognizer = this::recognizeWithBoxes;
+                final PaddleOcrFallback.Status paddleStatus = getPaddleStatus();
+                HybridOcrEngine.PaddleRunner paddle = new HybridOcrEngine.PaddleRunner() {
+                    @Override
+                    public boolean isAvailable() {
+                        return paddleStatus.available;
+                    }
+
+                    @Override
+                    public String availabilityReason() {
+                        return paddleStatus.reason;
+                    }
+
+                    @Override
+                    public HybridOcrEngine.EnginePass run(Bitmap frame, long budget) {
+                        return PaddleOcrFallback.run(getContext(), frame, paddleStatus, budget);
+                    }
+                };
+                HybridOcrEngine.CommonResult r = HybridOcrEngine.run(
+                        original, sourceHint == null ? "auto" : sourceHint,
+                        recognizer, paddle, budgetMs);
+                JSObject ret = new JSObject();
+                ret.put("engine", r.engine);
+                ret.put("text", r.text);
+                JSArray linesArr = new JSArray();
+                for (String l : r.lines) linesArr.put(l);
+                ret.put("lines", linesArr);
+                JSArray boxesArr = new JSArray();
+                for (HybridOcrEngine.LineBox b : r.boxes) {
+                    JSObject o = new JSObject();
+                    o.put("text", b.text);
+                    o.put("x0", b.x0);
+                    o.put("x1", b.x1);
+                    o.put("y0", b.y0);
+                    o.put("y1", b.y1);
+                    boxesArr.put(o);
+                }
+                ret.put("boxes", boxesArr);
+                JSArray enginesArr = new JSArray();
+                for (HybridOcrEngine.EngineText e : r.engineTexts) {
+                    JSObject o = new JSObject();
+                    o.put("engine", e.engine);
+                    o.put("text", e.text);
+                    o.put("confidence", Math.round(e.confidence * 100f) / 100.0);
+                    enginesArr.put(o);
+                }
+                ret.put("engineTexts", enginesArr);
+                ret.put("confidence", Math.round(r.confidence * 100f) / 100.0);
+                ret.put("escalationScore", Math.round(r.escalationScore * 100f) / 100.0);
+                ret.put("candidatesTried", r.candidatesTried);
+                ret.put("processingMs", r.processingMs);
+                ret.put("fallbackAttempted", r.fallbackAttempted);
+                ret.put("fallbackStatus", r.fallbackStatus);
+                ret.put("darkScreenshot", r.darkScreenshot);
+                ret.put("sourceType", r.sourceType == HybridOcrEngine.SourceType.PAYMENT_SCREENSHOT
+                        ? "payment_screenshot"
+                        : r.sourceType == HybridOcrEngine.SourceType.DOCUMENT ? "document" : "receipt");
+                ret.put("usedDevanagari", r.usedDevanagari);
+                if (r.text.isEmpty() && r.firstEngineError != null) {
+                    call.reject("OCR engine failed: " + r.firstEngineError);
+                    return;
+                }
+                call.resolve(ret);
+            } catch (Throwable t) {
+                call.reject("Hybrid OCR failed: " + t.getMessage());
+            }
+        });
+        bg.shutdown();
+    }
+
+    /**
+     * Direct PaddleOCR fallback probe. Resolves (never rejects on absence):
+     * {available, reason?, text, lines, boxes, confidence, model}.
+     * Lets JS use the fallback standalone and lets diagnostics report why the
+     * fallback is off on a given install.
+     */
+    @PluginMethod
+    public void ocrOnnxFallback(PluginCall call) {
+        String base64 = call.getString("base64");
+        String uriStr = call.getString("uri");
+        if ((base64 == null || base64.isEmpty()) && (uriStr == null || uriStr.isEmpty())) {
+            call.reject("base64 image or uri required");
+            return;
+        }
+        Bitmap decoded;
+        try {
+            decoded = decodeOcrInput(call);
+        } catch (Throwable t) {
+            call.reject("OCR failed: " + t.getMessage());
+            return;
+        }
+        if (decoded == null) {
+            call.reject("Could not decode image");
+            return;
+        }
+        final Bitmap original = decoded;
+        java.util.concurrent.ExecutorService bg =
+                java.util.concurrent.Executors.newSingleThreadExecutor();
+        bg.execute(() -> {
+            JSObject ret = new JSObject();
+            PaddleOcrFallback.Status s = getPaddleStatus();
+            ret.put("available", s.available);
+            try {
+                if (!s.available) {
+                    ret.put("reason", s.reason);
+                    call.resolve(ret);
+                    return;
+                }
+                HybridOcrEngine.EnginePass pass =
+                        PaddleOcrFallback.run(getContext(), original, s, 20_000L);
+                ret.put("text", pass.text == null ? "" : pass.text);
+                JSArray linesArr = new JSArray();
+                if (pass.text != null) {
+                    for (String l : pass.text.split("\n")) {
+                        String t = l.trim();
+                        if (!t.isEmpty()) linesArr.put(t);
+                    }
+                }
+                ret.put("lines", linesArr);
+                JSArray boxesArr = new JSArray();
+                if (pass.boxes != null) {
+                    for (HybridOcrEngine.LineBox b : pass.boxes) {
+                        JSObject o = new JSObject();
+                        o.put("text", b.text);
+                        o.put("x0", b.x0);
+                        o.put("x1", b.x1);
+                        o.put("y0", b.y0);
+                        o.put("y1", b.y1);
+                        boxesArr.put(o);
+                    }
+                }
+                ret.put("boxes", boxesArr);
+                ret.put("confidence", Math.round(pass.confidence * 100f) / 100.0);
+                ret.put("model", "ppocr-mobile");
+                call.resolve(ret);
+            } catch (Throwable t) {
+                ret.put("available", s.available);
+                ret.put("reason", t.getClass().getSimpleName() + ": " + t.getMessage());
+                call.resolve(ret);
+            } finally {
+                if (!original.isRecycled()) original.recycle();
+            }
+        });
+        bg.shutdown();
     }
 
     // ---------------- Diagnostics (DEV + user-facing error detail) ----------------
@@ -1176,6 +1477,17 @@ public class NyvessaNativePlugin extends Plugin {
         ret.put("keystoreAvailable", keystore);
         ret.put("mlKitLatin", classAvailable("com.google.mlkit.vision.text.TextRecognition"));
         ret.put("mlKitDevanagari", classAvailable("com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions"));
+        ret.put("hybridRouter", true);
+        try {
+            PaddleOcrFallback.Status paddleStatus = getPaddleStatus();
+            ret.put("onnxAvailable", paddleStatus.available);
+            ret.put("paddleReason", paddleStatus.reason);
+            ret.put("paddleDetModel", paddleStatus.detModel);
+            ret.put("paddleRecModel", paddleStatus.recModel);
+        } catch (Throwable t) {
+            ret.put("onnxAvailable", false);
+            ret.put("paddleReason", "probe failed: " + t.getClass().getSimpleName());
+        }
         call.resolve(ret);
     }
 

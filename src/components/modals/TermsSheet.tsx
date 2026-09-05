@@ -4,6 +4,8 @@ import {
   Scale,
   ShieldAlert,
   ServerOff,
+  ScanLine,
+  RefreshCw,
   ExternalLink,
 } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
@@ -70,6 +72,34 @@ export const TermsSheet: React.FC<TermsSheetProps> = ({ isOpen, onClose }) => {
                 </div>
                 <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   Because data lives on your device, {APP_CONFIG.APP_COMPANY_NAME} is not liable for any data loss due to device damage, uninstallation, or lost encryption keys.
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                <ScanLine className="w-4 h-4 text-[var(--text-primary)]" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-[var(--text-primary)]">
+                  OCR Limitations
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  Scan results are best-effort machine readings, including for dark screenshots. Uncertain fields must be confirmed in Review — nothing is saved silently.
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                <RefreshCw className="w-4 h-4 text-[var(--text-primary)]" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-[var(--text-primary)]">
+                  Updates
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  These terms may change with app updates. Continued use after an update means you accept the current terms.
                 </div>
               </div>
             </div>

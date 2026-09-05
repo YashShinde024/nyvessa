@@ -9,6 +9,8 @@ interface SwitchProps {
   id?: string;
   label?: string;
   description?: string;
+  /** Bare mode: render only the switch control (aria-label only, no visible text). Use inside canonical settings rows. */
+  bare?: boolean;
 }
 
 export const Switch: React.FC<SwitchProps> = ({
@@ -18,6 +20,7 @@ export const Switch: React.FC<SwitchProps> = ({
   id,
   label,
   description,
+  bare = false,
 }) => {
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -35,43 +38,50 @@ export const Switch: React.FC<SwitchProps> = ({
     }
   };
 
+  const switchId = id ?? React.useId();
   const switchButton = (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      id={id}
+      aria-label={label}
+      id={switchId}
       disabled={disabled}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)] ${
-        disabled ? 'opacity-40 cursor-not-allowed' : ''
-      } ${
-        checked
-          ? 'bg-[var(--color-accent)]'
-          : 'bg-slate-300 dark:bg-white/15 hover:bg-slate-400 dark:hover:bg-white/20'
-      }`}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)] min-h-[44px] min-w-[44px] justify-center p-0 bg-transparent`}
     >
-      <motion.span
-        layout
-        transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-        className={`pointer-events-none inline-block h-4.5 w-4.5 rounded-full shadow-sm ring-0 transition-transform ${
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+          disabled ? 'opacity-40 cursor-not-allowed' : ''
+        } ${
           checked
-            ? 'translate-x-5.5 bg-[var(--color-accent-contrast)]'
-            : 'translate-x-0.5 bg-white dark:bg-neutral-300'
+            ? 'bg-[var(--color-accent)]'
+            : 'bg-slate-300 dark:bg-white/15 hover:bg-slate-400 dark:hover:bg-white/20'
         }`}
-      />
+      >
+        <motion.span
+          layout
+          transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+          className={`pointer-events-none inline-block h-4.5 w-4.5 rounded-full shadow-sm ring-0 transition-transform ${
+            checked
+              ? 'translate-x-5.5 bg-[var(--color-accent-contrast)]'
+              : 'translate-x-0.5 bg-white dark:bg-neutral-300'
+          }`}
+        />
+      </span>
     </button>
   );
 
-  if (!label) {
+  if (!label || bare) {
     return switchButton;
   }
 
   return (
     <div className="flex items-center justify-between gap-3 py-1">
       <div className="space-y-0.5">
-        <label htmlFor={id} className="text-xs font-semibold text-slate-900 dark:text-neutral-200 cursor-pointer">
+        <label htmlFor={switchId} className="text-xs font-semibold text-slate-900 dark:text-neutral-200 cursor-pointer">
           {label}
         </label>
         {description && (

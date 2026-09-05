@@ -1,6 +1,9 @@
 import { preprocessImageForOcr } from './preprocessor';
 import { normalizeOcrText } from './ocrNormalizer';
-import { OcrInput, OcrResult, OcrProgressCallback, OcrTransactionResult, OcrErrorCode } from './types';
+import { routeHybridOcr } from './hybridRouter';
+import type { HybridEngineText } from './hybridRouter';
+import type { SpatialLine } from './regions';
+import { OcrInput, OcrResult, OcrProgressCallback, OcrTransactionResult, OcrErrorCode, OcrProcessingProgress } from './types';
 import { finalizeReceiptForReview } from '../document/receiptFinalizer';
 import { getNativePlugin, isAndroidNativeReady, describePluginMissingReason } from '../../native/nativeBridge';
 
@@ -16,8 +19,22 @@ export class OcrError extends Error {
   }
 }
 
-const NATIVE_OCR_TIMEOUT_MS = 40_000;
 const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
+// Transport timeouts live in the hybrid router (45s race per route).
+
+/**
+ * Transient cross-engine extras from the hybrid router (Paddle texts, line
+ * boxes), keyed by OcrResult identity. Never persisted, never serialized —
+ * consumed once by finalizeOcr. WeakMap-keyed so concurrent scans can't
+ * cross-contaminate.
+ */
+interface RouteExtras {
+  paddleTexts: HybridEngineText[];
+  docLines: SpatialLine[];
+  needsCloserCheck: boolean;
+  fallbackUsed: boolean;
+}
+const routeExtras = new WeakMap<object, RouteExtras>();
 
 function pluginUnavailableError(): OcrError {
   return new OcrError(
@@ -94,23 +111,20 @@ class OcrServiceSingleton {
     onProgress?.({
       stage: 'recognizing',
       progress: 0.5,
-      message: 'Reading receipt on-device (multi-pass ML Kit)...',
+      message: 'Reading receipt on-device…',
     });
 
-    let nativeResult: Awaited<ReturnType<typeof native.ocrReceipt>>;
+    let routed: Awaited<ReturnType<typeof routeHybridOcr>>;
     try {
-      nativeResult = await Promise.race([
-        native.ocrReceipt({ base64: dataUrl!, maxDim: 2048 }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new OcrError('timeout', 'Scanning took too long. Try again.', true)), NATIVE_OCR_TIMEOUT_MS)
-        ),
-      ]);
+      routed = await routeHybridOcr({ base64: dataUrl! }, 'receipt', (stage, progress, message) =>
+        onProgress?.({ stage: stage as OcrProcessingProgress['stage'], progress, message })
+      );
     } catch (err) {
       throw friendlyError(err);
     }
 
-    const rawText = (nativeResult.text || '').trim();
-    const ocrConfidence = typeof nativeResult.confidence === 'number' ? nativeResult.confidence : 0.5;
+    const rawText = routed.text.trim();
+    const ocrConfidence = routed.confidence01;
 
     if (!rawText) {
       throw new OcrError(
@@ -135,18 +149,36 @@ class OcrServiceSingleton {
       message: 'Extraction complete',
     });
 
-    return {
+    if (import.meta.env.DEV) {
+      // DEV-only: engine routing facts. Never log image text (PII).
+      // eslint-disable-next-line no-console
+      console.log(
+        `[ocr] engine=${routed.engine} fallbackUsed=${routed.fallbackUsed} ` +
+          `escalation=${routed.escalationScore.toFixed(2)} ms=${routed.processingMs}`
+      );
+    }
+
+    const result: OcrResult = {
       rawText,
       normalizedText,
       lines,
       confidence: Math.round(ocrConfidence * 100),
       processingTimeMs,
-      usedDevanagari: nativeResult.usedDevanagari,
+      usedDevanagari: routed.usedDevanagari,
+      needsCloserCheck: routed.needsCloserCheck || undefined,
+      fallbackUsed: routed.fallbackUsed || undefined,
       // When the file-URI path was used there is no in-memory dataUrl; the
       // review thumbnail is generated from the source blob downstream.
       imagePreviewUri: dataUrl,
       imageDimensions: undefined,
     };
+    routeExtras.set(result, {
+      paddleTexts: routed.paddleTexts,
+      docLines: routed.boxes,
+      needsCloserCheck: routed.needsCloserCheck,
+      fallbackUsed: routed.fallbackUsed,
+    });
+    return result;
   }
 
   /**
@@ -207,16 +239,16 @@ class OcrServiceSingleton {
     }
 
     const startTime = performance.now();
-    onProgress?.({ stage: 'recognizing', progress: 0.4, message: 'Reading shared image on-device...' });
+    onProgress?.({ stage: 'recognizing', progress: 0.4, message: 'Reading shared image on-device…' });
 
-    let nativeResult: Awaited<ReturnType<typeof native.ocrReceipt>>;
+    let routed: Awaited<ReturnType<typeof routeHybridOcr>>;
     try {
-      nativeResult = await Promise.race([
-        native.ocrReceipt({ uri, maxDim: 2048 }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new OcrError('timeout', 'Scanning took too long. Try again.', true)), NATIVE_OCR_TIMEOUT_MS)
-        ),
-      ]);
+      // Shared images are overwhelmingly payment screenshots (digital UI,
+      // dark mode). Screenshot routing preserves them: no binarization, no
+      // rotation rescue. Receipt photos via Scan use receipt mode above.
+      routed = await routeHybridOcr({ uri }, 'screenshot', (stage, progress, message) =>
+        onProgress?.({ stage: stage as OcrProcessingProgress['stage'], progress, message })
+      );
     } catch (err) {
       const ocrErr = friendlyError(err);
       return {
@@ -231,7 +263,7 @@ class OcrServiceSingleton {
       };
     }
 
-    const rawText = (nativeResult.text || '').trim();
+    const rawText = routed.text.trim();
     if (!rawText) {
       return {
         success: false,
@@ -245,9 +277,9 @@ class OcrServiceSingleton {
       };
     }
 
-    onProgress?.({ stage: 'parsing', progress: 0.8, message: 'Extracting financial details...' });
+    onProgress?.({ stage: 'parsing', progress: 0.8, message: 'Extracting financial details…' });
 
-    const ocrConfidence = typeof nativeResult.confidence === 'number' ? nativeResult.confidence : 0.5;
+    const ocrConfidence = routed.confidence01;
     const { normalizedText, lines } = normalizeOcrText(rawText);
     const ocrResult: OcrResult = {
       rawText,
@@ -255,13 +287,27 @@ class OcrServiceSingleton {
       lines,
       confidence: Math.round(ocrConfidence * 100),
       processingTimeMs: Math.round(performance.now() - startTime),
-      usedDevanagari: nativeResult.usedDevanagari,
+      usedDevanagari: routed.usedDevanagari,
+      needsCloserCheck: routed.needsCloserCheck || undefined,
+      fallbackUsed: routed.fallbackUsed || undefined,
       imagePreviewUri: undefined,
       imageDimensions: undefined,
     };
 
     onProgress?.({ stage: 'complete', progress: 1, message: 'Extraction complete' });
-    return this.finalizeOcr(ocrResult);
+    if (import.meta.env.DEV) {
+      // eslint-disable-next-line no-console
+      console.log(
+        `[ocr] engine=${routed.engine} fallbackUsed=${routed.fallbackUsed} ` +
+          `escalation=${routed.escalationScore.toFixed(2)} ms=${routed.processingMs}`
+      );
+    }
+    return this.finalizeOcr(ocrResult, undefined, {
+      paddleTexts: routed.paddleTexts,
+      docLines: routed.boxes,
+      needsCloserCheck: routed.needsCloserCheck,
+      fallbackUsed: routed.fallbackUsed,
+    });
   }
 
   /**
@@ -271,8 +317,17 @@ class OcrServiceSingleton {
    */
   private async finalizeOcr(
     ocrResult: OcrResult,
-    thumbnailSource?: OcrInput
+    thumbnailSource?: OcrInput,
+    extra?: { paddleTexts: HybridEngineText[]; docLines: SpatialLine[]; needsCloserCheck: boolean; fallbackUsed: boolean }
   ): Promise<OcrTransactionResult> {
+    const stashed = routeExtras.get(ocrResult);
+    if (stashed) routeExtras.delete(ocrResult);
+    const paddleTexts = extra?.paddleTexts ?? stashed?.paddleTexts ?? [];
+    const docLines = extra?.docLines ?? stashed?.docLines;
+    const needsCloserCheck =
+      extra?.needsCloserCheck ?? stashed?.needsCloserCheck ?? ocrResult.needsCloserCheck ?? false;
+    const fallbackUsed =
+      extra?.fallbackUsed ?? stashed?.fallbackUsed ?? ocrResult.fallbackUsed ?? false;
     const finalize = await finalizeReceiptForReview({
       rawText: ocrResult.rawText,
       ocrConfidence: ocrResult.confidence / 100,
@@ -281,6 +336,10 @@ class OcrServiceSingleton {
       sourceType: 'receipt',
       appSource: 'Scan',
       thumbnailSource: ocrResult.imagePreviewUri ?? (thumbnailSource !== undefined && typeof thumbnailSource !== 'string' ? thumbnailSource : null),
+      docLines,
+      altTexts: paddleTexts.map((p) => ({ engine: p.engine, text: p.text, confidence: p.confidence })),
+      needsCloserCheck,
+      fallbackUsed,
     });
 
     if (!finalize.success) {

@@ -29,13 +29,17 @@ export class ExcelParser {
   /**
    * Inspects and lists all worksheets in an Excel file (.xlsx, .xls).
    */
-  public static async inspectSheets(buffer: ArrayBuffer): Promise<SheetInfo[]> {
+  public static async inspectSheets(
+    buffer: ArrayBuffer,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    workbook?: { SheetNames: string[]; Sheets: Record<string, any> }
+  ): Promise<SheetInfo[]> {
     const XLSX = await loadXLSX();
-    const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+    const wb = workbook ?? XLSX.read(buffer, { type: 'array', cellDates: true });
     const sheetInfos: SheetInfo[] = [];
 
-    for (const sheetName of workbook.SheetNames) {
-      const sheet = workbook.Sheets[sheetName];
+    for (const sheetName of wb.SheetNames) {
+      const sheet = wb.Sheets[sheetName];
       if (!sheet) continue;
 
       const rawData: (string | number)[][] = XLSX.utils.sheet_to_json(sheet, {
@@ -88,11 +92,13 @@ export class ExcelParser {
     buffer: ArrayBuffer,
     fileName: string,
     targetSheetName?: string,
-    customMapping?: ColumnMapping
+    customMapping?: ColumnMapping,
+    onProgress?: (current: number, total: number) => void
   ): Promise<ExcelParseResult> {
     const XLSX = await loadXLSX();
+    // Single parse: reuse workbook for sheet inspection (was parsed twice).
     const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
-    const sheetInfos = await this.inspectSheets(buffer);
+    const sheetInfos = await this.inspectSheets(buffer, workbook);
 
     if (sheetInfos.length === 0) {
       throw new Error('No worksheets found in this Excel workbook.');
@@ -153,6 +159,9 @@ export class ExcelParser {
       : -1;
 
     for (let rIdx = 0; rIdx < dataRows.length; rIdx++) {
+      if (onProgress && (rIdx % 200 === 0 || rIdx === dataRows.length - 1)) {
+        onProgress(rIdx + 1, dataRows.length);
+      }
       const row = dataRows[rIdx];
       if (!row || row.length === 0 || row.every((c) => c === null || c === undefined || String(c).trim() === '')) {
         continue;

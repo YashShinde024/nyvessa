@@ -1,10 +1,11 @@
 import { detectPaymentDirection, detectTransferSignal } from '../src/domain/ocr/receiptParser';
+import { reasonDirection } from '../src/domain/direction/directionReasoner';
 import { normalizeOcrText } from '../src/domain/ocr/ocrNormalizer';
 
 interface Case {
   id: string;
   text: string;
-  direction: 'income' | 'expense';
+  direction: 'income' | 'expense' | 'unknown';
 }
 
 const DIRECTION_CASES: Case[] = [
@@ -17,14 +18,25 @@ const DIRECTION_CASES: Case[] = [
   { id: 'credited', text: 'Amount credited: ₹12,000\nSalary for August', direction: 'income' },
   { id: 'cashback', text: 'Cashback received\n₹75 cashback on your payment', direction: 'income' },
   { id: 'refund', text: 'Refund initiated\nRefund of ₹649 for order #123', direction: 'income' },
-  { id: 'bare_received', text: 'Payment details\nReceived\n₹900', direction: 'income' },
-  { id: 'store_receipt', text: 'SHARMA SWEETS\nBill No 42\nTotal ₹461.80\nThank you visit again', direction: 'expense' },
-  { id: 'no_refund_footer', text: 'BIG BAZAAR\nTotal Rs 1,000\nNO REFUNDS AFTER 7 DAYS', direction: 'expense' },
+  { id: 'bare_received', text: 'Payment details\nReceived\n₹900', direction: 'unknown' },
+  { id: 'bare_payment_success', text: 'Payment Successful\n₹1,299', direction: 'unknown' },
+  { id: 'bare_txn_success', text: 'Transaction Successful\n₹500', direction: 'unknown' },
+  { id: 'store_receipt', text: 'SHARMA SWEETS\nBill No 42\nTotal ₹461.80\nThank you visit again', direction: 'unknown' },
+  { id: 'no_refund_footer', text: 'BIG BAZAAR\nTotal Rs 1,000\nNO REFUNDS AFTER 7 DAYS', direction: 'unknown' },
   { id: 'income_salary', text: 'Salary credited\nINR 55,000 credited to your account', direction: 'income' },
   { id: 'upi_collect_paid', text: 'UPI Transaction\nPaid to chai point\n₹120.00\nStatus: Success', direction: 'expense' },
-  { id: 'hindi_paid', text: 'भुगतान सफल\n₹450\nSharma Stores', direction: 'expense' },
+  { id: 'hindi_paid', text: 'भुगतान सफल\nPaid to Sharma Stores\n₹450', direction: 'expense' },
+  { id: 'hindi_bare_success', text: 'भुगतान सफल\n₹450', direction: 'unknown' },
   { id: 'hindi_received', text: 'पैसे मिले\n₹1,200\nPriya Sharma', direction: 'income' },
   { id: 'hindi_sent', text: 'पैसे भेजे\n₹500\nRahul', direction: 'expense' },
+  // §20 explicit regression pins (hybrid OCR upgrade spec)
+  { id: 'reg_paid_to_rahul', text: 'Paid to Rahul\n₹799', direction: 'expense' },
+  { id: 'reg_sent_to_rahul', text: 'Sent to Rahul\n₹799', direction: 'expense' },
+  { id: 'reg_received_from_rahul', text: 'Received from Rahul\n₹799', direction: 'income' },
+  { id: 'reg_money_received', text: 'Money received\n₹799', direction: 'income' },
+  { id: 'reg_hing_bheje', text: 'paise bheje\n₹500\nRahul', direction: 'expense' },
+  { id: 'reg_hing_mile', text: 'paise mile\n₹500\nPriya', direction: 'income' },
+  { id: 'reg_hing_receive_hua', text: 'receive hua\n₹500', direction: 'income' },
 ];
 
 const TRANSFER_CASES: Array<{ id: string; text: string; transfer: boolean }> = [
@@ -50,6 +62,19 @@ async function main() {
     const ok = got === c.direction;
     if (!ok) failed++;
     console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${c.id} — expected ${c.direction}, got ${got}`);
+  }
+  // Evidence suite: unknown must carry evidence + needsConfirmation.
+  console.log('Direction-evidence Suite:');
+  const evCases: Array<{ id: string; text: string; needsConfirm: boolean }> = [
+    { id: 'ev_bare_success', text: 'Payment Successful\n₹1,299', needsConfirm: true },
+    { id: 'ev_paid_to', text: 'Paid to Rahul\n₹500', needsConfirm: false },
+    { id: 'ev_received_from', text: 'Received from Priya\n₹1,200', needsConfirm: false },
+  ];
+  for (const c of evCases) {
+    const ev = reasonDirection(c.text);
+    const ok = ev.needsConfirmation === c.needsConfirm && ev.evidence.length > 0;
+    if (!ok) failed++;
+    console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${c.id} — needsConfirm=${ev.needsConfirmation}, evidence=[${ev.evidence.join('; ')}]`);
   }
   console.log('Date-repair Suite:');
   for (const c of DATE_CASES) {

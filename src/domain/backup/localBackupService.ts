@@ -25,9 +25,14 @@ export class LocalBackupService {
   }
 
   /**
-   * Reads raw string content from an uploaded File.
+   * Reads raw string content from an uploaded File with a size guard so a
+   * crafted .enc cannot OOM the WebView (3x expansion: text + JSON + object).
    */
   public static async readFileContent(file: File): Promise<string> {
+    const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
+    if (file.size > MAX_BACKUP_BYTES) {
+      throw new Error('This backup file is too large to restore safely (over 50 MB).');
+    }
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = (event) => {

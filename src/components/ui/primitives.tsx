@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { ChevronRight } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import { motionDurations, motionEasings, pressScale } from '../../styles/motion';
+import { Switch } from './Switch';
 
 interface NyvessaSectionProps {
   title?: React.ReactNode;
@@ -65,7 +66,7 @@ export const NyvessaListItem: React.FC<NyvessaListItemProps> = ({
       triggerHaptic('light');
       onClick?.(e);
     }}
-    className={`w-full flex items-center gap-3 px-4 py-3 min-h-[60px] text-left bg-[var(--bg-surface-1)] active:bg-[var(--bg-surface-2)] transition-colors ${
+    className={`w-full flex items-center gap-3 px-4 h-[64px] min-h-[64px] text-left bg-[var(--bg-surface-1)] active:bg-[var(--bg-surface-2)] transition-colors ${
       divided ? 'border-b border-[var(--border-subtle)] last:border-b-0' : ''
     } ${className}`}
     {...rest}
@@ -76,19 +77,158 @@ export const NyvessaListItem: React.FC<NyvessaListItemProps> = ({
       </span>
     )}
     <span className="min-w-0 flex-1">
-      <span className="block text-[15px] font-semibold leading-snug text-[var(--text-primary)] truncate">
+      <span className="block text-[15px] font-semibold leading-[20px] text-[var(--text-primary)] truncate">
         {title}
       </span>
       {subtitle && (
-        <span className="mt-0.5 block text-[13px] leading-snug text-[var(--text-secondary)] truncate">
+        <span className="mt-[2px] block text-[13px] leading-[18px] text-[var(--text-secondary)] truncate">
           {subtitle}
         </span>
       )}
     </span>
-    {trailing && <span className="shrink-0">{trailing}</span>}
+    {trailing && <span className="flex shrink-0 items-center min-h-[44px]">{trailing}</span>}
     {chevron && <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" aria-hidden />}
   </motion.button>
 );
+
+/**
+ * Canonical Settings row — ONE component, five variants, one geometry.
+ *
+ * Grid: ICON (40px) | CONTENT (minmax(0,1fr), shrinks, never pushes control)
+ *       | CONTROL (auto, never wraps).
+ * Every standard row: min-h 68px, px-4, 15px semibold title, 13px secondary
+ * subtitle clamped to 2 lines, 44px+ touch target, single accessible name
+ * (no duplicated announcements).
+ */
+export type SettingsRowVariant =
+  | 'toggle'
+  | 'navigation'
+  | 'selection'
+  | 'action'
+  | 'destructive';
+
+interface SettingsRowProps {
+  variant: SettingsRowVariant;
+  icon: React.ReactNode;
+  title: string;
+  description?: string;
+  /** Toggle-only. */
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  /** Toggle-only accessible name (defaults to title). Never rendered visibly. */
+  switchLabel?: string;
+  /** Navigation/selection/action/destructive-only. */
+  onSelect?: () => void;
+  /** Optional right-side value text for selection rows (kept short). */
+  value?: string;
+  disabled?: boolean;
+  loading?: boolean;
+  className?: string;
+}
+
+const settingsRowBase =
+  'w-full grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 px-4 min-h-[68px] py-3 text-left bg-[var(--bg-surface-1)] transition-colors';
+
+export const SettingsRow: React.FC<SettingsRowProps> = ({
+  variant,
+  icon,
+  title,
+  description,
+  checked = false,
+  onCheckedChange,
+  switchLabel,
+  onSelect,
+  value,
+  disabled = false,
+  loading = false,
+  className = '',
+}) => {
+  const accessibleName = description ? `${title}, ${description}` : title;
+  const iconBox = (
+    <span
+      aria-hidden="true"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--bg-surface-2)] text-[var(--text-secondary)]"
+    >
+      {icon}
+    </span>
+  );
+  const content = (
+    <span className="min-w-0">
+      <span className="block text-[15px] font-semibold leading-5 text-[var(--text-primary)] truncate">
+        {title}
+      </span>
+      {description && (
+        <span className="mt-[2px] block text-[13px] leading-[18px] text-[var(--text-secondary)] line-clamp-2">
+          {description}
+        </span>
+      )}
+    </span>
+  );
+
+  if (variant === 'toggle') {
+    return (
+      <div className={`${settingsRowBase} ${className}`}>
+        {iconBox}
+        {content}
+        <span className="flex shrink-0 items-center justify-end">
+          <Switch
+            checked={checked}
+            label={switchLabel || title}
+            bare
+            disabled={disabled || loading}
+            onChange={(next) => onCheckedChange?.(next)}
+          />
+        </span>
+      </div>
+    );
+  }
+
+  const isDestructive = variant === 'destructive';
+  return (
+    <motion.button
+      type="button"
+      whileTap={disabled || loading ? undefined : { scale: pressScale.button }}
+      transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
+      onClick={() => {
+        if (disabled || loading) return;
+        triggerHaptic('light');
+        onSelect?.();
+      }}
+      disabled={disabled || loading}
+      aria-label={accessibleName}
+      className={`${settingsRowBase} active:bg-[var(--bg-surface-2)] disabled:opacity-50 ${className}`}
+    >
+      {iconBox}
+      <span className="min-w-0">
+        <span
+          className={`block text-[15px] font-semibold leading-5 truncate ${
+            isDestructive ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]'
+          }`}
+        >
+          {title}
+        </span>
+        {description && (
+          <span className="mt-[2px] block text-[13px] leading-[18px] text-[var(--text-secondary)] line-clamp-2">
+            {description}
+          </span>
+        )}
+      </span>
+      <span className="flex shrink-0 items-center justify-end gap-1.5">
+        {value && (
+          <span className="text-[13px] font-semibold text-[var(--text-secondary)] truncate max-w-[120px]">
+            {value}
+          </span>
+        )}
+        <ChevronRight
+          className={`h-4 w-4 shrink-0 ${
+            isDestructive ? 'text-rose-400 dark:text-rose-500' : 'text-[var(--text-tertiary)]'
+          }`}
+          aria-hidden
+        />
+      </span>
+    </motion.button>
+  );
+};
 
 interface NyvessaChipProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   active?: boolean;
@@ -120,6 +260,23 @@ export const NyvessaChip: React.FC<NyvessaChipProps> = ({
   >
     {children}
   </motion.button>
+);
+
+/**
+ * SheetCTA — the ONE canonical sticky call-to-action zone for bottom sheets.
+ * Lives at the end of the sheet scroll container: sticks to the visible
+ * bottom, keeps the primary action above the keyboard + gesture inset via
+ * pb-safe, and never relies on per-sheet fixed values.
+ */
+export const SheetCTA: React.FC<{ children: React.ReactNode; className?: string }> = ({
+  children,
+  className = '',
+}) => (
+  <div
+    className={`sticky bottom-0 -mx-5 px-5 pt-3 pb-safe bg-gradient-to-t from-[var(--bg-surface-elevated)] via-[var(--bg-surface-elevated)] to-transparent ${className}`}
+  >
+    {children}
+  </div>
 );
 
 /**

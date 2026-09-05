@@ -2,9 +2,11 @@
  * OCR-specific text normalizer with error-tolerant cleaning for Indian UPI screenshots.
  */
 
-// Common mobile UI chrome patterns to filter out
+// Common mobile UI chrome patterns to filter out. NOTE: bare clock times
+// ("18:42") are NOT chrome — receipts print time on its own line. Only
+// status-bar tokens and named buttons are filtered.
 const UI_CHROME_PATTERNS = [
-  /^(?:5g|4g|lte|volte|wifi|bluetooth|am|pm|\d{1,2}:\d{2}\s*(?:am|pm)?)$/i,
+  /^(?:5g|4g|lte|volte|wifi|bluetooth)$/i,
   /^(?:battery|\d{1,3}%|charging)$/i,
   /^(?:back|share|done|close|help|support|view details|repeat payment|split with friends|check balance|need help|contact us)$/i,
   /^(?:scan qr|pay again|send money again|share receipt|download receipt)$/i,

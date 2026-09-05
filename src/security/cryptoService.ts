@@ -190,8 +190,13 @@ export class CryptoService {
 
   /**
    * Decrypts an EncryptionEnvelope using the corresponding passphrase/PIN.
+   * Honors envelope.iterations when present (older files use 100k); falls
+   * back to the current default so future KDF bumps stay readable.
    */
-  public static async decryptPayload(envelope: EncryptionEnvelope, passphrase: string): Promise<string> {
+  public static async decryptPayload(
+    envelope: EncryptionEnvelope & { iterations?: number },
+    passphrase: string
+  ): Promise<string> {
     if (envelope.algorithm !== 'AES-256-GCM') {
       throw new Error(`Unsupported encryption algorithm: ${envelope.algorithm}`);
     }
@@ -215,7 +220,11 @@ export class CryptoService {
       {
         name: 'PBKDF2',
         salt,
-        iterations: this.PBKDF2_ITERATIONS,
+        iterations:
+          typeof (envelope as { iterations?: number }).iterations === 'number' &&
+          (envelope as { iterations?: number }).iterations! >= 10000
+            ? (envelope as { iterations?: number }).iterations!
+            : this.PBKDF2_ITERATIONS,
         hash: 'SHA-256',
       },
       baseKey,

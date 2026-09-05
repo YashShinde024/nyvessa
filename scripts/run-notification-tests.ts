@@ -5,11 +5,13 @@ import {
 import {
   NOTIF_FIRST_DELAY_MS,
   NOTIF_MIN_GAP_MS,
+  NOTIF_DAILY_CAP,
   appLanguageToNotifLang,
   computeNextFireTime,
   moveOutOfQuietHours,
   pickNextMessage,
   poolFor,
+  sentToday,
   type NotificationSchedulerState,
 } from '../src/domain/notifications/scheduler';
 
@@ -31,7 +33,7 @@ function dayAt(hour: number, min = 0): number {
 
 async function main() {
   console.log('Pool Suite:');
-  check('pool-total-100', NOTIFICATION_MESSAGES.length === 100, `got ${NOTIFICATION_MESSAGES.length}`);
+  check('pool-total-300', NOTIFICATION_MESSAGES.length === 300, `got ${NOTIFICATION_MESSAGES.length}`);
   const ids = new Set(NOTIFICATION_MESSAGES.map((m) => m.id));
   check('pool-unique-ids', ids.size === NOTIFICATION_MESSAGES.length, `unique ${ids.size}`);
   check(
@@ -46,7 +48,7 @@ async function main() {
   const hi = poolFor('hi').length;
   const hg = poolFor('hinglish').length;
   console.log(`  counts: en=${en} hi=${hi} hinglish=${hg}`);
-  check('pool-lang-split', en === 40 && hi === 28 && hg === 32, `en=${en} hi=${hi} hg=${hg}`);
+  check('pool-lang-split', en === 120 && hi === 90 && hg === 90, `en=${en} hi=${hi} hg=${hg}`);
 
   console.log('Language mapping:');
   check('lang-en', appLanguageToNotifLang('en') === 'en');
@@ -101,6 +103,18 @@ async function main() {
   check('exhausts-pool', seen.size === poolSize, `seen ${seen.size}/${poolSize}`);
   const after = pickNextMessage(lang, used, () => 0);
   check('resets-after-exhaustion', after.usedIds.length === 1, `usedIds ${after.usedIds.length}`);
+
+  console.log('Daily-cap Suite:');
+  const capped: NotificationSchedulerState = {
+    installedAt: 0,
+    lastSentAt: dayAt(15) - 10 * 3600 * 1000,
+    usedIds: [],
+    enabled: true,
+    sentDay: `${new Date(dayAt(15)).getFullYear()}-${String(new Date(dayAt(15)).getMonth() + 1).padStart(2, '0')}-${String(new Date(dayAt(15)).getDate()).padStart(2, '0')}`,
+    sentCount: NOTIF_DAILY_CAP,
+  };
+  check('daily-cap-blocks', computeNextFireTime(capped, dayAt(15), () => 0) === null);
+  check('sent-today', sentToday(capped, dayAt(15)) === NOTIF_DAILY_CAP);
 
   console.log(failed === 0 ? 'All notification tests passed' : `${failed} FAILED`);
   if (failed > 0) process.exit(1);

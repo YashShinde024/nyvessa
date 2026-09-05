@@ -74,7 +74,7 @@ export const NativeDiagnosticsPanel: React.FC = () => {
         setRow(
           'getDiagnostics',
           'ok',
-          `Android ${d.androidVersion} (SDK ${d.androidSdk}) · ${d.deviceModel} · WebView ${d.webViewVersion} · app v${d.appVersionName} · biometric=${d.biometricStatus} · keystore=${d.keystoreAvailable} · mlKitLatin=${d.mlKitLatin} · mlKitDevanagari=${d.mlKitDevanagari}`
+          `Android ${d.androidVersion} (SDK ${d.androidSdk}) · ${d.deviceModel} · WebView ${d.webViewVersion} · app v${d.appVersionName} · biometric=${d.biometricStatus} · keystore=${d.keystoreAvailable} · mlKitLatin=${d.mlKitLatin} · mlKitDevanagari=${d.mlKitDevanagari} · hybridRouter=${d.hybridRouter} · onnxFallback=${d.onnxAvailable} (${d.paddleReason})`
         );
       } catch (err) {
         setRow('getDiagnostics', 'failed', err instanceof Error ? err.message : String(err));

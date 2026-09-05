@@ -145,6 +145,7 @@ export class BackupValidator {
       accountCount: accounts.length,
       categoryCount: categories.length,
       budgetCount: Array.isArray(budgets) ? budgets.length : 0,
+      merchantRuleCount: Array.isArray(merchantRules) ? merchantRules.length : 0,
       dateRange: {
         earliest: earliestDate,
         latest: latestDate,

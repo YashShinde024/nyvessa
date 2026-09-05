@@ -20,6 +20,7 @@ export class StatementService {
     options?: {
       targetSheet?: string;
       customMapping?: ColumnMapping;
+      onProgress?: (current: number, total: number, stage: string) => void;
     }
   ): Promise<StatementParseResult> {
     // 1. File Validation & Format Detection
@@ -51,6 +52,7 @@ export class StatementService {
 
       // 2. Dispatch to specific format parser (parsers are lazy-loaded to keep startup light)
       if (fileType === 'csv') {
+        options?.onProgress?.(5, 100, 'Reading CSV');
         const text = await file.text();
         const { CsvParser } = await import('./parsers/csvParser');
         const csvRes = await CsvParser.parse(text, fileName, options?.customMapping);
@@ -59,14 +61,17 @@ export class StatementService {
         rawHeaders = csvRes.rawHeaders;
         sampleRows = csvRes.sampleRows;
         requiresColumnMapping = csvRes.requiresMapping;
+        options?.onProgress?.(50, 100, 'Normalizing rows');
       } else if (fileType === 'xlsx' || fileType === 'xls') {
+        options?.onProgress?.(5, 100, 'Reading workbook');
         const buffer = await file.arrayBuffer();
         const { ExcelParser } = await import('./parsers/excelParser');
         const excelRes = await ExcelParser.parse(
           buffer,
           fileName,
           options?.targetSheet,
-          options?.customMapping
+          options?.customMapping,
+          (c, t) => options?.onProgress?.(5 + Math.round((c / Math.max(1, t)) * 45), 100, 'Parsing sheet')
         );
         rawTransactions = excelRes.transactions;
         sheets = excelRes.sheets;
@@ -104,7 +109,7 @@ export class StatementService {
       const { result } = await StatementService.processParsedTransactions(rawTransactions, {
         sourceName: fileName,
         fileType,
-      });
+      }, (c, t) => options?.onProgress?.(50 + Math.round((c / Math.max(1, t)) * 50), 100, 'Checking duplicates'));
       return {
         ...result,
         sheets,
@@ -145,11 +150,14 @@ export class StatementService {
       fileType: StatementFileType;
       documentKind?: string;
       fileSizeBytes?: number;
-    }
+    },
+    onProgress?: (current: number, total: number) => void
   ): Promise<{ result: StatementParseResult }> {
     try {
       // 3. Enrich with learned merchant rules from SQLite
-      for (const tx of rawTransactions) {
+      // Batch the lookups with progress so large statements don't freeze UI.
+      for (let i = 0; i < rawTransactions.length; i++) {
+        const tx = rawTransactions[i];
         if (tx.merchant) {
           const learnedCat = await TransactionRepository.getLearnedCategory(tx.merchant);
           if (learnedCat) {
@@ -157,17 +165,41 @@ export class StatementService {
             tx.isCategoryAutoLearned = true;
           }
         }
+        if (onProgress && (i % 100 === 0 || i === rawTransactions.length - 1)) {
+          onProgress(i + 1, rawTransactions.length);
+          // Yield to UI thread every batch so progress paints.
+          await new Promise((r) => setTimeout(r, 0));
+        }
       }
 
-      // 4. Duplicate Detection against SQLite database & intra-batch duplicates
+      // 4. Duplicate Detection — indexed, not O(N*M).
+      // Build lookup maps from existing DB once, then evaluate each
+      // candidate with hash lookups + bounded merchant similarity.
       const existingDbTransactions = await TransactionRepository.getTransactions();
       const processedTransactions: NormalizedStatementTransaction[] = [];
 
-      for (const tx of rawTransactions) {
-        const dupEval = DuplicateDetector.evaluate(
+      const refIndex = new Map<string, number>();
+      const paiseDateIndex = new Map<string, number[]>();
+      existingDbTransactions.forEach((ex, idx) => {
+        const ref = ex.referenceNumber?.trim().toLowerCase();
+        if (ref) refIndex.set(ref, idx);
+        const key = `${ex.amountPaise}|${ex.date}`;
+        const arr = paiseDateIndex.get(key);
+        if (arr) arr.push(idx);
+        else paiseDateIndex.set(key, [idx]);
+      });
+      const seenRefs = new Set<string>();
+      const seenRows = new Set<string>();
+
+      for (let i = 0; i < rawTransactions.length; i++) {
+        const tx = rawTransactions[i];
+        const dupEval = DuplicateDetector.evaluateIndexed(
           tx,
           existingDbTransactions,
-          processedTransactions
+          refIndex,
+          paiseDateIndex,
+          seenRefs,
+          seenRows
         );
 
         tx.duplicateStatus = dupEval.status;
@@ -179,6 +211,14 @@ export class StatementService {
         tx.selected = dupEval.status === 'new';
 
         processedTransactions.push(tx);
+        // Track intra-batch keys for subsequent rows.
+        const r = tx.referenceNumber?.trim().toLowerCase();
+        if (r) seenRefs.add(r);
+        seenRows.add(`${tx.amountPaise}|${tx.date}|${tx.merchant.trim().toLowerCase()}`);
+        if (onProgress && (i % 100 === 0 || i === rawTransactions.length - 1)) {
+          onProgress(i + 1, rawTransactions.length);
+          if (i % 500 === 0) await new Promise((r2) => setTimeout(r2, 0));
+        }
       }
 
       // 5. Generate Summary

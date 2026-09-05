@@ -5,6 +5,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { BackupSerializer } from './backupSerializer';
 import { BackupValidator } from './backupValidator';
+import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import {
   BackupPackage,
   EncryptedBackupEnvelope,
@@ -131,7 +132,7 @@ export class BackupService {
       };
     }
 
-    // Decrypt using PBKDF2 + AES-256-GCM
+    // Decrypt using PBKDF2 + AES-256-GCM (honor envelope iteration count)
     let decryptedJson: string;
     try {
       decryptedJson = await CryptoService.decryptPayload(
@@ -143,7 +144,8 @@ export class BackupService {
           ciphertextHex: parsedEnvelope.ciphertextHex,
           createdAt: parsedEnvelope.createdAtIso || new Date().toISOString(),
           checksumSha256: parsedEnvelope.checksumSha256,
-        },
+          iterations: parsedEnvelope.encryption.iterations,
+        } as Parameters<typeof CryptoService.decryptPayload>[0],
         passphrase.trim()
       );
     } catch (err: any) {
@@ -244,22 +246,29 @@ export class BackupService {
           stmt.free();
         }
 
-        // 2. Insert Accounts
+        // 2. Insert Accounts — preserve raw initial_balance_paise so the
+        // ledger-derived balance is NOT double-counted on restore.
         if (accounts && accounts.length > 0) {
           const stmt = db.prepare(`
             INSERT INTO accounts (id, name, type, masked_identifier, bank_name, initial_balance_paise, balance_paise, currency, is_active, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
           for (const a of accounts) {
-            const rawBalancePaise = a.balancePaise ?? Math.round((a.balance || 0) * 100);
+            const aAny = a as typeof a & { initialBalancePaise?: number };
+            const initialPaise =
+              typeof aAny.initialBalancePaise === 'number'
+                ? Math.round(aAny.initialBalancePaise)
+                : (a.balancePaise ?? Math.round((a.balance || 0) * 100));
+            // balance_paise is informational (getAccounts derives); seed it
+            // with initial so a pre-ledger read is sane.
             stmt.run([
               a.id,
               a.name,
               a.type,
               a.maskedIdentifier || null,
               a.bankName || null,
-              rawBalancePaise,
-              rawBalancePaise,
+              initialPaise,
+              initialPaise,
               a.currency || backupPackage.currency || 'INR',
               a.isActive !== false ? 1 : 0,
               a.createdAt || Date.now(),
@@ -370,8 +379,15 @@ export class BackupService {
 
       // 7. Refresh all reactive stores. The database is already committed;
       // a refresh failure must NEVER trigger a rollback of good data.
+      // Verify counts before declaring success.
       try {
         await useTransactionStore.getState().loadAllData();
+        const verifyTx = await TransactionRepository.getTransactions();
+        if (verifyTx.length !== transactions.length) {
+          throw new Error(
+            `Restore verification failed: expected ${transactions.length} transactions, found ${verifyTx.length}.`
+          );
+        }
       } catch (refreshErr) {
         console.error('Restore committed but store refresh failed:', refreshErr);
         throw new Error('Backup restored, but the display could not refresh. Restart the app to see your data.');

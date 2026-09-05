@@ -6,7 +6,6 @@ import {
   Plus,
   ArrowRight,
   ArrowLeftRight,
-  TrendingDown,
   TrendingUp,
   Wallet,
   Clock,
@@ -14,6 +13,8 @@ import {
   Sparkles,
   ChevronRight,
   Users,
+  Inbox,
+  Search,
 } from 'lucide-react';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
@@ -27,6 +28,12 @@ import { NyvessaSkeleton } from '../ui/Skeleton';
 import { triggerHaptic } from '../../utils/haptics';
 import { FinanceEngine } from '../../finance/financeEngine';
 import { CHARACTER_AVATARS, NEUTRAL_AVATAR_PLACEHOLDER } from '../../constants/characterAvatars';
+import { MoneyPulseCard } from '../intelligence/MoneyPulseCard';
+import { MoneyInboxSheet } from '../intelligence/MoneyInboxSheet';
+import { WhereMoneyWentSheet } from '../intelligence/WhereMoneyWentSheet';
+import { WrappedEntryCard, WrappedStory } from '../intelligence/WrappedStory';
+import { useInboxItems } from '../../hooks/useInboxItems';
+import { inboxHeadline } from '../../domain/inbox/inboxBuilder';
 
 interface DashboardScreenProps {
   onOpenCapture: () => void;
@@ -53,6 +60,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const [isBudgetSheetOpen, setIsBudgetSheetOpen] = useState(false);
   const [isAccountsSheetOpen, setIsAccountsSheetOpen] = useState(false);
+  const [isInboxOpen, setIsInboxOpen] = useState(false);
+  const [isWhereOpen, setIsWhereOpen] = useState(false);
+  const [isWrappedOpen, setIsWrappedOpen] = useState(false);
 
   const now = new Date();
   const currentHour = now.getHours();
@@ -145,6 +155,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     if (!hasTransactions || !insights || insights.length === 0) return null;
     return insights[0];
   }, [hasTransactions, insights]);
+
+  // Money Inbox: unified review center (OCR, statements, duplicates,
+  // suggestions, uncertain direction, backup). Recomputes from live stores.
+  const {
+    items: inboxItems,
+    count: inboxCount,
+    categorySuggestions: inboxCatCtx,
+    recurring: inboxRecCtx,
+  } = useInboxItems(settings.currency);
+  const inboxHeader = inboxHeadline(inboxCount);
 
   return (
     <>
@@ -381,7 +401,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           />
         </section>
 
-        {/* 4. SPENDING RHYTHM (Only rendered if transactions exist) */}
+        {/* 4. MONEY PULSE (only when real data supports an insight) */}
+        <MoneyPulseCard onOpenInsights={() => setActiveTab('insights')} />
+
+        {/* 5. SPENDING RHYTHM (Only rendered if transactions exist) */}
         {hasTransactions && (
           <motion.section
             initial={{ opacity: 0, y: 12 }}
@@ -579,7 +602,57 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           )}
         </section>
 
-        {/* 8. RECENT ACTIVITY TIMELINE */}
+        {/* 8. MONEY INBOX + WHERE-MONEY-WENT + WRAPPED */}
+        {(inboxCount > 0) && (
+          <section aria-label={t('moneyInbox')}>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setIsInboxOpen(true);
+              }}
+              className="w-full glass-card rounded-3xl p-4 flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-transform"
+            >
+              <span className="w-10 h-10 rounded-2xl bg-[var(--color-accent-muted)] text-[var(--color-accent)] flex items-center justify-center shrink-0" aria-hidden>
+                <Inbox className="w-5 h-5" />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-xs font-bold text-[var(--text-primary)]">{t('moneyInbox')}</span>
+                <span className="block text-[11px] text-[var(--text-secondary)] truncate">{inboxHeader}</span>
+              </span>
+              <span className="min-w-[28px] h-7 px-2 rounded-full bg-[var(--color-accent)] text-[var(--color-accent-contrast)] text-xs font-bold flex items-center justify-center shrink-0" aria-hidden>
+                {inboxCount}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[var(--text-tertiary)] shrink-0" aria-hidden />
+            </button>
+          </section>
+        )}
+
+        <section aria-label={t('whereMoneyWent')}>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setIsWhereOpen(true);
+            }}
+            className="w-full glass-card rounded-3xl p-4 flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-transform"
+          >
+            <span className="w-10 h-10 rounded-2xl glass-panel-subtle text-[var(--text-secondary)] flex items-center justify-center shrink-0" aria-hidden>
+              <Search className="w-5 h-5" />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-xs font-bold text-[var(--text-primary)]">{t('whereMoneyWent')}</span>
+              <span className="block text-[11px] text-[var(--text-secondary)] truncate">
+                This month · top categories, merchants & deltas
+              </span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-[var(--text-tertiary)] shrink-0" aria-hidden />
+          </button>
+        </section>
+
+        <WrappedEntryCard onOpen={() => setIsWrappedOpen(true)} />
+
+        {/* 9. RECENT ACTIVITY TIMELINE */}
         <section className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-neutral-400">
@@ -699,6 +772,25 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       <AccountsOverviewSheet
         isOpen={isAccountsSheetOpen}
         onClose={() => setIsAccountsSheetOpen(false)}
+      />
+
+      <MoneyInboxSheet
+        isOpen={isInboxOpen}
+        onClose={() => setIsInboxOpen(false)}
+        items={inboxItems}
+        actionContext={{ categorySuggestions: inboxCatCtx, recurring: inboxRecCtx }}
+        onSelectTransaction={onSelectTransaction}
+        onOpenBackup={() => setActiveTab('settings')}
+      />
+
+      <WhereMoneyWentSheet
+        isOpen={isWhereOpen}
+        onClose={() => setIsWhereOpen(false)}
+      />
+
+      <WrappedStory
+        isOpen={isWrappedOpen}
+        onClose={() => setIsWrappedOpen(false)}
       />
     </>
   );

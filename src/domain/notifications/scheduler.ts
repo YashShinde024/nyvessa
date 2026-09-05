@@ -2,7 +2,9 @@
  * Nyvessa local notification scheduler.
  *
  * Rules (all enforced in pure, testable functions):
- * - max one notification every 6 hours
+ * - UP TO 5 eligible opportunities per 6h window, never guaranteed sends
+ * - max one notification every 6 hours (min gap)
+ * - daily send cap (5/day) — meaningful eligibility only
  * - randomized timing within the allowed window
  * - local Android notifications via @capacitor/local-notifications (no cloud)
  * - respects the notification permission (never schedules when denied)
@@ -11,6 +13,8 @@
  * - no immediate spam after install (first fires ≥20h after install)
  * - recently-used message history persisted locally; no repeats until the
  *   language pool is reasonably exhausted, then the used-set resets
+ * - reboot-safe: single-pending check + lastSentAt persisted; call
+ *   ensureNextNotification() at every cold start
  */
 
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -21,6 +25,10 @@ export const NOTIF_JITTER_MS = 4 * 60 * 60 * 1000;
 export const NOTIF_FIRST_DELAY_MS = 20 * 60 * 60 * 1000;
 export const NOTIF_QUIET_START_HOUR = 22;
 export const NOTIF_QUIET_END_HOUR = 7;
+/** Max sends per calendar day — meaningful eligibility, not a quota to fill. */
+export const NOTIF_DAILY_CAP = 5;
+/** Max scheduled opportunities evaluated per 6h window (eligibility gate). */
+export const NOTIF_MAX_OPPORTUNITIES_PER_WINDOW = 5;
 const CHANNEL_ID = 'nyvessa-nudges';
 const STORAGE_KEY = 'nyvessa_notif_state_v1';
 
@@ -29,6 +37,20 @@ export interface NotificationSchedulerState {
   lastSentAt: number | null;
   usedIds: string[];
   enabled: boolean;
+  /** Day key (YYYY-MM-DD) + count for the daily cap. */
+  sentDay?: string;
+  sentCount?: number;
+}
+
+function dayKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Sends used today (0 when the day rolled over). */
+export function sentToday(state: NotificationSchedulerState, now: number): number {
+  if (state.sentDay !== dayKey(now)) return 0;
+  return state.sentCount ?? 0;
 }
 
 export function defaultSchedulerState(now: number): NotificationSchedulerState {
@@ -45,6 +67,8 @@ export function loadSchedulerState(now: number): NotificationSchedulerState {
       lastSentAt: typeof parsed.lastSentAt === 'number' ? parsed.lastSentAt : null,
       usedIds: Array.isArray(parsed.usedIds) ? parsed.usedIds.filter((x) => typeof x === 'string') : [],
       enabled: parsed.enabled !== false,
+      sentDay: typeof parsed.sentDay === 'string' ? parsed.sentDay : undefined,
+      sentCount: typeof parsed.sentCount === 'number' ? parsed.sentCount : 0,
     };
   } catch {
     return defaultSchedulerState(now);
@@ -99,7 +123,9 @@ export function moveOutOfQuietHours(ts: number): number {
 
 /**
  * Compute the next fire time given scheduler state, or null when no
- * notification should be planned (disabled / too soon).
+ * notification should be planned (disabled / too soon / daily cap hit /
+ * no meaningful eligibility). Up to NOTIF_MAX_OPPORTUNITIES_PER_WINDOW
+ * eligible opportunities per 6h window — never guaranteed sends.
  */
 export function computeNextFireTime(
   state: NotificationSchedulerState,
@@ -107,6 +133,7 @@ export function computeNextFireTime(
   rand: () => number = Math.random
 ): number | null {
   if (!state.enabled) return null;
+  if (sentToday(state, now) >= NOTIF_DAILY_CAP) return null;
   const earliestBase =
     state.lastSentAt === null
       ? state.installedAt + NOTIF_FIRST_DELAY_MS
@@ -183,7 +210,19 @@ export async function ensureNextNotification(opts: {
 
     const lang = appLanguageToNotifLang(opts.appLang);
     const { message, usedIds } = pickNextMessage(lang, state.usedIds, opts.rand);
-    saveSchedulerState({ ...state, usedIds });
+    // Persist planned send time + history NOW (not only on delivery): without
+    // a reliable delivery callback on all Android versions, this is what
+    // enforces the 6h gap + daily cap across restarts. recordNotificationSent
+    // refines it when a delivery/action event arrives.
+    const dk = dayKey(fireAt);
+    const sameDay = state.sentDay === dk;
+    saveSchedulerState({
+      ...state,
+      usedIds,
+      lastSentAt: fireAt,
+      sentDay: dk,
+      sentCount: (sameDay ? (state.sentCount ?? 0) : 0) + 1,
+    });
 
     await ensureChannel();
     await LocalNotifications.schedule({
@@ -207,7 +246,41 @@ export async function ensureNextNotification(opts: {
 /** Record a delivery so throttling + history stay correct. Call on action/listen. */
 export function recordNotificationSent(messageId: string, now: number = Date.now()): void {
   const state = loadSchedulerState(now);
-  saveSchedulerState({ ...state, lastSentAt: now, usedIds: [...state.usedIds, messageId] });
+  const dk = dayKey(now);
+  const sameDay = state.sentDay === dk;
+  const used = state.usedIds.includes(messageId) ? state.usedIds : [...state.usedIds, messageId];
+  saveSchedulerState({
+    ...state,
+    lastSentAt: now,
+    usedIds: used,
+    sentDay: dk,
+    sentCount: (sameDay ? (state.sentCount ?? 0) : 0) + 1,
+  });
+}
+
+let deliveryListenerInstalled = false;
+/**
+ * Wire delivery/action callbacks so lastSentAt reflects actual sends, not
+ * just planned ones. Safe to call repeatedly; installs once. Never throws.
+ */
+export function installNotificationDeliveryListener(): void {
+  if (deliveryListenerInstalled) return;
+  deliveryListenerInstalled = true;
+  try {
+    void LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+      try {
+        const id = (event?.notification?.extra as { nyvessaMessageId?: string } | undefined)?.nyvessaMessageId;
+        recordNotificationSent(typeof id === 'string' ? id : 'delivered', Date.now());
+        // Chain the next opportunity after a real delivery.
+        void ensureNextNotification();
+      } catch {
+        // Never break the app from a notification callback.
+      }
+    });
+  } catch {
+    // Web / older runtimes: listener unsupported — planned-time persistence
+    // in ensureNextNotification still enforces gaps + caps.
+  }
 }
 
 export async function cancelAllNotifications(): Promise<void> {

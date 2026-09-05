@@ -22,6 +22,9 @@ export function normalizeSharedText(rawText: string): string {
   // backtrack that leaves a stray dot behind ("₹ . 2,450").
   text = text
     .replace(/₹/g, ' ₹')
+    // Glued forms (INR850, Rs850) have no word boundary between letters and
+    // digits, so handle them first, then the spaced forms.
+    .replace(/\b(INR|Rs|Re)\.?(\d)/gi, ' ₹$2')
     .replace(/\b(?:INR|Rs|Re)\b\.?/gi, ' ₹');
 
   // 3. Remove excessive whitespace

@@ -30,6 +30,13 @@ export interface OcrResult {
   usedDevanagari?: boolean;
   imagePreviewUri?: string;
   imageDimensions?: { width: number; height: number };
+  /**
+   * UX-only flag: engines disagreed or a fallback ran weak. Review shows
+   * "Some details needed a closer check." Never carries engine names.
+   */
+  needsCloserCheck?: boolean;
+  /** True when the on-device fallback engine contributed to this result. */
+  fallbackUsed?: boolean;
 }
 
 export interface OcrTransactionResult {

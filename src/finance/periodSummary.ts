@@ -1,0 +1,200 @@
+import type { Account, Category, Transaction } from '../types';
+import { CoreCalculations } from './calculations/coreCalculations';
+import type {
+  CategoryBreakdown,
+  MerchantBreakdown,
+} from './types';
+import { toPaise } from '../utils/money';
+
+/**
+ * FinancialPeriodSummary — the SINGLE shared aggregation every surface uses:
+ * Home insights, Analytics, Wrapped, PDF. No surface re-implements totals.
+ *
+ * Money math stays in integer paise. Transfers are NEVER counted as
+ * income or expense (enforced inside CoreCalculations).
+ */
+export interface PeriodCategoryTotal {
+  categoryId: string;
+  name: string;
+  color: string;
+  icon: string;
+  amount: number;
+  amountPaise: number;
+  percentage: number;
+  txCount: number;
+}
+
+export interface PeriodMerchantTotal {
+  merchant: string;
+  amount: number;
+  amountPaise: number;
+  txCount: number;
+}
+
+export interface FinancialPeriodSummary {
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  income: number;
+  incomePaise: number;
+  expense: number;
+  expensePaise: number;
+  transfer: number;
+  transferPaise: number;
+  netFlow: number;
+  netFlowPaise: number;
+  /** Derived from live ledger total minus period net flow (matches PDF convention). */
+  openingBalance: number;
+  closingBalance: number;
+  transactionCount: number;
+  expenseCount: number;
+  incomeCount: number;
+  categoryTotals: PeriodCategoryTotal[];
+  merchantTotals: PeriodMerchantTotal[];
+  largestTransaction: Transaction | null;
+  /** 0..1 when income > 0, else null (not meaningful). */
+  savingsRate: number | null;
+  dailyAvgSpending: number;
+}
+
+export interface PeriodComparison {
+  spendingPctChange: number | null;
+  incomePctChange: number | null;
+  perCategory: Array<{
+    categoryId: string;
+    name: string;
+    current: number;
+    previous: number;
+    pctChange: number | null;
+  }>;
+  isDataSufficient: boolean;
+}
+
+function txPaise(t: Transaction): number {
+  if (typeof t.amountPaise === 'number' && Number.isFinite(t.amountPaise)) return Math.round(t.amountPaise);
+  if (typeof t.amount === 'number' && Number.isFinite(t.amount)) return toPaise(t.amount);
+  return 0;
+}
+
+function inRange(date: string | undefined, start: string, end: string): boolean {
+  if (!date) return false;
+  return date >= start && date <= end;
+}
+
+export function summarizePeriod(
+  transactions: Transaction[],
+  accounts: Account[],
+  categories: Category[],
+  startDate: string,
+  endDate: string
+): FinancialPeriodSummary {
+  const range = { startDate, endDate, label: `${startDate} → ${endDate}` };
+  const summary = CoreCalculations.calculateSummary(transactions || [], accounts || [], range);
+  const cats: CategoryBreakdown[] = CoreCalculations.calculateCategoryBreakdown(
+    transactions || [],
+    categories || [],
+    range
+  );
+  const merchants: MerchantBreakdown[] = CoreCalculations.calculateMerchantBreakdown(
+    transactions || [],
+    range,
+    10
+  );
+
+  const inPeriod = (transactions || []).filter((t) => t && inRange(t.date, startDate, endDate));
+  let largest: Transaction | null = null;
+  let largestPaise = -1;
+  for (const t of inPeriod) {
+    if (t.type !== 'expense') continue;
+    const p = txPaise(t);
+    if (p > largestPaise) {
+      largestPaise = p;
+      largest = t;
+    }
+  }
+
+  const incomePaise = Math.round(summary.totalIncome * 100);
+  const expensePaise = Math.round(summary.totalExpense * 100);
+  const transferPaise = Math.round(summary.totalTransfers * 100);
+  const netFlowPaise = incomePaise - expensePaise;
+  const closingBalance = (accounts || []).reduce((s, a) => s + (a?.balance || 0), 0);
+  const openingBalance = closingBalance - netFlowPaise / 100;
+
+  return {
+    startDate,
+    endDate,
+    income: summary.totalIncome,
+    incomePaise,
+    expense: summary.totalExpense,
+    expensePaise,
+    transfer: summary.totalTransfers,
+    transferPaise,
+    netFlow: netFlowPaise / 100,
+    netFlowPaise,
+    openingBalance,
+    closingBalance,
+    transactionCount: summary.txCount,
+    expenseCount: summary.expenseTxCount,
+    incomeCount: summary.incomeTxCount,
+    categoryTotals: cats.map((c) => ({
+      categoryId: c.categoryId,
+      name: c.name,
+      color: c.color,
+      icon: c.icon,
+      amount: c.amount,
+      amountPaise: Math.round(c.amount * 100),
+      percentage: c.percentage,
+      txCount: c.txCount,
+    })),
+    merchantTotals: merchants.map((m) => ({
+      merchant: m.merchant,
+      amount: m.totalAmount,
+      amountPaise: Math.round(m.totalAmount * 100),
+      txCount: m.txCount,
+    })),
+    largestTransaction: largest,
+    savingsRate: incomePaise > 0 ? Math.max(0, netFlowPaise / incomePaise) : null,
+    dailyAvgSpending: summary.dailyAvgSpending,
+  };
+}
+
+function pctChange(current: number, previous: number): number | null {
+  if (previous <= 0) return current > 0 ? null : 0;
+  return ((current - previous) / previous) * 100;
+}
+
+/** Previous-period comparison. Nulls mean "not enough data" — never fabricate. */
+export function comparePeriods(
+  current: FinancialPeriodSummary,
+  previous: FinancialPeriodSummary
+): PeriodComparison {
+  const sufficient =
+    previous.transactionCount > 0 && (previous.expensePaise > 0 || previous.incomePaise > 0);
+  const prevByCat = new Map(previous.categoryTotals.map((c) => [c.categoryId, c]));
+  const perCategory = current.categoryTotals.slice(0, 6).map((c) => {
+    const p = prevByCat.get(c.categoryId);
+    return {
+      categoryId: c.categoryId,
+      name: c.name,
+      current: c.amount,
+      previous: p ? p.amount : 0,
+      pctChange: p ? pctChange(c.amountPaise, p.amountPaise) : null,
+    };
+  });
+  return {
+    spendingPctChange: sufficient ? pctChange(current.expensePaise, previous.expensePaise) : null,
+    incomePctChange: sufficient ? pctChange(current.incomePaise, previous.incomePaise) : null,
+    perCategory,
+    isDataSufficient: sufficient,
+  };
+}
+
+/** Shift a YYYY-MM-DD month back by n months, returning [start, end] of that month. */
+export function shiftMonthRange(startDate: string, endDate: string, backByMonths: number): { start: string; end: string } {
+  const [y, m] = startDate.split('-').map(Number);
+  const base = new Date(y, m - 1 - backByMonths, 1);
+  const s = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-01`;
+  const last = new Date(base.getFullYear(), base.getMonth() + 1, 0);
+  const e = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}-${String(last.getDate()).padStart(2, '0')}`;
+  void endDate;
+  return { start: s, end: e };
+}

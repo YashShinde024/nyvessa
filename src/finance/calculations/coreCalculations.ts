@@ -9,6 +9,14 @@ import {
 } from '../types';
 import { getDaysElapsedInPeriod, getTotalDaysInPeriod, isDateInRange } from './periods';
 import { MerchantIdentity } from '../categorization/merchantIdentity';
+import { toPaise, toRupees } from '../../utils/money';
+
+/** Resolve integer paise for a transaction without float drift. */
+function txPaise(t: { amountPaise?: number; amount?: number }): number {
+  if (typeof t.amountPaise === 'number' && Number.isFinite(t.amountPaise)) return Math.round(t.amountPaise);
+  if (typeof t.amount === 'number' && Number.isFinite(t.amount)) return toPaise(t.amount);
+  return 0;
+}
 
 /**
  * Core mathematical engine for on-device financial calculations.
@@ -24,9 +32,9 @@ export class CoreCalculations {
     periodRange: DateRange,
     referenceDate = new Date()
   ): FinancialSummary {
-    let totalIncome = 0;
-    let totalExpense = 0;
-    let totalTransfers = 0;
+    let totalIncomePaise = 0;
+    let totalExpensePaise = 0;
+    let totalTransfersPaise = 0;
     let expenseTxCount = 0;
     let incomeTxCount = 0;
     let transferTxCount = 0;
@@ -35,24 +43,28 @@ export class CoreCalculations {
 
     filtered.forEach((t) => {
       if (!t) return;
+      const p = txPaise(t as unknown as { amountPaise?: number; amount?: number });
       if (t.type === 'expense') {
-        totalExpense += t.amount;
+        totalExpensePaise += p;
         expenseTxCount++;
       } else if (t.type === 'income') {
-        totalIncome += t.amount;
+        totalIncomePaise += p;
         incomeTxCount++;
       } else if (t.type === 'transfer') {
-        totalTransfers += t.amount;
+        totalTransfersPaise += p;
         transferTxCount++;
       }
     });
 
-    const netCashFlow = totalIncome - totalExpense;
+    const totalIncome = toRupees(totalIncomePaise);
+    const totalExpense = toRupees(totalExpensePaise);
+    const totalTransfers = toRupees(totalTransfersPaise);
+    const netCashFlow = toRupees(totalIncomePaise - totalExpensePaise);
     const currentBalance = (accounts || []).reduce((sum, acc) => sum + (acc?.balance || 0), 0);
 
     const daysElapsed = getDaysElapsedInPeriod(periodRange, referenceDate);
     const daysInPeriod = getTotalDaysInPeriod(periodRange);
-    const dailyAvgSpending = daysElapsed > 0 ? totalExpense / daysElapsed : 0;
+    const dailyAvgSpending = daysElapsed > 0 ? toRupees(Math.round(totalExpensePaise / daysElapsed)) : 0;
 
     return {
       totalIncome,
@@ -82,29 +94,30 @@ export class CoreCalculations {
       (t) => t && t.type === 'expense' && isDateInRange(t.date, periodRange)
     );
 
-    const totalExpense = expenseTxs.reduce((sum, t) => sum + t.amount, 0);
-    const catMap: Record<string, { amount: number; count: number }> = {};
+    const totalExpensePaise = expenseTxs.reduce((sum, t) => sum + txPaise(t as unknown as { amountPaise?: number; amount?: number }), 0);
+    const totalExpense = toRupees(totalExpensePaise);
+    const catMap: Record<string, { paise: number; count: number }> = {};
 
     expenseTxs.forEach((t) => {
       if (!t) return;
       const catId = t.categoryId || 'cat_other';
       if (!catMap[catId]) {
-        catMap[catId] = { amount: 0, count: 0 };
+        catMap[catId] = { paise: 0, count: 0 };
       }
-      catMap[catId].amount += t.amount;
+      catMap[catId].paise += txPaise(t as unknown as { amountPaise?: number; amount?: number });
       catMap[catId].count++;
     });
 
     const result: CategoryBreakdown[] = Object.entries(catMap).map(([catId, data]) => {
       const cat = (categories || []).find((c) => c && c.id === catId);
-      const percentage = totalExpense > 0 ? (data.amount / totalExpense) * 100 : 0;
+      const percentage = totalExpensePaise > 0 ? (data.paise / totalExpensePaise) * 100 : 0;
 
       return {
         categoryId: catId,
         name: cat?.name || 'General Expense',
         color: cat?.color || '#94A3B8',
         icon: cat?.icon || 'Tag',
-        amount: data.amount,
+        amount: toRupees(data.paise),
         percentage,
         txCount: data.count,
       };
@@ -130,7 +143,7 @@ export class CoreCalculations {
       string,
       {
         normalized: string;
-        total: number;
+        totalPaise: number;
         count: number;
         firstSeen: string;
         lastSeen: string;
@@ -145,14 +158,14 @@ export class CoreCalculations {
       if (!merchantMap[key]) {
         merchantMap[key] = {
           normalized,
-          total: 0,
+          totalPaise: 0,
           count: 0,
           firstSeen: t.date,
           lastSeen: t.date,
         };
       }
 
-      merchantMap[key].total += t.amount;
+      merchantMap[key].totalPaise += txPaise(t as unknown as { amountPaise?: number; amount?: number });
       merchantMap[key].count++;
       if (t.date < merchantMap[key].firstSeen) merchantMap[key].firstSeen = t.date;
       if (t.date > merchantMap[key].lastSeen) merchantMap[key].lastSeen = t.date;
@@ -161,9 +174,9 @@ export class CoreCalculations {
     const result: MerchantBreakdown[] = Object.entries(merchantMap).map(([_, data]) => ({
       merchant: data.normalized,
       normalizedMerchant: data.normalized,
-      totalAmount: data.total,
+      totalAmount: toRupees(data.totalPaise),
       txCount: data.count,
-      avgAmount: data.count > 0 ? data.total / data.count : 0,
+      avgAmount: data.count > 0 ? toRupees(Math.round(data.totalPaise / data.count)) : 0,
       firstSeenDate: data.firstSeen,
       lastSeenDate: data.lastSeen,
     }));
@@ -182,23 +195,25 @@ export class CoreCalculations {
       (t) => t && t.type === 'expense' && isDateInRange(t.date, periodRange)
     );
 
-    const totalExpense = expenseTxs.reduce((sum, t) => sum + t.amount, 0);
-    const methodMap: Record<string, { amount: number; count: number }> = {
-      UPI: { amount: 0, count: 0 },
-      Card: { amount: 0, count: 0 },
-      Cash: { amount: 0, count: 0 },
-      Bank: { amount: 0, count: 0 },
-      Other: { amount: 0, count: 0 },
+    const totalExpensePaiseM = expenseTxs.reduce((sum, t) => sum + txPaise(t as unknown as { amountPaise?: number; amount?: number }), 0);
+    const totalExpense = toRupees(totalExpensePaiseM);
+    const methodMap: Record<string, { paise: number; count: number }> = {
+      UPI: { paise: 0, count: 0 },
+      Card: { paise: 0, count: 0 },
+      Cash: { paise: 0, count: 0 },
+      Bank: { paise: 0, count: 0 },
+      Other: { paise: 0, count: 0 },
     };
 
     expenseTxs.forEach((t) => {
       if (!t) return;
       const method = (t.paymentMethod || 'UPI') as keyof typeof methodMap;
+      const p = txPaise(t as unknown as { amountPaise?: number; amount?: number });
       if (methodMap[method]) {
-        methodMap[method].amount += t.amount;
+        methodMap[method].paise += p;
         methodMap[method].count++;
       } else {
-        methodMap.Other.amount += t.amount;
+        methodMap.Other.paise += p;
         methodMap.Other.count++;
       }
     });
@@ -207,8 +222,8 @@ export class CoreCalculations {
     return keys
       .map((method) => ({
         method,
-        amount: methodMap[method].amount,
-        percentage: totalExpense > 0 ? (methodMap[method].amount / totalExpense) * 100 : 0,
+        amount: toRupees(methodMap[method].paise),
+        percentage: totalExpensePaiseM > 0 ? (methodMap[method].paise / totalExpensePaiseM) * 100 : 0,
         txCount: methodMap[method].count,
       }))
       .filter((m) => m.amount > 0 || m.method === 'UPI');
@@ -225,26 +240,28 @@ export class CoreCalculations {
     const filteredTxs = (transactions || []).filter((t) => t && isDateInRange(t.date, periodRange));
 
     return (accounts || []).map((acc) => {
-      let totalExpense = 0;
-      let totalIncome = 0;
-      let totalTransfers = 0;
+      let totalExpensePaise = 0;
+      let totalIncomePaise = 0;
+      let totalTransfersPaise = 0;
       let txCount = 0;
 
       filteredTxs.forEach((t) => {
         if (!t) return;
+        const p = txPaise(t as unknown as { amountPaise?: number; amount?: number });
         if (t.accountId === acc.id) {
           txCount++;
           if (t.type === 'expense') {
-            totalExpense += t.amount;
+            totalExpensePaise += p;
           } else if (t.type === 'income') {
-            totalIncome += t.amount;
+            totalIncomePaise += p;
           } else if (t.type === 'transfer') {
-            totalTransfers += t.amount;
+            totalTransfersPaise += p;
           }
         } else if (t.toAccountId === acc.id && t.type === 'transfer') {
-          // Destination of a transfer
+          // Destination of a transfer — count once as transfer volume for
+          // this account but do NOT double-count the same tx in global totals.
           txCount++;
-          totalTransfers += t.amount;
+          totalTransfersPaise += p;
         }
       });
 
@@ -254,9 +271,9 @@ export class CoreCalculations {
         bankName: acc.bankName,
         type: acc.type,
         balance: acc.balance || 0,
-        totalExpense,
-        totalIncome,
-        totalTransfers,
+        totalExpense: toRupees(totalExpensePaise),
+        totalIncome: toRupees(totalIncomePaise),
+        totalTransfers: toRupees(totalTransfersPaise),
         txCount,
       };
     });
@@ -269,18 +286,19 @@ export class CoreCalculations {
     transactions: Transaction[],
     periodRange: DateRange
   ): Array<{ date: string; expense: number; income: number }> {
-    const map: Record<string, { expense: number; income: number }> = {};
+    const map: Record<string, { expensePaise: number; incomePaise: number }> = {};
 
     (transactions || []).forEach((t) => {
       if (!t || !t.date) return;
       if (isDateInRange(t.date, periodRange)) {
         if (!map[t.date]) {
-          map[t.date] = { expense: 0, income: 0 };
+          map[t.date] = { expensePaise: 0, incomePaise: 0 };
         }
+        const p = txPaise(t as unknown as { amountPaise?: number; amount?: number });
         if (t.type === 'expense') {
-          map[t.date].expense += t.amount;
+          map[t.date].expensePaise += p;
         } else if (t.type === 'income') {
-          map[t.date].income += t.amount;
+          map[t.date].incomePaise += p;
         }
       }
     });
@@ -288,8 +306,8 @@ export class CoreCalculations {
     return Object.entries(map)
       .map(([date, val]) => ({
         date,
-        expense: val.expense,
-        income: val.income,
+        expense: toRupees(val.expensePaise),
+        income: toRupees(val.incomePaise),
       }))
       .sort((a, b) => a.date.localeCompare(b.date));
   }

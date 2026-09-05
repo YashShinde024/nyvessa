@@ -54,6 +54,45 @@ type NyvessaNativePlugin = {
     usedDevanagari?: boolean;
     processingMs?: number;
   }>;
+  /**
+   * Hybrid router: ML Kit fast path + screenshot-safe enhanced candidates +
+   * optional PaddleOCR fallback. Returns the common schema (winner text +
+   * per-engine texts + boxes + escalation metadata). Absent on older APKs —
+   * JS must fall back to ocrReceipt/ocrDocument.
+   */
+  hybridOcr?(opts: {
+    uri?: string;
+    base64?: string;
+    maxDim?: number;
+    sourceHint?: 'auto' | 'receipt' | 'screenshot' | 'document';
+    budgetMs?: number;
+  }): Promise<{
+    engine?: string;
+    text?: string;
+    lines?: string[];
+    boxes?: Array<{ text: string; x0: number; x1: number; y0: number; y1: number }>;
+    engineTexts?: Array<{ engine?: string; text?: string; confidence?: number }>;
+    confidence?: number;
+    escalationScore?: number;
+    candidatesTried?: number;
+    processingMs?: number;
+    fallbackAttempted?: boolean;
+    fallbackStatus?: string;
+    darkScreenshot?: boolean;
+    sourceType?: string;
+    usedDevanagari?: boolean;
+  }>;
+  /**
+   * OPTIONAL escalation path: PaddleOCR-mobile ONNX (fully on-device).
+   * Absent until the PP-OCR mobile models + ONNX Runtime are packaged.
+   * JS must treat absence as "fallback unavailable", never as an error.
+   */
+  ocrOnnxFallback?(opts: { uri?: string; base64?: string; maxDim?: number }): Promise<{
+    text?: string;
+    lines?: string[];
+    confidence?: number;
+    model?: string;
+  }>;
   shareFile(opts: { path: string; mime?: string; title?: string }): Promise<{ ok?: boolean }>;
   getDiagnostics(): Promise<{
     androidSdk?: number;
@@ -66,6 +105,11 @@ type NyvessaNativePlugin = {
     keystoreAvailable?: boolean;
     mlKitLatin?: boolean;
     mlKitDevanagari?: boolean;
+    hybridRouter?: boolean;
+    onnxAvailable?: boolean;
+    paddleReason?: string;
+    paddleDetModel?: string;
+    paddleRecModel?: string;
   }>;
   consumePendingShare(): Promise<{ text?: string; imageUri?: string; pdfUri?: string; fileUri?: string; empty?: boolean }>;
   consumePendingShares?(): Promise<{

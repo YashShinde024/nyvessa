@@ -164,6 +164,8 @@ export class SQLiteEngine {
 
   /**
    * Executes a statement (INSERT / UPDATE / DELETE / DDL) with parameters.
+   * Persists immediately so a kill/crash right after commit cannot lose data.
+   * Bulk paths should use transaction() which persists once for the batch.
    */
   public static async run(sql: string, params: (string | number | null | undefined)[] = []): Promise<void> {
     const db = await this.getDB();
@@ -174,7 +176,7 @@ export class SQLiteEngine {
     } finally {
       stmt.free();
     }
-    await this.persist();
+    await this.persist(true);
   }
 
   /**

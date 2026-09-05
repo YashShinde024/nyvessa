@@ -72,6 +72,13 @@ final class OcrEngine {
                     return 180;
                 case androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270:
                     return 270;
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSPOSE:
+                    return 90;
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSVERSE:
+                    return 270;
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_VERTICAL:
+                    return 180;
                 default:
                     return 0;
             }
@@ -125,6 +132,13 @@ final class OcrEngine {
                     return 180;
                 case androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270:
                     return 270;
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSPOSE:
+                    return 90;
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSVERSE:
+                    return 270;
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+                case androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_VERTICAL:
+                    return 180;
                 default:
                     return 0;
             }
@@ -402,12 +416,17 @@ final class OcrEngine {
      */
     static QualityResult analyzeQuality(Bitmap src, int originalMinDim) {
         QualityResult q = new QualityResult();
+        Bitmap analysis = null;
         try {
-            Bitmap analysis = scaleToMax(src, 640);
+            analysis = scaleToMax(src, 640);
             int w = analysis.getWidth();
             int h = analysis.getHeight();
             q.minDim = originalMinDim > 0 ? originalMinDim : Math.min(w, h);
-            if (w < 16 || h < 16) return q;
+            if (w < 16 || h < 16) {
+                if (analysis != src && !analysis.isRecycled()) analysis.recycle();
+                else if (analysis == src && !src.isRecycled()) src.recycle();
+                return q;
+            }
 
             int[] pixels = new int[w * h];
             analysis.getPixels(pixels, 0, w, 0, 0, w, h);
@@ -485,9 +504,14 @@ final class OcrEngine {
             q.highGlare = q.glarePct > 22f;
             q.lowRes = q.minDim > 0 && q.minDim < 720;
             q.skewed = q.skewDeg >= 12f;
+            if (analysis != src && !analysis.isRecycled()) analysis.recycle();
+            else if (analysis == src && !src.isRecycled()) src.recycle();
             return q;
-        } finally {
-            if (!src.isRecycled()) src.recycle();
+        } catch (Exception e) {
+            try {
+                if (analysis != null && analysis != src && !analysis.isRecycled()) analysis.recycle();
+            } catch (Exception ignored) {}
+            return q;
         }
     }
 
@@ -592,7 +616,15 @@ final class OcrEngine {
     static Bitmap enhanceForDarkScreenshot(Bitmap src) {
         int w = src.getWidth();
         int h = src.getHeight();
-        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        // Bounded memory: refuse full-res int[] + bitmap on huge frames.
+        // Callers downsample to <=2048px; this is a second guard for low-end devices.
+        if ((long) w * h > 8_000_000L) return src;
+        Bitmap out;
+        try {
+            out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        } catch (OutOfMemoryError e) {
+            return src;
+        }
         Canvas canvas = new Canvas(out);
         Paint paint = new Paint();
         ColorMatrix gray = new ColorMatrix();
@@ -655,14 +687,17 @@ final class OcrEngine {
         Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
         Paint paint = new Paint();
-        ColorMatrix inv = new ColorMatrix(new float[]{
-                -1, 0, 0, 0, 255,
-                0, -1, 0, 0, 255,
-                0, 0, -1, 0, 255,
+        // Combine grayscale + inversion in ONE matrix: first desaturate via
+        // luminance row, then invert. setSaturation(0) must NOT be called
+        // after building the inversion matrix — it overwrites it (previous bug
+        // produced grayscale, never inverted).
+        ColorMatrix grayThenInvert = new ColorMatrix(new float[]{
+                -0.299f, -0.587f, -0.114f, 0, 255,
+                -0.299f, -0.587f, -0.114f, 0, 255,
+                -0.299f, -0.587f, -0.114f, 0, 255,
                 0, 0, 0, 1, 0
         });
-        inv.setSaturation(0);
-        paint.setColorFilter(new ColorMatrixColorFilter(inv));
+        paint.setColorFilter(new ColorMatrixColorFilter(grayThenInvert));
         canvas.drawBitmap(src, 0, 0, paint);
         return out;
     }

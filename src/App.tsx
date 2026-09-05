@@ -26,7 +26,7 @@ import { useTranslation } from './i18n/useTranslation';
 import { initGoogleOAuthRedirectHandler } from './domain/backup/googleDriveService';
 import { closeTopBackSurface, subscribeBackSurfaces, backSurfaceCount } from './utils/backSurface';
 import { NyvessaTransition } from './components/ui/Dialog';
-import { ensureNextNotification } from './domain/notifications/scheduler';
+import { ensureNextNotification, installNotificationDeliveryListener } from './domain/notifications/scheduler';
 
 export default function App() {
   const { t } = useTranslation();
@@ -70,6 +70,7 @@ export default function App() {
     });
     // Re-plan local money reminders (also re-arms them after a reboot, since
     // the scheduler only keeps one pending notification at a time).
+    installNotificationDeliveryListener();
     void ensureNextNotification({ appLang: useAppStore.getState().settings.language }).catch((e) => {
       if (import.meta.env.DEV) console.warn('Notification re-arm failed:', e);
     });
@@ -169,7 +170,9 @@ export default function App() {
       } else if (selectedTransaction) {
         setSelectedTransaction(null);
       } else if (isOnboardingOpen) {
-        setIsOnboardingOpen(false);
+        // Never abandon onboarding via Back: the session would be left
+        // un-onboarded (hasCompletedOnboarding=false). Keep it open.
+        return;
       } else if (activeTab !== 'dashboard') {
         setActiveTab('dashboard');
       }
@@ -186,7 +189,7 @@ export default function App() {
         } else if (selectedTransaction) {
           setSelectedTransaction(null);
         } else if (isOnboardingOpen) {
-          setIsOnboardingOpen(false);
+          return;
         } else if (activeTab !== 'dashboard') {
           setActiveTab('dashboard');
         }
@@ -299,7 +302,7 @@ export default function App() {
       {/* Local Cryptographic Security Vault Lock Screen */}
       <SecurityLockScreen />
 
-      {/* 3-Step First Time Onboarding */}
+      {/* 15-screen first-time onboarding story */}
       <OnboardingModal
         isOpen={isOnboardingOpen}
         onComplete={() => setIsOnboardingOpen(false)}

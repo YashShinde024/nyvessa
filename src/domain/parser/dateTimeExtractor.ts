@@ -105,7 +105,11 @@ export function extractDateTime(text: string): DateTimeExtractionResult {
       const day = parseInt(numMatch[1], 10);
       const month = parseInt(numMatch[2], 10);
       let year = parseInt(numMatch[3], 10);
-      if (year < 100) year += 2000;
+      if (year < 100) {
+        year += 2000;
+        const thisYear = new Date().getFullYear();
+        if (year > thisYear + 1) year -= 100;
+      }
 
       const valid = month >= 1 && month <= 12 && day >= 1 && day <= 31 &&
         year >= 2000 && year <= 2100 &&

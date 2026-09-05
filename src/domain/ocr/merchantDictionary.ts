@@ -160,23 +160,29 @@ export function repairMerchantSpelling(raw: string): string {
   return s.trim();
 }
 
-/** Applies the curated dictionary to a cleaned uppercase key. */
+/** Applies the curated dictionary to a cleaned uppercase key. Word-boundary
+ * matching only — "AVENUE" must not fire inside "SUNSET AVENUE APARTMENTS". */
 function dictionaryLookup(cleanedUpper: string): string | null {
   if (KNOWN_MERCHANTS[cleanedUpper]) return KNOWN_MERCHANTS[cleanedUpper];
-  // Substring containment for suffix variants: "TATA STARBUCKS PVT LTD"
+  // Substring containment for suffix variants: "TATA STARBUCKS PVT LTD".
+  // Require token boundaries on both sides so generic words cannot hijack
+  // unrelated names.
+  const padded = ` ${cleanedUpper} `;
   for (const [key, name] of Object.entries(KNOWN_MERCHANTS)) {
-    if (key.length >= 5 && cleanedUpper.includes(key)) return name;
+    if (key.length >= 5 && padded.includes(` ${key} `)) return name;
   }
   return null;
 }
 
 function titleCase(s: string): string {
   return s
-    .toLowerCase()
     .split(/\s+/)
     .map((word) => {
-      if (word.length <= 3 && word === word.toUpperCase()) return word.toUpperCase();
-      return word.charAt(0).toUpperCase() + word.slice(1);
+      // Preserve acronyms (HDFC, SBI) and mixed-case brands; only title-case
+      // plain lowercase words.
+      if (/^[A-Z0-9&'.-]{2,}$/.test(word) && word === word.toUpperCase()) return word;
+      if (word.length <= 3 && /^[A-Z]+$/.test(word)) return word;
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
     })
     .join(' ');
 }

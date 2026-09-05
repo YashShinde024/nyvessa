@@ -158,6 +158,17 @@ export interface ExtractedTransaction {
     processingMs?: number;
     /** Self-transfer language detected — hint Review, never auto-resolve. */
     transferSuspected?: boolean;
+    /** Engines that contributed fields (e.g. ['mlkit','paddle']). Meta only. */
+    fusedFrom?: string[];
+    /** Engines disagreed or a fallback ran weak: Review highlights fields. */
+    needsCloserCheck?: boolean;
+    /** Explicit actor/direction reasoning for payment screenshots. */
+    directionEvidence?: {
+      direction: 'expense' | 'income' | 'transfer' | 'unknown';
+      confidence: number;
+      evidence: string[];
+      needsConfirmation: boolean;
+    };
     /** DEV-only extraction diagnostics (never populated in prod builds). */
     debug?: {
       topAmountCandidates?: unknown;

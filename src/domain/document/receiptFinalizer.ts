@@ -4,7 +4,9 @@
  * so behaviour cannot diverge (single source of truth for the review handoff).
  */
 
-import { parseReceipt, detectPaymentDirection, detectTransferSignal } from '../ocr/receiptParser';
+import { detectTransferSignal } from '../ocr/receiptParser';
+import { ledgerFallback } from '../direction/directionReasoner';
+import { fuseParsedAcrossEngines } from '../ocr/hybridRouter';
 import type { SpatialLine } from '../ocr/regions';
 import { suggestCategoryForMerchant } from '../parser/categorySuggester';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
@@ -23,6 +25,15 @@ export interface FinalizeReceiptInput {
   thumbnailSource?: string | Blob | File | null;
   /** Page-fraction line boxes enabling region-first layout evidence. */
   docLines?: SpatialLine[];
+  /**
+   * Cross-engine texts for field-level fusion (Paddle entries; the ML Kit
+   * winner is `rawText`). Absent on the legacy single-engine path.
+   */
+  altTexts?: Array<{ engine: string; text: string; confidence: number }>;
+  /** Router already flagged weak/agreeing engines: Review highlights fields. */
+  needsCloserCheck?: boolean;
+  /** On-device fallback engine contributed (UX flag only, never surfaced raw). */
+  fallbackUsed?: boolean;
 }
 
 export interface FinalizeReceiptOutput {
@@ -37,7 +48,19 @@ export async function finalizeReceiptForReview(
   input: FinalizeReceiptInput
 ): Promise<FinalizeReceiptOutput> {
   try {
-    const receipt = parseReceipt(input.rawText, { ocrConfidence: input.ocrConfidence, docLines: input.docLines });
+    // Single canonical parse: the ML Kit winner plus any cross-engine texts
+    // are parsed by the SAME parser and fused field-by-field (amount
+    // consensus, merchant agreement, direction evidence priority). No second
+    // financial parser exists anywhere in this pipeline.
+    const fused = fuseParsedAcrossEngines(
+      input.rawText,
+      input.ocrConfidence,
+      (input.altTexts || [])
+        .filter((a) => a && a.text && a.text.trim().length > 0)
+        .map((a) => ({ engine: a.engine, text: a.text, confidence: a.confidence ?? 0.5 })),
+      input.docLines
+    );
+    const receipt = fused.receipt;
     const transferSuspected = detectTransferSignal(input.rawText);
 
     if (receipt.total.value === undefined || receipt.total.value <= 0) {
@@ -54,14 +77,20 @@ export async function finalizeReceiptForReview(
 
     const category = await suggestCategoryForMerchant(receipt.merchant.value || '');
 
+    // Explicit actor/direction reasoning over the fused evidence set.
+    // Unknown never auto-saves as a confident direction — Review must
+    // confirm (needsConfirmation).
+    const directionEv = fused.direction;
+    const ledgerType = directionEv.direction === 'unknown' ? ledgerFallback(directionEv) : directionEv.direction === 'transfer' ? 'transfer' : directionEv.direction;
+
     const now = new Date();
     const extractedTx: ExtractedTransaction = {
       amount: receipt.total.value,
       amountPaise: Math.round(receipt.total.value * 100),
       merchant: receipt.merchant.value || '',
-      // Payment screenshot semantics are deterministic enough to suggest the
-      // direction, but Review remains the authority before any ledger write.
-      type: detectPaymentDirection(input.rawText),
+      // Payment screenshot semantics use explicit actor evidence. Generic
+      // success alone → unknown → Review must confirm before any ledger write.
+      type: ledgerType,
       suggestedCategoryId: category.categoryId,
       suggestedSubcategoryId: category.subcategoryId,
       paymentMethod: receipt.paymentMethod.value || 'Other',
@@ -96,7 +125,19 @@ export async function finalizeReceiptForReview(
         ocrConfidence: input.ocrConfidence,
         usedDevanagari: input.usedDevanagari,
         processingMs: input.processingMs,
-        transferSuspected: transferSuspected || undefined,
+        transferSuspected: transferSuspected || directionEv.direction === 'transfer' || undefined,
+        fusedFrom: fused.fusedFrom.length > 1 ? fused.fusedFrom : undefined,
+        needsCloserCheck:
+          input.needsCloserCheck === true ||
+          fused.needsCloserCheck ||
+          (input.fallbackUsed === true && receipt.overallConfidence < 0.6) ||
+          undefined,
+        directionEvidence: {
+          direction: directionEv.direction,
+          confidence: directionEv.confidence,
+          evidence: directionEv.evidence,
+          needsConfirmation: directionEv.needsConfirmation,
+        },
         // DEV-only diagnostics (never rendered in production UI).
         ...(import.meta.env.DEV
           ? {
