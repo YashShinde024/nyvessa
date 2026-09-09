@@ -61,7 +61,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
           {/* JOURNAL */}
           <NavButton
             id="transactions"
-            label="Journal"
+            label={t('navJournal')}
             active={activeTab === 'transactions'}
             reduce={reduce}
             onClick={() => go('transactions')}
@@ -94,7 +94,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
                 isCapture ? 'text-[var(--color-accent)]' : 'text-[var(--text-secondary)]'
               }`}
             >
-              Scan
+              {t('navScan')}
             </span>
           </div>
 
@@ -111,7 +111,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
           {/* VAULT / SETTINGS */}
           <NavButton
             id="settings"
-            label="Vault"
+            label={t('navVault')}
             active={activeTab === 'settings'}
             reduce={reduce}
             onClick={() => go('settings')}

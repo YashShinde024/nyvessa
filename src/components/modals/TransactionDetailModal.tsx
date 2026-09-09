@@ -345,7 +345,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
               {/* VECTOR CONNECTOR ARROW WITH FLOWING DASHES */}
               <div className="flex flex-col items-center justify-center px-1 flex-1 relative">
                 <span className="text-[10.5px] font-mono font-bold text-[var(--color-accent)] bg-[var(--color-accent-muted)] px-2.5 py-0.5 rounded-full mb-1.5 border border-[var(--color-accent)]/20">
-                  {transaction.paymentMethod || 'UPI'}
+                  {transaction.paymentMethod || 'Other'}
                 </span>
                 <svg className="w-full h-6 overflow-visible" viewBox="0 0 100 24" fill="none">
                   <path

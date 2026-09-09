@@ -72,7 +72,7 @@ export const ReviewModal: React.FC = () => {
       setAmount(pendingTransaction.amount);
       setMerchant(pendingTransaction.merchant || '');
       setType(pendingTransaction.type || 'expense');
-      setCategoryId(pendingTransaction.suggestedCategoryId || 'cat_food');
+      setCategoryId(pendingTransaction.suggestedCategoryId || 'uncategorized');
       setSubcategoryId(pendingTransaction.suggestedSubcategoryId);
 
       // Smart account match if bank name was detected
@@ -328,7 +328,7 @@ export const ReviewModal: React.FC = () => {
                 {isScreenshotSource
                   ? (amountUncertain ? 'Scan complete · review needed' : 'Scan complete')
                   : (pendingTransaction.paymentApp || pendingTransaction.bank
-                    ? `${pendingTransaction.paymentApp || 'UPI'} · ${pendingTransaction.bank || 'Detected'}`
+                    ? `${pendingTransaction.paymentApp || 'Payment'} · ${pendingTransaction.bank || 'Detected'}`
                     : 'Extracted & Organized')}
               </span>
             </div>

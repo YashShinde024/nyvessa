@@ -2,6 +2,26 @@ export type TransactionType = 'expense' | 'income' | 'transfer';
 
 export type PaymentMethod = 'UPI' | 'Card' | 'Cash' | 'Bank' | 'Other';
 
+/**
+ * v0.5.1 concept separation (additive — persisted `payment_method` values
+ * above are NOT renamed; migration would be required for that).
+ * Account type ≠ payment rail ≠ ingestion source ≠ evidence.
+ */
+export type PaymentRail = 'upi' | 'card' | 'cash' | 'bank_transfer' | 'direct_debit' | 'other' | 'unknown';
+export type IngestionSource =
+  | 'manual' | 'screenshot' | 'share' | 'statement' | 'imported' | 'split' | 'other';
+export type EvidenceSource =
+  | 'ocr' | 'user_entered' | 'statement_row' | 'screenshot_region' | 'inferred' | 'learned';
+
+/** Persisted payment_method 'Other' is the explicit unknown rail. */
+export const PAYMENT_RAIL_OF_METHOD: Record<PaymentMethod, PaymentRail> = {
+  UPI: 'upi',
+  Card: 'card',
+  Cash: 'cash',
+  Bank: 'bank_transfer',
+  Other: 'unknown',
+};
+
 export type TransactionSource = 'manual' | 'upi_share' | 'screenshot' | 'statement';
 
 export type AccountType = 'bank' | 'upi' | 'credit_card' | 'cash' | 'savings' | 'other';

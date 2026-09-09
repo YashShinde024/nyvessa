@@ -24,6 +24,7 @@ import { assessFinancialHealth } from '../../finance/financialHealth';
 import { localDateISO } from '../../utils/dates';
 import type { Transaction, Category, Account } from '../../types';
 import { MoneyStory } from '../intelligence/MoneyStory';
+import { buildMoneyStoryModel } from '../../finance/moneyStoryModel';
 import { MoneyTimeline } from '../intelligence/MoneyTimeline';
 import { MonthlyReplay } from '../intelligence/MonthlyReplay';
 import { MoneyInboxSheet } from '../intelligence/MoneyInboxSheet';
@@ -151,11 +152,11 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
       {/* Period Selector Tabs */}
       <div className="flex glass-panel-subtle p-1 rounded-2xl overflow-x-auto no-scrollbar">
         {[
-          { id: 'this_month' as const, label: 'This Month' },
-          { id: 'last_30_days' as const, label: '30 Days' },
-          { id: 'last_month' as const, label: 'Last Month' },
-          { id: 'this_year' as const, label: 'This Year' },
-          { id: 'all' as const, label: 'All Time' },
+          { id: 'this_month' as const, label: t('periodThisMonth') },
+          { id: 'last_30_days' as const, label: t('periodLast30Days') },
+          { id: 'last_month' as const, label: t('periodLastMonth') },
+          { id: 'this_year' as const, label: t('periodThisYear') },
+          { id: 'all' as const, label: t('periodAllTime') },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -231,15 +232,18 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
             />
           </section>
 
-          {/* MONEY STORY FLOW NODES */}
+          {/* MONEY STORY — flagship narrative from the canonical ledger */}
           <section aria-label="Money Story">
             <MoneyStory
-              data={{
-                income: summary.totalIncome,
-                transfers: summary.totalTransfers ?? 0,
-                spending: summary.totalExpense,
-                balance: (summary.totalIncome ?? 0) - (summary.totalExpense ?? 0),
-              }}
+              model={buildMoneyStoryModel({
+                transactions,
+                accounts,
+                categories,
+                startDate: periodRange.startDate,
+                endDate: periodRange.endDate,
+                periodLabel: periodRange.label,
+                keyChange: momComparison?.isDataSufficient ? momComparison.explanation : null,
+              })}
             />
           </section>
 

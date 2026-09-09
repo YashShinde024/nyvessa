@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, TrendingUp, AlertTriangle, ChevronDown, ChevronUp, Layers, Compass } from 'lucide-react';
+import { ShieldCheck, TrendingUp, AlertTriangle, ChevronDown, ChevronUp, Layers, Compass, MinusCircle } from 'lucide-react';
 import type { Transaction } from '../../types';
 import { assessFinancialHealth, HealthDimension } from '../../finance/financialHealth';
 import { formatMoney } from '../../utils/formatters';
@@ -34,18 +34,21 @@ export const FinancialHealthDimensions: React.FC<FinancialHealthDimensionsProps>
           badge: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
           dot: 'bg-emerald-500',
           label: 'Healthy',
+          Icon: ShieldCheck,
         };
       case 'watch':
         return {
           badge: 'bg-amber-500/10 text-amber-500 border-amber-500/20',
           dot: 'bg-amber-500',
           label: 'Watch',
+          Icon: TrendingUp,
         };
       case 'attention':
         return {
           badge: 'bg-rose-500/10 text-rose-500 border-rose-500/20',
           dot: 'bg-rose-500',
           label: 'Attention',
+          Icon: AlertTriangle,
         };
       case 'insufficient-data':
       default:
@@ -53,6 +56,7 @@ export const FinancialHealthDimensions: React.FC<FinancialHealthDimensionsProps>
           badge: 'bg-slate-500/10 text-slate-400 border-slate-500/20',
           dot: 'bg-slate-400',
           label: 'Building Data',
+          Icon: MinusCircle,
         };
     }
   };
@@ -137,8 +141,9 @@ export const FinancialHealthDimensions: React.FC<FinancialHealthDimensionsProps>
 
                 <div className="flex items-center gap-2 shrink-0">
                   <span
-                    className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${tone.badge}`}
+                    className={`inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${tone.badge}`}
                   >
+                    <tone.Icon className="w-3 h-3" aria-hidden />
                     {tone.label}
                   </span>
                   {isSelected ? (
@@ -159,6 +164,9 @@ export const FinancialHealthDimensions: React.FC<FinancialHealthDimensionsProps>
                   >
                     <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                       {dim.explanation}
+                    </p>
+                    <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
+                      Evidence window · {dim.period}
                     </p>
                     <div className="p-2.5 rounded-xl bg-[var(--bg-surface-1)] border border-[var(--border-subtle)]">
                       <span className="text-[10px] font-mono font-bold text-[var(--text-tertiary)] uppercase block mb-0.5">

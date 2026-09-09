@@ -360,10 +360,30 @@ export function recordNotificationSent(messageId: string, now: number = Date.now
 
 let deliveryListenerInstalled = false;
 /**
+ * Deep-link continuity: a tapped nudge lands where it points, never dumped
+ * at Home. logging → Capture (act now); balance → Home position;
+ * everything else → Insights (the story behind the nudge).
+ * Unknown ids fall back to Home — never a dead end, never a crash.
+ */
+export type NotificationDestination = 'dashboard' | 'transactions' | 'capture' | 'insights' | 'settings';
+
+export function destinationForMessage(messageId: string): NotificationDestination {
+  if (typeof messageId !== 'string') return 'dashboard';
+  if (messageId.includes('-log-')) return 'capture';
+  if (messageId.includes('-bal-')) return 'dashboard';
+  if (messageId.includes('-spend-') || messageId.includes('-save-') || messageId.includes('-budget-') ||
+      messageId.includes('-bills-') || messageId.includes('-reflect-') || messageId.includes('-cheer-')) {
+    return 'insights';
+  }
+  return 'dashboard';
+}
+/**
  * Wire delivery/action callbacks so lastSentAt reflects actual sends, not
  * just planned ones. Safe to call repeatedly; installs once. Never throws.
+ * onTap fires ONLY on real user taps (action performed), never on silent
+ * delivery — so navigation always means intent.
  */
-export function installNotificationDeliveryListener(): void {
+export function installNotificationDeliveryListener(onTap?: (dest: NotificationDestination, messageId: string) => void): void {
   if (deliveryListenerInstalled) return;
   deliveryListenerInstalled = true;
   try {
@@ -378,7 +398,13 @@ export function installNotificationDeliveryListener(): void {
     };
     void LocalNotifications.addListener('localNotificationActionPerformed', (event: unknown) => {
       const extra = (event as { notification?: { extra?: { nyvessaMessageId?: string } } })?.notification?.extra;
-      refine(typeof extra?.nyvessaMessageId === 'string' ? extra.nyvessaMessageId : 'delivered');
+      const id = typeof extra?.nyvessaMessageId === 'string' ? extra.nyvessaMessageId : 'delivered';
+      refine(id);
+      try {
+        onTap?.(destinationForMessage(id), id);
+      } catch {
+        // Navigation must never break the delivery chain.
+      }
     });
     // Silent/dismissed deliveries never fire the action event; without this,
     // lastSentAt stays at planned time and the chain stalls until next launch.

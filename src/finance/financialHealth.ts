@@ -11,6 +11,10 @@ export interface HealthDimension {
   label: string;
   status: 'healthy' | 'watch' | 'attention' | 'insufficient-data';
   evidence: string;
+  /** Human reading of the evidence — derived from the same numbers, never invented. */
+  explanation: string;
+  /** Ledger window the evidence covers, e.g. 'last 28 days'. */
+  period: string;
 }
 
 export function assessFinancialHealth(
@@ -19,13 +23,19 @@ export function assessFinancialHealth(
   referenceDate = new Date()
 ): HealthDimension[] {
   const txs = transactions || [];
+  const WINDOW = 'last 28 days';
   if (txs.length < 5) {
+    const na = (id: HealthDimension['id'], label: string, evidence: string): HealthDimension => ({
+      id, label, status: 'insufficient-data', evidence,
+      explanation: 'There is not enough ledger history to judge this yet — it activates automatically as you record.',
+      period: WINDOW,
+    });
     return [
-      { id: 'cash-stability', label: 'Cash stability', status: 'insufficient-data', evidence: 'Not enough transactions yet.' },
-      { id: 'spending-consistency', label: 'Spending consistency', status: 'insufficient-data', evidence: 'Not enough transactions yet.' },
-      { id: 'recurring-load', label: 'Recurring load', status: 'insufficient-data', evidence: 'Not enough transactions yet.' },
-      { id: 'budget-discipline', label: 'Budget discipline', status: 'insufficient-data', evidence: 'Set a monthly budget to track this.' },
-      { id: 'income-stability', label: 'Income stability', status: 'insufficient-data', evidence: 'Not enough transactions yet.' },
+      na('cash-stability', 'Cash stability', 'Not enough transactions yet.'),
+      na('spending-consistency', 'Spending consistency', 'Not enough transactions yet.'),
+      na('recurring-load', 'Recurring load', 'Not enough transactions yet.'),
+      na('budget-discipline', 'Budget discipline', 'Set a monthly budget to track this.'),
+      na('income-stability', 'Income stability', 'Not enough transactions yet.'),
     ];
   }
   const today = localDateISO(referenceDate);
@@ -56,18 +66,34 @@ export function assessFinancialHealth(
       label: 'Cash stability',
       status: incPaise >= expPaise ? 'healthy' : expPaise > 0 && incPaise / expPaise > 0.7 ? 'watch' : 'attention',
       evidence: `₹${Math.round(incPaise / 100).toLocaleString('en-IN')} in vs ₹${Math.round(expPaise / 100).toLocaleString('en-IN')} out over 28 days.`,
+      explanation:
+        incPaise >= expPaise
+          ? 'Money in covered money out across the window — the position is self-funding.'
+          : expPaise > 0 && incPaise / expPaise > 0.7
+            ? 'Income covered most of spending, but the gap is narrowing — worth watching.'
+            : 'Spending clearly outpaced income in this window — the deficit needs attention.',
+      period: WINDOW,
     },
     {
       id: 'spending-consistency',
       label: 'Spending consistency',
       status: cv < 0.4 ? 'healthy' : cv < 0.8 ? 'watch' : 'attention',
       evidence: `Weekly spending varies ${Math.round(cv * 100)}% around the average.`,
+      explanation:
+        cv < 0.4
+          ? 'Week-to-week spending is steady — no wild swings.'
+          : cv < 0.8
+            ? 'Spending rhythm wobbles week to week — one heavy week moves the average.'
+            : 'Spending arrives in bursts — smoothing the peaks would stabilize cash flow.',
+      period: WINDOW,
     },
     {
       id: 'recurring-load',
       label: 'Recurring load',
       status: 'insufficient-data',
       evidence: 'Confirmed subscriptions appear here once detected from repeated billing.',
+      explanation: 'Recurring detection activates once repeated billing evidence exists — nothing is guessed.',
+      period: WINDOW,
     },
     {
       id: 'budget-discipline',
@@ -84,12 +110,28 @@ export function assessFinancialHealth(
         budgetPaise <= 0
           ? 'Set a monthly budget to track this.'
           : `₹${Math.round(monthSpend / 100).toLocaleString('en-IN')} of ₹${Math.round(budgetPaise / 100).toLocaleString('en-IN')} budget used.`,
+      explanation:
+        budgetPaise <= 0
+          ? 'There is no budget to measure against — set one and this activates.'
+          : monthSpend <= budgetPaise
+            ? 'Spending sits inside the budget — pace is sustainable.'
+            : monthSpend <= budgetPaise * 1.1
+              ? 'Spending is brushing the budget ceiling — small choices decide the month.'
+              : 'Spending has broken through the budget — the plan needs a reset.',
+      period: WINDOW,
     },
     {
       id: 'income-stability',
       label: 'Income stability',
       status: incomes.length >= 2 ? 'healthy' : incomes.length === 1 ? 'watch' : 'insufficient-data',
       evidence: incomes.length === 0 ? 'No income recorded in the last 28 days.' : `${incomes.length} income credit${incomes.length === 1 ? '' : 's'} in 28 days.`,
+      explanation:
+        incomes.length >= 2
+          ? 'Income arrived more than once — the inflow has a pulse.'
+          : incomes.length === 1
+            ? 'A single income event — one data point is not yet a pattern.'
+            : 'No income in the window — stability cannot be judged yet.',
+      period: WINDOW,
     },
   ];
 }

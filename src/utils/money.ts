@@ -1,12 +1,68 @@
 /**
- * Safe Money Utilities for Nyvessa
- * All internal financial calculations are performed in integer minor units (Paise)
- * where ₹1.00 = 100 paise.
+ * Canonical Money utilities for Nyvessa (v0.5.1).
+ * Integer minor units (paise) are the ONLY authoritative representation:
+ *   ₹1.00 = 100 paise.
+ * Float rupees are DISPLAY values only — never sum/compare floats for ledger math.
  */
+
+const PAISE_PER_RUPEE = 100;
+/** Max safe ledger value: stay inside Number.MAX_SAFE_INTEGER with margin. */
+export const MAX_PAISE = 9_000_000_000_000_00; // ₹9 lakh crore
+
+/** Strict decimal string → paise without float drift ("349.50" → 34950). */
+export function parseRupeesToPaise(input: number | string): number | null {
+  let s: string;
+  if (typeof input === 'number') {
+    if (!Number.isFinite(input)) return null;
+    s = input.toString();
+  } else if (typeof input === 'string') {
+    s = input.trim().replace(/,/g, '').replace(/^[₹Rs.\s]+/i, '');
+    if (!/^\d+(\.\d{1,3})?$/.test(s)) return null;
+  } else {
+    return null;
+  }
+  const [whole, frac = ''] = s.split('.');
+  const paise = Number(whole) * PAISE_PER_RUPEE + Number((frac + '00').slice(0, 2));
+  // Round half-up the 3rd decimal place when present.
+  const rounded = frac.length > 2 && Number(frac[2]) >= 5 ? paise + 1 : paise;
+  if (!Number.isSafeInteger(rounded) || rounded < 0 || rounded > MAX_PAISE) return null;
+  return rounded;
+}
+
+/** True only for finite positive integer paise within ledger bounds. */
+export function isValidPositivePaise(p: unknown): p is number {
+  return (
+    typeof p === 'number' &&
+    Number.isSafeInteger(p) &&
+    p > 0 &&
+    p <= MAX_PAISE
+  );
+}
+
+/** Assert positive paise; throws a structured Error the UI can explain. */
+export function assertPositivePaise(p: unknown, field = 'Amount'): number {
+  if (!isValidPositivePaise(p)) throw new Error(`${field} must be greater than zero.`);
+  return p;
+}
+
+/** Integer-safe add/sub — single place for overflow discipline. */
+export function addPaise(a: number, b: number): number {
+  const r = a + b;
+  if (!Number.isSafeInteger(r)) throw new Error('Amount overflow.');
+  return r;
+}
+
+export function subPaise(a: number, b: number): number {
+  const r = a - b;
+  if (!Number.isSafeInteger(r)) throw new Error('Amount overflow.');
+  return r;
+}
 
 /**
  * Converts rupees (float or int) safely to integer paise without floating point rounding errors.
  * Example: 349.50 -> 34950
+ * NOTE: legacy lenient wrapper — returns 0 on invalid (callers migrating to
+ * parseRupeesToPaise/isValidPositivePaise). Ledger paths must NOT use this.
  */
 export function toPaise(rupees: number | string): number {
   if (typeof rupees === 'string') {

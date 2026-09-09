@@ -11,13 +11,14 @@ import { useTransactionStore } from '../../store/useTransactionStore';
 import { useTransactionViewStore } from '../../store/useTransactionViewStore';
 import { formatMoney, formatTime } from '../../utils/formatters';
 import { CoreCalculations } from '../../finance/calculations/coreCalculations';
-import { localDateISO, localDatePlusDays } from '../../utils/dates';
+import { localDateISO, localDatePlusDays, monthRangeLocal } from '../../utils/dates';
 import { useActiveCurrency } from '../../utils/useActiveCurrency';
 import { Transaction } from '../../types';
 import { FilterSheet } from '../selectors/FilterSheet';
 import { SortSheet } from '../selectors/SortSheet';
 import { triggerHaptic } from '../../utils/haptics';
 import { typeRoles } from '../../styles/typography';
+import { useTranslation } from '../../i18n/useTranslation';
 import { FadeThrough } from '../../styles/motionPrimitives';
 import { EmptyComposition, LoadingComposition } from '../ui/screens';
 import { NyvessaSkeleton } from '../ui/Skeleton';
@@ -119,6 +120,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const categories = useTransactionStore((s) => s.categories);
   const accounts = useTransactionStore((s) => s.accounts);
   const isLoading = useTransactionStore((s) => s.isLoading);
+  const { t } = useTranslation();
   const currency = useActiveCurrency();
   void currency;
 
@@ -306,6 +308,19 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const hasAnyTransactionsInDb = (transactions || []).length > 0;
 
+  // Month money story — deterministic, paise-based, transfers excluded.
+  const monthStory = useMemo(() => {
+    const { start, end } = monthRangeLocal(localDateISO());
+    let spentPaise = 0;
+    let receivedPaise = 0;
+    for (const tx of transactions || []) {
+      if (!tx || !tx.date || tx.date < start || tx.date > end) continue;
+      if (tx.type === 'expense') spentPaise += CoreCalculations.txPaise(tx);
+      else if (tx.type === 'income') receivedPaise += CoreCalculations.txPaise(tx);
+    }
+    return { spentPaise, receivedPaise };
+  }, [transactions]);
+
   return (
     <>
       <FadeThrough className="mx-auto w-full max-w-md px-5 pt-2 pb-28">
@@ -316,6 +331,15 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             <p className={`mt-0.5 ${typeRoles.bodySmall} tabular-nums text-[var(--text-tertiary)]`}>
               {processedTransactions.length} of {transactions.length} records
             </p>
+            {hasAnyTransactionsInDb && (
+              <p className="mt-1 text-[13px] font-semibold tabular-nums text-[var(--text-secondary)]" aria-live="off">
+                <span>{t('periodThisMonth')} </span>
+                <span>−{formatMoney(monthStory.spentPaise / 100)}</span>
+                <span className="text-[var(--text-tertiary)]"> {t('monthSpent')} · </span>
+                <span>+{formatMoney(monthStory.receivedPaise / 100)}</span>
+                <span className="text-[var(--text-tertiary)]"> {t('monthReceived')}</span>
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -436,7 +460,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             <div className="space-y-7">
               {groupedTransactions.map((group) => (
                 <section key={group.date} aria-label={`${group.label.day}, ${group.label.date}`}>
-                  <div className="flex items-baseline justify-between px-1">
+                  <div className="sticky top-0 z-[20] -mx-1 bg-[var(--bg-canvas)]/95 px-2 py-1.5 backdrop-blur-sm flex items-baseline justify-between">
                     <h2 className={`${typeRoles.sectionHeading} text-[var(--text-primary)]`}>
                       {group.label.day}
                       <span className="ml-2 font-medium normal-case tracking-normal text-[var(--text-tertiary)]">

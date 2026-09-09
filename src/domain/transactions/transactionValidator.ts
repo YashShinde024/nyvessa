@@ -31,10 +31,17 @@ export interface ValidationResult {
   amountPaise?: number;
 }
 
+/** Explicit unresolved category states — never silently rewritten to Food. */
+export const UNCATEGORIZED_IDS = new Set(['', 'uncategorized', 'cat_uncategorized', null, undefined]);
+
 function toPaiseSafe(amount?: number, amountPaise?: number): number | null {
-  if (typeof amountPaise === 'number' && Number.isFinite(amountPaise)) return Math.round(amountPaise);
-  if (typeof amount === 'number' && Number.isFinite(amount)) return Math.round(amount * 100);
-  return null;
+  const fromPaise =
+    typeof amountPaise === 'number' && Number.isFinite(amountPaise) ? Math.round(amountPaise) : null;
+  const fromAmount =
+    typeof amount === 'number' && Number.isFinite(amount) ? Math.round(amount * 100) : null;
+  // Batch imports must NOT trust caller amountPaise when it contradicts amount.
+  if (fromPaise !== null && fromAmount !== null && fromPaise !== fromAmount) return null;
+  return fromPaise ?? fromAmount;
 }
 
 export function validateTransaction(input: ValidatableTransaction): ValidationResult {
@@ -42,7 +49,13 @@ export function validateTransaction(input: ValidatableTransaction): ValidationRe
 
   const amountPaise = toPaiseSafe(input.amount, input.amountPaise);
   if (amountPaise === null || !Number.isFinite(amountPaise) || amountPaise <= 0) {
-    errors.push('Amount must be greater than zero.');
+    errors.push(
+      input.amountPaise !== undefined &&
+        input.amount !== undefined &&
+        Math.round(input.amountPaise) !== Math.round(input.amount * 100)
+        ? 'Amount and amountPaise disagree; refusing to guess.'
+        : 'Amount must be greater than zero.'
+    );
   }
 
   if (!input.accountId || typeof input.accountId !== 'string' || !input.accountId.trim()) {
@@ -78,6 +91,18 @@ export function validateTransaction(input: ValidatableTransaction): ValidationRe
 
   if (input.merchant !== undefined && typeof input.merchant === 'string' && input.merchant.trim().length === 0) {
     errors.push('Merchant cannot be blank.');
+  }
+
+  // Category: valid id OR explicit uncategorized — never silently invented.
+  if (
+    input.categoryId !== undefined &&
+    input.categoryId !== null &&
+    input.categoryId !== '' &&
+    input.categoryId !== 'uncategorized' &&
+    input.categoryId !== 'cat_uncategorized' &&
+    (typeof input.categoryId !== 'string' || !input.categoryId.trim())
+  ) {
+    errors.push('Category must be a valid category or explicitly uncategorized.');
   }
 
   if (input.referenceNumber !== undefined && typeof input.referenceNumber === 'string' && input.referenceNumber.length > 64) {

@@ -227,8 +227,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <div className="pointer-events-none absolute -left-12 -bottom-12 w-48 h-48 rounded-full bg-[var(--color-income)] opacity-[0.08] blur-2xl" />
 
               <div className="flex items-center justify-between relative z-10">
-                <span className="text-[12px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
-                  Total Position
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
+                  {t('availableBalance') || 'Total Position'}
                 </span>
                 <button
                   type="button"
@@ -243,12 +243,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 </button>
               </div>
 
-              {/* Huge Balance Typography Floating over Glass */}
+              {/* Enormous prestigious balance — the visual anchor of Home */}
               <div className="mt-3 relative z-10">
                 <NumberMorph
                   value={Math.round(totalBalance)}
                   format={(v) => formatMoney(Math.round(v))}
-                  className={`${typeRoles.displayXL} text-[var(--text-primary)] block tracking-tight`}
+                  className="block font-extrabold tabular-nums tracking-tight text-[var(--text-primary)] text-[clamp(3.25rem,14vw,4.5rem)] leading-[1.02]"
                   label={`Total position ${formatMoney(Math.round(totalBalance))}`}
                 />
               </div>
@@ -291,9 +291,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 />
               </div>
 
-              {/* Money Flow Dynamic Narrative */}
-              <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[12px] text-[var(--text-secondary)] font-medium">
-                <span className="truncate">{storyNarrative}</span>
+              {/* What changed — deterministic narrative, editorial voice */}
+              <div className="mt-5 pt-4 border-t border-[var(--border-subtle)]">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
+                  {t('whatChanged') || 'What changed'}
+                </p>
+                <p className="mt-1.5 text-[14.5px] leading-[21px] font-medium text-[var(--text-primary)]">
+                  {storyNarrative}
+                </p>
               </div>
             </section>
 

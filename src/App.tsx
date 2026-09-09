@@ -70,7 +70,12 @@ export default function App() {
     });
     // Re-plan local money reminders (also re-arms them after a reboot, since
     // the scheduler only keeps one pending notification at a time).
-    installNotificationDeliveryListener();
+    installNotificationDeliveryListener((dest) => {
+      // Deep-link continuity: a tapped nudge lands where it points.
+      if (dest === 'dashboard' || dest === 'transactions' || dest === 'capture' || dest === 'insights' || dest === 'settings') {
+        setActiveTab(dest);
+      }
+    });
     void ensureNextNotification({ appLang: useAppStore.getState().settings.language }).catch((e) => {
       if (import.meta.env.DEV) console.warn('Notification re-arm failed:', e);
     });

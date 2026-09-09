@@ -2,7 +2,7 @@
 
 **KNOW YOUR MONEY.**
 
-*by NYXEN* · Beta v0.1
+*by NYXEN* · v0.5.2
 
 Nyvessa is a private-by-default, offline-first personal finance companion for Android. Your money data lives on your device in an encrypted-capable local database — no account, no cloud, no tracking. Optional features (receipt scanning, Google Drive backup) run entirely on your own device and your own Google account.
 
@@ -148,6 +148,11 @@ npx tsx scripts/run-notification-tests.ts
 # Share-pipeline state (overlay machine, statement queue order, 120-row
 # intra-batch duplicates, phone/UTR reference rejection)
 npx tsx scripts/run-share-tests.ts
+
+# Money Story invariants (opening→flows→closing, transfer-leg honesty,
+# largest ranking) + Financial Health honesty + notification deep-link
+# routing + search normalization
+npx tsx scripts/run-story-tests.ts
 ```
 
 ---
@@ -165,18 +170,18 @@ cd android
 ```
 
 Output: `android/app/build/outputs/apk/debug/app-debug.apk`
-The release artifact is copied to the repository root as **`Nyvessa-Beta-v0.1.apk`**.
+Release APKs are build artifacts and are NOT committed to source control.
 
 Install on a device:
 
 ```bash
-adb install -r Nyvessa-Beta-v0.1.apk
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 | Build Detail | Value |
 |---|---|
 | Package / application ID | `in.nyxen.nyvessa` |
-| versionName / versionCode | `0.1.0` / `1` |
+| versionName / versionCode | `0.5.2` / `7` |
 | App label | Nyvessa |
 | Min SDK / Target SDK | Capacitor 8 defaults |
 | Native plugin | `NyvessaNative` (security, biometrics, OCR) |
@@ -207,8 +212,7 @@ Flow details: implicit token response (`response_type=token`), scopes `drive.fil
 
 ```
 ├─ android/                    Capacitor Android project (plugin + manifest)
-├─ src/
-│  ├─ components/              screens · modals · settings · ui
+├─ src/│  ├─ components/              screens · modals · settings · ui
 │  ├─ domain/
 │  │  ├─ ocr/                  OCR service, receipt parser, normalizer,
 │  │  │                        merchant dictionary, fixtures, test runner
@@ -222,7 +226,6 @@ Flow details: implicit token response (`response_type=token`), scopes `drive.fil
 │  ├─ i18n/                    en · hi · mr
 │  └─ styles/                  design tokens + theme manager
 ├─ scripts/                    Node test runners (tsx)
-├─ Nyvessa-Beta-v0.1.apk       release artifact
 └─ .env.example                Google OAuth client configuration
 ```
 

@@ -3,6 +3,7 @@ import { Maximize2, Sparkles, TrendingUp, TrendingDown, ArrowRight, X } from 'lu
 import type { Transaction } from '../../types';
 import { CoreCalculations } from '../../finance/calculations/coreCalculations';
 import { formatMoney } from '../../utils/formatters';
+import { localDateISO, localDatePlusDays, parseLocalDate } from '../../utils/dates';
 import { triggerHaptic } from '../../utils/haptics';
 import { NumberMorph } from '../../styles/motionPrimitives';
 import { motion, AnimatePresence } from 'motion/react';
@@ -39,45 +40,46 @@ export const CashflowGraph: React.FC<CashflowGraphProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
-  // 1. Determine date range boundaries
+  // 1. Determine date range boundaries (LOCAL calendar — never UTC-derived).
   const { startDate, endDate } = useMemo(() => {
-    const end = new Date();
-    const start = new Date();
+    const endLocal = localDateISO(new Date());
+    const endD = parseLocalDate(endLocal) || new Date();
+    const startD = new Date(endD.getFullYear(), endD.getMonth(), endD.getDate());
 
     switch (range) {
       case '7D':
-        start.setDate(end.getDate() - 6);
+        startD.setDate(startD.getDate() - 6);
         break;
       case '30D':
-        start.setDate(end.getDate() - 29);
+        startD.setDate(startD.getDate() - 29);
         break;
       case '3M':
-        start.setMonth(end.getMonth() - 3);
+        startD.setMonth(startD.getMonth() - 3);
         break;
       case '6M':
-        start.setMonth(end.getMonth() - 6);
+        startD.setMonth(startD.getMonth() - 6);
         break;
       case '1Y':
-        start.setFullYear(end.getFullYear() - 1);
+        startD.setFullYear(startD.getFullYear() - 1);
         break;
     }
 
-    const startISO = start.toISOString().split('T')[0];
-    const endISO = end.toISOString().split('T')[0];
-    return { startDate: startISO, endDate: endISO };
+    const startISO = localDateISO(startD);
+    return { startDate: startISO, endDate: endLocal };
   }, [range]);
 
   // 2. Aggregate transactions into discrete chronological buckets
   const buckets: DayBucket[] = useMemo(() => {
     const map = new Map<string, { incomePaise: number; expensePaise: number; txs: Transaction[] }>();
 
-    // Pre-populate days
-    const current = new Date(startDate);
-    const end = new Date(endDate);
-    while (current <= end) {
-      const iso = current.toISOString().split('T')[0];
-      map.set(iso, { incomePaise: 0, expensePaise: 0, txs: [] });
-      current.setDate(current.getDate() + 1);
+    // Pre-populate days (local iteration — DST-safe via constructor normalization)
+    let cursor = startDate;
+    let guard = 0;
+    while (cursor <= endDate && guard++ < 400) {
+      map.set(cursor, { incomePaise: 0, expensePaise: 0, txs: [] });
+      const d = parseLocalDate(cursor);
+      if (!d) break;
+      cursor = localDatePlusDays(d, 1);
     }
 
     (transactions || []).forEach((t) => {

@@ -35,7 +35,7 @@ export const BudgetEditSheet: React.FC<BudgetEditSheetProps> = ({
   );
 
   // Category budget form state
-  const [selectedCatId, setSelectedCatId] = useState<string>(categories[0]?.id || 'cat_food');
+  const [selectedCatId, setSelectedCatId] = useState<string>(categories[0]?.id || '');
   const [catBudgetAmount, setCatBudgetAmount] = useState<string>('');
 
   const presets = [25000, 35000, 50000, 75000, 100000];

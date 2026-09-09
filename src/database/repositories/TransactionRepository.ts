@@ -1,7 +1,10 @@
 import { Transaction, TransactionFilter, TransactionType } from '../../types';
 import { toPaise, toRupees } from '../../utils/money';
+import { normalizeSearchQuery } from '../../utils/search';
 import { validateTransaction } from '../../domain/transactions/transactionValidator';
 import { SQLiteEngine } from '../sqlite';
+
+export { normalizeSearchQuery };
 
 interface SQLiteTransactionRow {
   id: string;
@@ -116,7 +119,7 @@ export class TransactionRepository {
       }
 
       if (filter.query && filter.query.trim()) {
-        const queryTerm = `%${filter.query.toLowerCase().trim()}%`;
+        const queryTerm = `%${normalizeSearchQuery(filter.query)}%`;
         sql += ` AND (
           LOWER(merchant) LIKE ? OR
           LOWER(notes) LIKE ? OR
@@ -142,6 +145,42 @@ export class TransactionRepository {
       [limit]
     );
     return rows.map(mapRowToTransaction);
+  }
+
+  /**
+   * Paginated transaction loading with deterministic ordering.
+   * ORDER BY timestamp DESC, id DESC guarantees a stable cursor across pages.
+   */
+  public static async getTransactionsPaged(
+    filter?: TransactionFilter,
+    page: { limit: number; offset: number } = { limit: 50, offset: 0 }
+  ): Promise<{ rows: Transaction[]; total: number }> {
+    const limit = Math.min(Math.max(1, page.limit), 500);
+    const offset = Math.max(0, page.offset);
+    const where: string[] = ['1=1'];
+    const params: (string | number)[] = [];
+    if (filter?.type && filter.type !== 'all') { where.push('type = ?'); params.push(filter.type); }
+    if (filter?.categoryId) { where.push('category_id = ?'); params.push(filter.categoryId); }
+    if (filter?.accountId) { where.push('(account_id = ? OR to_account_id = ?)'); params.push(filter.accountId, filter.accountId); }
+    if (filter?.paymentMethod) { where.push('payment_method = ?'); params.push(filter.paymentMethod); }
+    if (filter?.startDate) { where.push('transaction_date >= ?'); params.push(filter.startDate); }
+    if (filter?.endDate) { where.push('transaction_date <= ?'); params.push(filter.endDate); }
+    if (filter?.minAmount !== undefined) { where.push('amount_paise >= ?'); params.push(toPaise(filter.minAmount)); }
+    if (filter?.maxAmount !== undefined) { where.push('amount_paise <= ?'); params.push(toPaise(filter.maxAmount)); }
+    if (filter?.query && filter.query.trim()) {
+      const q = `%${normalizeSearchQuery(filter.query)}%`;
+      where.push('(LOWER(merchant) LIKE ? OR LOWER(notes) LIKE ? OR LOWER(reference_number) LIKE ? OR LOWER(upi_id) LIKE ?)');
+      params.push(q, q, q, q);
+    }
+    const clause = where.join(' AND ');
+    const totalRow = await SQLiteEngine.queryOne<{ count: number }>(
+      `SELECT COUNT(*) as count FROM transactions WHERE ${clause}`, params
+    );
+    const rows = await SQLiteEngine.query<SQLiteTransactionRow>(
+      `SELECT * FROM transactions WHERE ${clause} ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+    return { rows: rows.map(mapRowToTransaction), total: totalRow?.count ?? 0 };
   }
 
   /**

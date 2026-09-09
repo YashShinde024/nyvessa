@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Transaction } from '../../types';
+import { parseLocalDate } from '../../utils/dates';
 import { formatINR } from '../../utils/formatters';
 
 interface SpendingRhythmProps {
@@ -24,8 +25,8 @@ export const SpendingRhythm: React.FC<SpendingRhythmProps> = ({
     (transactions || [])
       .filter((t) => {
         if (!t || t.type !== 'expense') return false;
-        const d = new Date(t.date);
-        return d.getFullYear() === currentYear && d.getMonth() === currentMonth;
+        const d = parseLocalDate(t.date);
+        return !!d && d.getFullYear() === currentYear && d.getMonth() === currentMonth;
       })
       .forEach((t) => {
         if (!t || !t.date) return;
