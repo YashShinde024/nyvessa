@@ -102,17 +102,17 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             initial={prefersReducedMotion() ? { opacity: 0 } : { y: '100%' }}
             animate={prefersReducedMotion() ? { opacity: 1 } : { y: 0 }}
             exit={prefersReducedMotion() ? { opacity: 0 } : { y: '100%' }}
-            transition={prefersReducedMotion() ? { duration: 0.01 } : motionSprings.sheet}
+            transition={prefersReducedMotion() ? { duration: 0.01 } : { type: 'spring', damping: 30, stiffness: 360, mass: 0.8 }}
             drag="y"
             dragConstraints={{ top: 0 }}
-            dragElastic={{ top: 0.04, bottom: 0.45 }}
+            dragElastic={{ top: 0.05, bottom: 0.4 }}
             onDragEnd={handleDragEnd}
             style={{ maxHeight: `${usableMaxH}px` }}
-            className={`relative w-full max-w-md glass-elevated border-t border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-[28px] shadow-2xl flex flex-col pb-safe z-10 transition-colors`}
+            className={`relative w-full max-w-md glass-elevated border-t border-[var(--border-glass)] text-[var(--text-primary)] rounded-t-[32px] shadow-[0_-12px_40px_rgba(0,0,0,0.2)] flex flex-col pb-safe z-10 transition-colors`}
           >
-            {/* Drag Handle Bar */}
-            <div className="pt-2.5 pb-1.5 flex justify-center cursor-grab active:cursor-grabbing shrink-0 touch-none select-none" aria-hidden>
-              <div className="w-9 h-[5px] rounded-full bg-[var(--text-tertiary)]/35" />
+            {/* Flutter M3 Drag Handle Bar */}
+            <div className="pt-3 pb-2 flex justify-center cursor-grab active:cursor-grabbing shrink-0 touch-none select-none" aria-hidden>
+              <div className="w-10 h-[5px] rounded-full bg-[var(--text-tertiary)]/40 hover:bg-[var(--text-tertiary)]/60 transition-colors" />
             </div>
 
             {/* Header (if title exists) */}

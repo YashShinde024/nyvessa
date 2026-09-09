@@ -1,4 +1,5 @@
 import { DateRange, FinancePeriodType } from '../types';
+import { parseLocalDate } from '../../utils/dates';
 
 /**
  * Formats a Date object to YYYY-MM-DD string in local timezone.
@@ -143,10 +144,11 @@ export function isDateInRange(dateStr: string, range: DateRange): boolean {
  */
 export function getDaysElapsedInPeriod(range: DateRange, referenceDate = new Date()): number {
   const refStr = formatDateISO(referenceDate);
-  const start = new Date(range.startDate);
-  const end = new Date(range.endDate);
-  const current = new Date(refStr < range.endDate ? refStr : range.endDate);
-
+  // Local-calendar compare. BAN new Date("YYYY-MM-DD") (UTC midnight shift).
+  const start = parseLocalDate(range.startDate);
+  const end = parseLocalDate(range.endDate);
+  const current = parseLocalDate(refStr < range.endDate ? refStr : range.endDate);
+  if (!start || !end || !current) return 1;
   if (current < start) return 0;
 
   const diffMs = current.getTime() - start.getTime();
@@ -159,8 +161,9 @@ export function getDaysElapsedInPeriod(range: DateRange, referenceDate = new Dat
  */
 export function getTotalDaysInPeriod(range: DateRange): number {
   if (range.startDate === '1970-01-01') return 365;
-  const start = new Date(range.startDate);
-  const end = new Date(range.endDate);
+  const start = parseLocalDate(range.startDate);
+  const end = parseLocalDate(range.endDate);
+  if (!start || !end) return 1;
   const diffMs = end.getTime() - start.getTime();
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24)) + 1;
   return Math.max(1, diffDays);

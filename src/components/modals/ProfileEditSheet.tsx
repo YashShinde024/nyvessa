@@ -30,6 +30,33 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const downscaleDataUrl = (dataUrl: string, maxDim = 512, quality = 0.85): Promise<string> =>
+    new Promise((resolve) => {
+      try {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+            const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+            const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return resolve(dataUrl);
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          } catch {
+            resolve(dataUrl);
+          }
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      } catch {
+        resolve(dataUrl);
+      }
+    });
+
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -45,10 +72,14 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
   };
 
   const handleCropComplete = (croppedDataUrl: string) => {
-    setCustomPhoto(croppedDataUrl);
-    setSelectedCharacterId(null);
-    setIsCropperOpen(false);
-    triggerHaptic('success');
+    // Bound avatar to 512px JPEG so localStorage never risks QuotaExceededError
+    // (mirrors OnboardingModal downscale). Async downscale, fallback to crop.
+    downscaleDataUrl(croppedDataUrl, 512, 0.85).then((small) => {
+      setCustomPhoto(small);
+      setSelectedCharacterId(null);
+      setIsCropperOpen(false);
+      triggerHaptic('success');
+    });
   };
 
   const handleSelectCharacter = (charId: string) => {

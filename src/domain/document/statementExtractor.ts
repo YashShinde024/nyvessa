@@ -106,7 +106,9 @@ function decideDirection(raw: RawRow, hasSeparateColumns: boolean): DirectionDec
     return { type: 'expense', source: 'keyword', confidence: 0.6 };
   }
 
-  return { type: 'expense', source: 'unknown', confidence: 0.3 };
+  // Unknown stays uncertain: never silently book as expense. Callers must
+  // require confirmation (row is deselected + flagged direction_uncertain).
+  return { type: 'expense', source: 'unknown', confidence: 0.2 };
 }
 
 function fieldConfidence(issues: StatementRowExtraction['issues'], dateAmbiguous?: boolean): number {
@@ -262,6 +264,11 @@ export function extractStatementRows(
     let conf = p.decision.confidence * 0.6 + fieldConfidence(p.base.issues, p.base.isDateAmbiguous) * 0.4;
     if (documentBalanceOk === false) conf -= 0.12;
     if (documentBalanceOk === true) conf += 0.05;
+    if (p.decision.source === 'unknown') {
+      // No direction evidence: flag uncertain so review must confirm.
+      if (!p.base.issues.includes('direction_uncertain')) p.base.issues.push('direction_uncertain');
+      conf = Math.min(conf, 0.3);
+    }
     if (TRANSFER_HINT_RE.test(p.base.rawDescription) && p.decision.source !== 'columns') {
       p.base.issues.push('direction_uncertain');
       conf -= 0.15;

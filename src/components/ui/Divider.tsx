@@ -10,8 +10,8 @@ export const Divider: React.FC<DividerProps> = ({
   className = '',
 }) => {
   if (orientation === 'vertical') {
-    return <div className={`w-[1px] bg-white/[0.08] self-stretch ${className}`} />;
+    return <div aria-hidden="true" className={`w-[1px] bg-[var(--border-subtle)] self-stretch ${className}`} />;
   }
 
-  return <div className={`h-[1px] w-full bg-white/[0.08] ${className}`} />;
+  return <div aria-hidden="true" className={`h-[1px] w-full bg-[var(--border-subtle)] ${className}`} />;
 };

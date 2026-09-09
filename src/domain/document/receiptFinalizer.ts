@@ -7,6 +7,12 @@
 import { detectTransferSignal } from '../ocr/receiptParser';
 import { ledgerFallback } from '../direction/directionReasoner';
 import { fuseParsedAcrossEngines } from '../ocr/hybridRouter';
+import {
+  detectRegions,
+  locateFieldRegion,
+  reasonDirectionWithRegions,
+  type FinancialRegion,
+} from '../ocr/regionPipeline';
 import type { SpatialLine } from '../ocr/regions';
 import { suggestCategoryForMerchant } from '../parser/categorySuggester';
 import { localDateISO, localTimeHM } from '../../utils/dates';
@@ -64,6 +70,64 @@ export async function finalizeReceiptForReview(
     const receipt = fused.receipt;
     const transferSuspected = detectTransferSignal(input.rawText);
 
+    // Region-first provenance: where did each winning value live on screen?
+    // Spatial evidence only — values and confidences stay exactly as parsed.
+    const regionPlan =
+      input.docLines && input.docLines.length > 0 ? detectRegions(input.docLines) : null;
+    const fieldRegions: Partial<Record<'amount' | 'merchant' | 'date' | 'reference' | 'payment', FinancialRegion>> = {};
+    const fieldBoundingBoxes: Partial<Record<'amount' | 'merchant' | 'date' | 'reference' | 'payment', { x0: number; y0: number; x1: number; y1: number }>> = {};
+    if (regionPlan) {
+      const locate = (v: unknown) => {
+        if (typeof v !== 'string' && typeof v !== 'number') return undefined;
+        return locateFieldRegion(regionPlan, String(v), input.docLines);
+      };
+      const rAmount = receipt.total.value !== undefined ? locate(receipt.total.value.toFixed(2)) ?? locate(String(receipt.total.value)) : undefined;
+      if (rAmount) {
+        fieldRegions.amount = rAmount.region;
+        if (rAmount.box) fieldBoundingBoxes.amount = rAmount.box;
+      }
+      const rMerchant = receipt.merchant.value ? locate(receipt.merchant.value) : undefined;
+      if (rMerchant) {
+        fieldRegions.merchant = rMerchant.region;
+        if (rMerchant.box) fieldBoundingBoxes.merchant = rMerchant.box;
+      }
+      const rDate = receipt.date.value ? locate(receipt.date.value) : undefined;
+      if (rDate) {
+        fieldRegions.date = rDate.region;
+        if (rDate.box) fieldBoundingBoxes.date = rDate.box;
+      }
+      const rRef = receipt.referenceNumber.value ? locate(receipt.referenceNumber.value) : undefined;
+      if (rRef) {
+        fieldRegions.reference = rRef.region;
+        if (rRef.box) fieldBoundingBoxes.reference = rRef.box;
+      }
+      const rPay = receipt.paymentMethod.value ? locate(receipt.paymentMethod.value) : undefined;
+      if (rPay) {
+        fieldRegions.payment = rPay.region;
+        if (rPay.box) fieldBoundingBoxes.payment = rPay.box;
+      }
+    }
+
+    // Region-weighted direction over the FULL fused evidence set: actor
+    // evidence in counterparty/status regions decides; generic words
+    // elsewhere can never flip it. Same canonical reasoner, better order.
+    let directionEv = fused.direction;
+    if (regionPlan) {
+      const combined = [input.rawText, ...(input.altTexts || []).map((a) => a.text)]
+        .filter((t) => t && t.trim().length > 0)
+        .join('\n');
+      const regional = reasonDirectionWithRegions(combined, regionPlan);
+      // Adopt the regional verdict when it is decisive or MORE uncertain —
+      // uncertainty must never be downgraded by evidence order alone.
+      if (
+        (!regional.needsConfirmation && regional.direction !== 'unknown') ||
+        (regional.needsConfirmation && !directionEv.needsConfirmation)
+      ) {
+        directionEv = regional;
+        if (regional.needsConfirmation) fused.needsCloserCheck = true;
+      }
+    }
+
     if (receipt.total.value === undefined || receipt.total.value <= 0) {
       return {
         success: false,
@@ -81,7 +145,6 @@ export async function finalizeReceiptForReview(
     // Explicit actor/direction reasoning over the fused evidence set.
     // Unknown never auto-saves as a confident direction — Review must
     // confirm (needsConfirmation).
-    const directionEv = fused.direction;
     const ledgerType = directionEv.direction === 'unknown' ? ledgerFallback(directionEv) : directionEv.direction === 'transfer' ? 'transfer' : directionEv.direction;
 
     const now = new Date();
@@ -138,6 +201,10 @@ export async function finalizeReceiptForReview(
           evidence: directionEv.evidence,
           needsConfirmation: directionEv.needsConfirmation,
         },
+        // Region provenance for review ("Spotted in the amount area").
+        // Spatial hints only — never engine names, never raw boxes.
+        fieldRegions: Object.keys(fieldRegions).length > 0 ? fieldRegions : undefined,
+        fieldBoundingBoxes: Object.keys(fieldBoundingBoxes).length > 0 ? fieldBoundingBoxes : undefined,
         // DEV-only diagnostics (never rendered in production UI).
         ...(import.meta.env.DEV
           ? {

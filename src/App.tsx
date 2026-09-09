@@ -100,13 +100,14 @@ export default function App() {
     ScreenPrivacyManager.setScreenPrivacy(settings.isScreenPrivacyEnabled ?? true);
   }, [settings.isScreenPrivacyEnabled, setIsUnlocked]);
 
-  // Onboarding check runs once
+  // Onboarding check reacts to settings
   useEffect(() => {
     if (settings.hasCompletedOnboarding === undefined || settings.hasCompletedOnboarding === false) {
       setIsOnboardingOpen(true);
+    } else {
+      setIsOnboardingOpen(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [settings.hasCompletedOnboarding]);
 
   // ---------------------------------------------------------------------------
   // Android Back Button: history guard.
@@ -215,13 +216,13 @@ export default function App() {
       case 'dashboard':
         return 'Nyvessa';
       case 'transactions':
-        return t('navActivity');
+        return 'Journal';
       case 'capture':
-        return t('navCapture');
+        return 'Capture Center';
       case 'insights':
-        return t('navInsights');
+        return 'Insights & Story';
       case 'settings':
-        return t('navSettings');
+        return 'Vault & Settings';
       default:
         return 'Nyvessa';
     }
@@ -229,9 +230,23 @@ export default function App() {
 
   return (
     <div className="min-h-screen relative bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased selection:bg-[var(--color-accent-muted)] selection:text-[var(--text-primary)] transition-colors duration-200 overflow-x-hidden">
-      {/* Single restrained ambient wash (Layer 0) — no heavy blurs, transform-free */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 opacity-[var(--ambient-opacity,0.5)]" aria-hidden>
-        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-[var(--color-accent)] opacity-[0.05]" />
+      {/* Layer 0: Multi-layered Atmospheric Background (Rule 6) */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 select-none" aria-hidden>
+        {/* Soft primary radial light field */}
+        <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-[var(--color-accent)] opacity-[0.07] blur-3xl" />
+        {/* Secondary ambient flow field */}
+        <div className="absolute top-1/3 -left-36 w-80 h-80 rounded-full bg-[var(--color-income)] opacity-[0.05] blur-3xl" />
+        {/* Lower depth wash */}
+        <div className="absolute -bottom-40 right-1/4 w-96 h-96 rounded-full bg-[var(--color-transfer)] opacity-[0.04] blur-3xl" />
+        {/* Subtle geometric financial orbit grid */}
+        <svg className="absolute inset-0 w-full h-full opacity-[0.03]" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <pattern id="atm-grid" width="48" height="48" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1" fill="currentColor" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#atm-grid)" />
+        </svg>
       </div>
 
       {/* Top Header */}

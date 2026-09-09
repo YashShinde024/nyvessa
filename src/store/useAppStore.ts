@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   userName: '',
   userBio: '',
   userAvatar: '',
-  primaryAccountId: 'acc_primary_bank',
+  primaryAccountId: '',
   startingBalance: undefined,
   monthlyIncome: 0,
   monthlyBudget: 0,
@@ -118,7 +118,12 @@ export const useAppStore = create<AppState>((set, get) => {
       delete sanitized.pinHash;
 
       setActiveCurrency(updated.currency);
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(sanitized));
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(sanitized));
+      } catch (err) {
+        // Storage full/blocked: keep in-memory state, surface via console.
+        console.warn('[Nyvessa] Settings persist failed:', err);
+      }
       set({ settings: updated });
 
       // Always apply theme

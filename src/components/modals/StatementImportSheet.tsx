@@ -62,7 +62,7 @@ export const StatementImportSheet: React.FC<StatementImportSheetProps> = ({
   const [selectedSheet, setSelectedSheet] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilterTab, setActiveFilterTab] = useState<FilterTab>('all');
-  const [selectedAccountId, setSelectedAccountId] = useState(accounts[0]?.id || 'acc_primary_bank');
+  const [selectedAccountId, setSelectedAccountId] = useState(accounts[0]?.id || '');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Column Mapping State

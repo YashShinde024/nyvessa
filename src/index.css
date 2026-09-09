@@ -197,6 +197,43 @@
   transform: scale(0.985);
 }
 
+/* Flutter-level Tactile Dynamics (InkWell & Material 3 spring gestures) */
+.flutter-ink {
+  position: relative;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.flutter-ink::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, var(--text-primary) 0%, transparent 70%);
+  opacity: 0;
+  transform: scale(0.85);
+  pointer-events: none;
+  transition: opacity 0.25s cubic-bezier(0.2, 0, 0, 1), transform 0.25s cubic-bezier(0.2, 0, 0, 1);
+}
+.flutter-ink:active::after {
+  opacity: 0.08;
+  transform: scale(1.05);
+  transition-duration: 0.08s;
+}
+
+.flutter-pressable {
+  transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+.flutter-pressable:active {
+  transform: scale(0.965);
+}
+
+.flutter-card {
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+.flutter-card:active {
+  transform: scale(0.985);
+}
+
 /* ==========================================================================
    VISUAL REFRESH — SIGNATURE ACCENT SYSTEM
    ========================================================================== */
@@ -411,13 +448,24 @@ body {
   .nyvessa-pop { animation: none; }
 }
 
-/* Indeterminate progress slide (transform only) */
-@keyframes nyvessa-indeterminate {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(320%); }
+/* Laser scanning sweep for capture screen */
+@keyframes nyvessa-scan-laser {
+  0% { transform: translateY(-100%); opacity: 0; }
+  15% { opacity: 0.9; }
+  85% { opacity: 0.9; }
+  100% { transform: translateY(180%); opacity: 0; }
 }
-.nyvessa-indeterminate {
-  animation: nyvessa-indeterminate 1.2s var(--ease-out) infinite;
+.nyvessa-scan-sweep {
+  animation: nyvessa-scan-laser 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Subtle glowing pulse for dominant actions */
+@keyframes nyvessa-glow-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(0, 143, 122, 0); }
+  50% { box-shadow: 0 0 20px 4px var(--color-accent-muted); }
+}
+.nyvessa-pulse-glow {
+  animation: nyvessa-glow-pulse 3s ease-in-out infinite;
 }
 
 /* ==========================================================================

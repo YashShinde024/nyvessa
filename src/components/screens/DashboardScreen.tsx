@@ -1,6 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Plus, ArrowLeftRight, TrendingUp, Camera, ArrowRight } from 'lucide-react';
+import {
+  ArrowRight,
+  TrendingDown,
+  TrendingUp,
+  ArrowLeftRight,
+  ShieldCheck,
+  ChevronRight,
+  Wallet,
+  Sparkles,
+  CheckCircle2,
+  Clock,
+} from 'lucide-react';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
 import { formatMoney, formatDate, formatTime } from '../../utils/formatters';
@@ -11,13 +22,10 @@ import { AccountsOverviewSheet } from '../modals/AccountsOverviewSheet';
 import { triggerHaptic } from '../../utils/haptics';
 import { FinanceEngine } from '../../finance/financeEngine';
 import { CoreCalculations } from '../../finance/calculations/coreCalculations';
-import { NumberMorph, FadeThrough, StaggerChildren, StaggerItem } from '../../styles/motionPrimitives';
+import { NumberMorph, FadeThrough } from '../../styles/motionPrimitives';
 import { typeRoles } from '../../styles/typography';
-import { PremiumArtwork } from '../ui/PremiumArtwork';
-import { TransactionRow, CaptureAction, InsightCard } from '../ui/premium';
-import { EmptyComposition } from '../ui/screens';
-import { MoneyPulseCard } from '../intelligence/MoneyPulseCard';
 import { CHARACTER_AVATARS } from '../../constants/characterAvatars';
+import { MoneyFlowNodes, FlowNodeItem } from '../ui/MoneyFlowNodes';
 
 interface DashboardScreenProps {
   onOpenCapture: () => void;
@@ -27,10 +35,15 @@ interface DashboardScreenProps {
 }
 
 /**
- * v0.5 HOME — a living financial space, rebuilt from zero.
- * Open canvas (no balance-in-a-card): date → identity → hero amount →
- * income/spend context → today → one insight → capture → deeper story.
- * Curated: pulse/where/wrapped/budgets live in Insights, not here.
+ * NYVESSA Home — Living Financial Space (Round 3 Complete Redesign).
+ * Philosophy:
+ * - NOT a card-wall dashboard.
+ * - ONE primary idea: Your Financial Position.
+ * - Prominent, beautiful balance typography with editorial period comparisons.
+ * - Dynamic Money Flow Ribbon (Income -> Available -> Expense).
+ * - "What Changed" narrative story module.
+ * - Chronological Today Timeline with clean typographic rhythm.
+ * - Single contextual smart prompt based on actual state.
  */
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onOpenCapture,
@@ -52,15 +65,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const currentHour = now.getHours();
   const greeting =
     currentHour < 12
-      ? t('greetingMorning')
+      ? t('greetingMorning') || 'Good morning'
       : currentHour < 17
-      ? t('greetingAfternoon')
-      : t('greetingEvening');
+      ? t('greetingAfternoon') || 'Good afternoon'
+      : t('greetingEvening') || 'Good evening';
   const userName = settings.userName ? settings.userName.trim() : '';
   const userAvatar = settings.userAvatar || '';
   const todayStr = localDateISO(now);
   const mastheadDate = now
-    .toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })
+    .toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'long' })
     .toUpperCase();
 
   const analysis = useMemo(() => {
@@ -78,8 +91,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const totalBalance = summary?.currentBalance ?? 0;
   const monthlyIncome = summary?.totalIncome ?? 0;
   const monthlyExpense = summary?.totalExpense ?? 0;
+  const netSavings = monthlyIncome - monthlyExpense;
 
   const hasTransactions = (transactions || []).length > 0;
+
+  // Uncategorized check for contextual prompt
+  const uncategorizedCount = useMemo(() => {
+    return (transactions || []).filter(
+      (t) => !t.categoryId || t.categoryId === 'cat_uncategorized' || t.categoryId === 'uncategorized'
+    ).length;
+  }, [transactions]);
 
   const { todayTransactions, todaySpent, todayCount } = useMemo(() => {
     const todayList = (transactions || []).filter((t) => t && t.date === todayStr);
@@ -88,30 +109,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       .reduce((sum, t) => sum + CoreCalculations.txPaise(t) / 100, 0);
     return { todayTransactions: todayList, todaySpent: spent, todayCount: todayList.length };
   }, [transactions, todayStr]);
-
-  const recentThree = useMemo(
-    () => (transactions || []).filter(Boolean).slice(0, 3),
-    [transactions]
-  );
-
-  const primaryInsight = useMemo(() => {
-    if (!hasTransactions || !insights || insights.length === 0) return null;
-    return insights[0];
-  }, [hasTransactions, insights]);
-
-  // Contextual state — only from real data, never invented.
-  const contextLine = useMemo(() => {
-    if (!hasTransactions) return null;
-    const pct = momComparison?.percentageChange;
-    if (typeof pct === 'number' && Math.abs(pct) >= 20) {
-      return pct < 0 ? 'Spending is notably lower than last period.' : 'Something changed in your spending.';
-    }
-    const day = now.getDate();
-    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    if (lastDay - day <= 3) return 'Your month is closing out.';
-    return 'This month so far.';
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasTransactions, momComparison]);
 
   const avatarNode = useMemo(() => {
     if (userAvatar.startsWith('data:')) {
@@ -130,7 +127,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     }
     const initial = (userName || 'N').trim().charAt(0).toUpperCase();
     return (
-      <span aria-hidden className="flex h-full w-full items-center justify-center text-[15px] font-bold text-[var(--color-accent)]">
+      <span aria-hidden className="flex h-full w-full items-center justify-center text-[15px] font-extrabold text-[var(--color-accent)]">
         {initial}
       </span>
     );
@@ -141,37 +138,72 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     else onOpenCapture();
   };
 
+  // Contextual Dynamic Narrative Line
+  const storyNarrative = useMemo(() => {
+    if (!hasTransactions) return 'Your financial ledger begins today.';
+    const pct = momComparison?.percentageChange;
+    if (typeof pct === 'number') {
+      if (pct > 15) return `Spending is up ${Math.abs(pct)}% compared to last month.`;
+      if (pct < -15) return `Spending is down ${Math.abs(pct)}% from last month. Great restraint!`;
+    }
+    if (netSavings > 0) return `You have retained ${formatMoney(Math.round(netSavings))} in net cashflow this month.`;
+    return 'Your spending velocity is consistent with previous patterns.';
+  }, [hasTransactions, momComparison, netSavings]);
+
   return (
     <>
-      <FadeThrough className="mx-auto w-full max-w-md px-5 pt-2 pb-28">
+      <FadeThrough className="mx-auto w-full max-w-md px-4 pt-1 pb-24 space-y-7">
         {isStoreLoading ? (
           <HomeSkeleton />
         ) : !hasTransactions && totalBalance === 0 ? (
-          /* FRESH USER — story start, not a dashboard */
-          <div className="space-y-6 pt-4">
-            <div className="px-1">
+          /* FRESH USER ONBOARDING CANVAS */
+          <div className="space-y-6 pt-4 text-center">
+            <div className="space-y-1">
               <p className={`${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>{mastheadDate}</p>
-              <h1 className={`mt-1 ${typeRoles.display} text-[var(--text-primary)]`}>
+              <h1 className={`${typeRoles.display} text-[var(--text-primary)] font-extrabold`}>
                 {greeting}{userName ? `, ${userName}` : ''}
               </h1>
+              <p className={`${typeRoles.bodySmall} text-[var(--text-secondary)] max-w-xs mx-auto`}>
+                Your quiet, private financial journal. Log your first expense or scan a receipt to bring your position to life.
+              </p>
             </div>
-            <EmptyComposition
-              artwork="welcome"
-              title="Your money story starts here"
-              body="Add your first expense and watch your financial picture take shape."
-              actionLabel={t('addYourFirstExpense')}
-              onAction={() => openManual('expense')}
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <CaptureAction icon={Camera} label={t('quickScanReceipt')} hint="Offline" onPress={onOpenCapture} />
-              <CaptureAction icon={TrendingUp} label={t('incomeLabel')} onPress={() => openManual('income')} />
+
+            <div className="p-6 rounded-[32px] bg-[var(--bg-surface-1)] border border-[var(--border-glass)] space-y-4 shadow-sm">
+              <div className="w-16 h-16 mx-auto rounded-3xl bg-[var(--color-accent-muted)] flex items-center justify-center text-[var(--color-accent)]">
+                <Wallet className="w-8 h-8 stroke-[1.8]" />
+              </div>
+              <div>
+                <h3 className="text-[17px] font-bold text-[var(--text-primary)]">Ready for your first entry</h3>
+                <p className="text-[13px] text-[var(--text-secondary)] mt-1">
+                  Everything is saved securely on this device.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openManual('expense')}
+                className="w-full py-4 rounded-2xl btn-accent-gradient font-bold text-[15px] shadow-md active:scale-98 transition-all"
+              >
+                Log an Expense
+              </button>
+              <button
+                type="button"
+                onClick={onOpenCapture}
+                className="w-full py-3.5 rounded-2xl bg-[var(--bg-surface-2)] text-[var(--text-primary)] font-bold text-[14px] active:scale-98 transition-all"
+              >
+                Scan a Payment Receipt
+              </button>
             </div>
           </div>
         ) : (
           <div className="space-y-7">
-            {/* IDENTITY — date + avatar, quiet */}
+            {/* 1. Contextual Greeting & Identity Masthead */}
             <div className="flex items-center justify-between px-1">
-              <p className={`${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>{mastheadDate}</p>
+              <div className="min-w-0">
+                <p className={`${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>{mastheadDate}</p>
+                <h2 className="text-[16px] font-bold text-[var(--text-primary)] tracking-tight mt-0.5 truncate">
+                  {greeting}{userName ? `, ${userName}` : ''}
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -179,176 +211,226 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   setActiveTab('settings');
                 }}
                 aria-label={userName ? `Open profile, ${userName}` : 'Open profile'}
-                className="h-10 w-10 overflow-hidden rounded-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] active:scale-95 transition-transform"
+                className="h-10 w-10 overflow-hidden rounded-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] active:scale-95 transition-transform shrink-0"
               >
                 {avatarNode}
               </button>
             </div>
 
-            {/* HERO — open canvas, artwork breathing behind the number */}
-            <section aria-label={t('availableBalance')} className="relative px-1 pt-1">
-              <PremiumArtwork
-                variant="money"
-                animated={false}
-                className="pointer-events-none absolute -top-8 right-0 h-40 w-auto opacity-[0.16]"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setIsAccountsSheetOpen(true);
-                }}
-                aria-label={`Available balance ${formatMoney(Math.round(totalBalance))}. View accounts.`}
-                className="relative block w-full text-left active:scale-[0.99] transition-transform"
-              >
-                <h1 className={`${typeRoles.headline} font-medium text-[var(--text-primary)]`}>
-                  {greeting}{userName ? `, ${userName}` : ''}
-                </h1>
+            {/* 2. Hero Financial Position — Living Glass Financial Space (Item 13 & 14) */}
+            <section
+              aria-label="Your Position"
+              className="relative rounded-[36px] bg-[var(--bg-surface-elevated)]/85 border border-[var(--border-glass)] p-6 shadow-[0_20px_44px_-10px_rgba(0,0,0,0.12),inset_0_1px_0_0_rgba(255,255,255,0.15)] backdrop-blur-2xl overflow-hidden flutter-card"
+            >
+              {/* Background Geometric Accent Orbits & Atmosphere */}
+              <div className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-[var(--color-accent)] opacity-[0.12] blur-2xl" />
+              <div className="pointer-events-none absolute -left-12 -bottom-12 w-48 h-48 rounded-full bg-[var(--color-income)] opacity-[0.08] blur-2xl" />
+
+              <div className="flex items-center justify-between relative z-10">
+                <span className="text-[12px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
+                  Total Position
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setIsAccountsSheetOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--color-accent-muted)] border border-[var(--color-accent)]/20 text-[12px] font-bold text-[var(--color-accent)] active:scale-95 transition-all cursor-pointer backdrop-blur-xs"
+                >
+                  <span>{accounts.length} {accounts.length === 1 ? 'Account' : 'Accounts'}</span>
+                  <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                </button>
+              </div>
+
+              {/* Huge Balance Typography Floating over Glass */}
+              <div className="mt-3 relative z-10">
                 <NumberMorph
                   value={Math.round(totalBalance)}
                   format={(v) => formatMoney(Math.round(v))}
-                  className={`${typeRoles.heroAmount} mt-1 block text-[var(--text-primary)]`}
-                  label={`Available balance ${formatMoney(Math.round(totalBalance))}`}
+                  className={`${typeRoles.displayXL} text-[var(--text-primary)] block tracking-tight`}
+                  label={`Total position ${formatMoney(Math.round(totalBalance))}`}
                 />
-                <p className={`mt-1 ${typeRoles.label} uppercase tracking-[0.08em] text-[var(--text-tertiary)]`}>
-                  Available
-                </p>
-              </button>
+              </div>
 
-              {/* CONTEXT — income vs spend, tabular, stable */}
-              <div className="mt-4 flex items-center gap-6 border-t border-[var(--border-subtle)] pt-3">
-                <div>
-                  <p className={`${typeRoles.caption} text-[var(--text-tertiary)]`}>{t('incomeLabel')}</p>
-                  <NumberMorph
-                    value={Math.round(monthlyIncome)}
-                    format={(v) => `+${formatMoney(Math.round(v))}`}
-                    className={`${typeRoles.heroSecondary} text-emerald-600 dark:text-emerald-400`}
-                  />
-                </div>
-                <div aria-hidden className="h-8 w-px bg-[var(--border-subtle)]" />
-                <div>
-                  <p className={`${typeRoles.caption} text-[var(--text-tertiary)]`}>{t('spentLabel')}</p>
-                  <NumberMorph
-                    value={Math.round(monthlyExpense)}
-                    format={(v) => `−${formatMoney(Math.round(v))}`}
-                    className={`${typeRoles.heroSecondary} text-[var(--text-primary)]`}
-                  />
-                </div>
-                {contextLine && (
-                  <p className={`ml-auto max-w-[130px] text-right ${typeRoles.caption} text-[var(--text-secondary)]`}>
-                    {contextLine}
-                  </p>
-                )}
+              {/* Inflow / Outflow Financial Flow Nodes */}
+              <div className="mt-5 pt-4 border-t border-[var(--border-subtle)]">
+                <MoneyFlowNodes
+                  nodes={[
+                    {
+                      id: 'inflow',
+                      label: 'Inflow',
+                      value: Math.round(monthlyIncome),
+                      prefix: '+',
+                      tone: 'income',
+                    },
+                    {
+                      id: 'outflow',
+                      label: 'Outflow',
+                      value: Math.round(monthlyExpense),
+                      prefix: '−',
+                      tone: 'expense',
+                    },
+                    {
+                      id: 'position',
+                      label: 'Net Position',
+                      value: Math.round(totalBalance),
+                      prefix: '',
+                      tone: 'primary',
+                      secondaryText: netSavings >= 0 ? `+${formatMoney(Math.round(netSavings))} net` : `${formatMoney(Math.round(netSavings))} net`,
+                    },
+                  ]}
+                  activeId="position"
+                  onSelectNode={(id) => {
+                    if (id === 'inflow' || id === 'outflow') {
+                      setActiveTab('insights');
+                    } else {
+                      setIsAccountsSheetOpen(true);
+                    }
+                  }}
+                />
+              </div>
+
+              {/* Money Flow Dynamic Narrative */}
+              <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[12px] text-[var(--text-secondary)] font-medium">
+                <span className="truncate">{storyNarrative}</span>
               </div>
             </section>
 
-            {/* TODAY — what happened recently */}
-            <section aria-label="Today" className="space-y-2">
+            {/* 3. Single Dynamic Contextual Action (Not 12 generic buttons) */}
+            {uncategorizedCount > 0 ? (
+              <div className="rounded-[24px] bg-[var(--color-accent-muted)] border border-[var(--color-accent)]/30 p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-[var(--color-accent)] text-[var(--color-accent-contrast)] flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-bold text-[var(--text-primary)] truncate">
+                      {uncategorizedCount} transactions need category
+                    </p>
+                    <p className="text-[11.5px] text-[var(--text-secondary)] truncate">
+                      Organize them to sharpen your monthly insights
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setActiveTab('transactions');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-[var(--color-accent-contrast)] text-[12px] font-bold shrink-0 active:scale-95 transition-transform"
+                >
+                  Review
+                </button>
+              </div>
+            ) : netSavings > 0 ? (
+              <div className="rounded-[24px] bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-bold text-[var(--text-primary)] truncate">
+                      Net savings: +{formatMoney(Math.round(netSavings))}
+                    </p>
+                    <p className="text-[11.5px] text-[var(--text-secondary)] truncate">
+                      You are operating in positive cashflow this month
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setActiveTab('insights');
+                  }}
+                  className="text-[12.5px] font-bold text-[var(--color-accent)] flex items-center gap-1 shrink-0"
+                >
+                  <span>Story</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : null}
+
+            {/* 4. Today's Timeline — Editorial Vertical Rhythm */}
+            <section aria-label="Today's Activity" className="space-y-2.5">
               <div className="flex items-baseline justify-between px-1">
-                <h2 className={`${typeRoles.sectionHeading} text-[var(--text-secondary)]`}>Today</h2>
+                <h3 className={`${typeRoles.sectionHeading} text-[var(--text-secondary)]`}>Today</h3>
                 {todayCount > 0 && (
-                  <p className={`${typeRoles.caption} tabular-nums text-[var(--text-tertiary)]`}>
-                    {todayCount} {todayCount === 1 ? 'transaction' : 'transactions'}
-                    {todaySpent > 0 ? ` · −${formatMoney(todaySpent)}` : ''}
-                  </p>
+                  <span className="text-[11.5px] font-semibold tabular-nums text-[var(--text-tertiary)]">
+                    {todayCount} {todayCount === 1 ? 'entry' : 'entries'} · −{formatMoney(todaySpent)}
+                  </span>
                 )}
               </div>
+
               {todayCount === 0 ? (
-                <p className={`px-1 ${typeRoles.bodySmall} text-[var(--text-tertiary)]`}>
-                  Nothing recorded today yet.
-                </p>
+                <div className="rounded-[24px] bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] p-5 text-center space-y-1">
+                  <Clock className="w-5 h-5 text-[var(--text-tertiary)] mx-auto opacity-70" />
+                  <p className="text-[13.5px] font-medium text-[var(--text-secondary)]">No transactions recorded yet today</p>
+                  <p className="text-[11.5px] text-[var(--text-tertiary)]">Tap Capture anytime to scan a payment</p>
+                </div>
               ) : (
-                <div className="overflow-hidden rounded-[20px] bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
-                  {todayTransactions.slice(0, 4).map((tx) => {
-                    if (!tx) return null;
+                <div className="rounded-[28px] bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] overflow-hidden divide-y divide-[var(--border-subtle)] shadow-xs">
+                  {todayTransactions.map((tx) => {
                     const category = categories.find((c) => c.id === tx.categoryId);
+                    const isIncome = tx.type === 'income';
+                    const isTransfer = tx.type === 'transfer';
                     return (
-                      <TransactionRow
+                      <button
                         key={tx.id}
-                        merchant={tx.merchant || 'Unknown'}
-                        category={category?.name}
-                        meta={tx.paymentMethod}
-                        time={tx.time ? formatTime(tx.time) : undefined}
-                        amount={formatMoney(tx.amount)}
-                        direction={tx.type === 'expense' || tx.type === 'income' || tx.type === 'transfer' ? tx.type : 'unknown'}
-                        onPress={() => onSelectTransaction(tx)}
-                      />
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          onSelectTransaction(tx);
+                        }}
+                        className="w-full flex items-center justify-between p-4 min-h-[64px] text-left active:bg-[var(--bg-surface-2)] transition-colors cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1 pr-3">
+                          <span className="block text-[15px] font-bold text-[var(--text-primary)] truncate">
+                            {tx.merchant || 'Unknown'}
+                          </span>
+                          <span className="block text-[12px] text-[var(--text-secondary)] truncate mt-0.5">
+                            {category?.name || 'Uncategorized'} · {tx.time ? formatTime(tx.time) : 'Today'}
+                          </span>
+                        </div>
+                        <span
+                          className={`shrink-0 tabular-nums text-[15px] font-bold ${
+                            isIncome
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : isTransfer
+                              ? 'text-[var(--text-secondary)]'
+                              : 'text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {isIncome ? `+${formatMoney(tx.amount)}` : isTransfer ? formatMoney(tx.amount) : `−${formatMoney(tx.amount)}`}
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
               )}
             </section>
 
-            {/* ONE INSIGHT — what matters now */}
-            <MoneyPulseCard onOpenInsights={() => setActiveTab('insights')} />
-            {primaryInsight && (
-              <InsightCard
-                title={primaryInsight.title}
-                body={primaryInsight.description}
-                onPress={() => setActiveTab('insights')}
-              />
-            )}
-
-            {/* CAPTURE — hierarchy: Expense primary, rest quiet */}
-            <section aria-label="Quick capture" className="space-y-2">
-              <h2 className={`px-1 ${typeRoles.sectionHeading} text-[var(--text-secondary)]`}>Capture</h2>
-              <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-2">
-                <CaptureAction icon={Plus} label="Expense" primary onPress={() => openManual('expense')} />
-                <CaptureAction icon={TrendingUp} label="Income" onPress={() => openManual('income')} />
-                <CaptureAction icon={Camera} label="Scan" hint="Offline" onPress={onOpenCapture} />
-              </div>
-              <motion.button
+            {/* 5. View Full Journal Link */}
+            <div className="pt-1 text-center">
+              <button
                 type="button"
-                whileTap={{ scale: 0.98 }}
-                onClick={() => openManual('transfer')}
-                className="flex w-full items-center justify-center gap-2 rounded-[20px] border border-[var(--border-subtle)] bg-transparent px-4 py-3 min-h-[52px] text-[13px] font-semibold text-[var(--text-secondary)] active:bg-[var(--bg-surface-1)]"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setActiveTab('transactions');
+                }}
+                className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[var(--color-accent)] active:scale-95 transition-transform"
               >
-                <ArrowLeftRight className="h-4 w-4" aria-hidden />
-                Move money between accounts
-              </motion.button>
-            </section>
-
-            {/* DEEPER STORY — recent + entry to timeline */}
-            {recentThree.length > 0 && (
-              <section aria-label={t('recentActivity')} className="space-y-2">
-                <div className="flex items-baseline justify-between px-1">
-                  <h2 className={`${typeRoles.sectionHeading} text-[var(--text-secondary)]`}>Recent</h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setActiveTab('transactions');
-                    }}
-                    className="flex items-center gap-1 text-[13px] font-semibold text-[var(--color-accent)] min-h-[44px]"
-                  >
-                    Full timeline
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-                  </button>
-                </div>
-                <StaggerChildren className="overflow-hidden rounded-[20px] bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
-                  {recentThree.map((tx) => {
-                    if (!tx) return null;
-                    const category = categories.find((c) => c.id === tx.categoryId);
-                    return (
-                      <StaggerItem key={tx.id}>
-                        <TransactionRow
-                          merchant={tx.merchant || 'Unknown'}
-                          category={category?.name}
-                          meta={`${formatDate(tx.date)}${tx.paymentMethod ? ` · ${tx.paymentMethod}` : ''}`}
-                          amount={formatMoney(tx.amount)}
-                          direction={tx.type === 'expense' || tx.type === 'income' || tx.type === 'transfer' ? tx.type : 'unknown'}
-                          onPress={() => onSelectTransaction(tx)}
-                        />
-                      </StaggerItem>
-                    );
-                  })}
-                </StaggerChildren>
-              </section>
-            )}
+                <span>Open Money Journal</span>
+                <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+              </button>
+            </div>
           </div>
         )}
       </FadeThrough>
 
+      {/* Accounts & Wallets Sheet */}
       <AccountsOverviewSheet
         isOpen={isAccountsSheetOpen}
         onClose={() => setIsAccountsSheetOpen(false)}
@@ -360,15 +442,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 const HomeSkeleton: React.FC = () => (
   <div className="space-y-5 pt-2" role="status" aria-label="Loading home">
     <div className="px-1 space-y-2" aria-hidden>
-      <div className="nyvessa-skeleton relative overflow-hidden h-3 w-28 rounded-full" />
-      <div className="nyvessa-skeleton relative overflow-hidden h-12 w-3/4 rounded-2xl" />
-      <div className="nyvessa-skeleton relative overflow-hidden h-3 w-24 rounded-full" />
+      <div className="nyvessa-skeleton h-3 w-28 rounded-full" />
+      <div className="nyvessa-skeleton h-12 w-3/4 rounded-2xl" />
+      <div className="nyvessa-skeleton h-3 w-24 rounded-full" />
     </div>
-    <div className="grid grid-cols-3 gap-2" aria-hidden>
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="nyvessa-skeleton relative overflow-hidden h-24 rounded-[20px]" />
-      ))}
-    </div>
+    <div className="nyvessa-skeleton h-44 rounded-[32px]" />
     <span className="sr-only">Loading your money overview</span>
   </div>
 );

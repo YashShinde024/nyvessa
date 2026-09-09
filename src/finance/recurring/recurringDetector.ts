@@ -211,8 +211,10 @@ export class RecurringDetector {
    * Calculates the next expected date by adding interval days to last date.
    */
   private static calculateNextDate(lastDateStr: string, intervalDays: number): string {
-    const last = new Date(lastDateStr);
-    const next = new Date(last.getTime() + intervalDays * 24 * 60 * 60 * 1000);
+    // Local-calendar arithmetic. BAN new Date("YYYY-MM-DD") (UTC shift).
+    const last = parseLocalDate(lastDateStr);
+    if (!last) return lastDateStr;
+    const next = new Date(last.getFullYear(), last.getMonth(), last.getDate() + intervalDays);
     return formatDateISO(next);
   }
 

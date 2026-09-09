@@ -67,3 +67,34 @@ export function daysBetweenLocalDates(a: string, b: string): number | null {
 export function isISODate(s: unknown): s is string {
   return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 }
+
+/** Validate local HH:mm or HH:mm:ss. Returns normalized HH:mm or null. */
+export function parseLocalTime(t: unknown): string | null {
+  if (typeof t !== 'string') return null;
+  const m = t.trim().match(/^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
+  if (!m) return null;
+  const hh = m[1].padStart(2, '0');
+  return m[3] !== undefined ? `${hh}:${m[2]}:${m[3]}` : `${hh}:${m[2]}`;
+}
+
+export function isValidLocalDate(iso: unknown): boolean {
+  return parseLocalDate(iso as string) !== null;
+}
+
+export function formatLocalDate(iso: string): string {
+  return parseLocalDate(iso)?.toLocaleDateString() ?? iso;
+}
+
+/** [start, end] of the local month containing iso or now. */
+export function monthRangeLocal(iso?: string): { start: string; end: string } {
+  const base = (iso && parseLocalDate(iso)) || new Date();
+  const y = base.getFullYear();
+  const m = base.getMonth();
+  const start = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  const last = new Date(y, m + 1, 0).getDate();
+  return { start, end: `${y}-${String(m + 1).padStart(2, '0')}-${String(last).padStart(2, '0')}` };
+}
+
+export function yearMonthLocal(d: Date = new Date()): string {
+  return localDateISO(d).substring(0, 7);
+}

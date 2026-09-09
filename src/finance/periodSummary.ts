@@ -226,7 +226,7 @@ export function summarizePeriod(
       txCount: m.txCount,
     })),
     largestTransaction: largest,
-    savingsRate: incomePaise > 0 ? Math.max(0, netFlowPaise / incomePaise) : null,
+    savingsRate: incomePaise > 0 ? netFlowPaise / incomePaise : null,
     dailyAvgSpending: summary.dailyAvgSpending,
   };
 }

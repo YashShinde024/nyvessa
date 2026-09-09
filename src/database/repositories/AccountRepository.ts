@@ -17,7 +17,9 @@ interface SQLiteAccountRow {
 }
 
 function mapRowToAccount(row: SQLiteAccountRow, derivedBalancePaise?: number): Account {
-  const balancePaise = derivedBalancePaise !== undefined ? derivedBalancePaise : (row.balance_paise || 0);
+  // balance_paise column is a legacy write-only cache. Ledger-derived value
+  // always wins; raw column is never trusted as authoritative state.
+  const balancePaise = derivedBalancePaise !== undefined ? derivedBalancePaise : (row.initial_balance_paise || 0);
 
   return {
     id: row.id,
@@ -48,14 +50,36 @@ export class AccountRepository {
     sql += ` ORDER BY created_at ASC`;
 
     const rows = await SQLiteEngine.query<SQLiteAccountRow>(sql);
-    const accounts: Account[] = [];
+    if (rows.length === 0) return [];
 
-    for (const row of rows) {
-      const derivedPaise = await this.deriveAccountBalancePaise(row.id, row.initial_balance_paise || 0);
-      accounts.push(mapRowToAccount(row, derivedPaise));
+    // Single aggregated ledger pass — replaces N×4 per-account SUM queries.
+    const ids = rows.map((r) => r.id);
+    const placeholders = ids.map(() => '?').join(',');
+    const legs = await SQLiteEngine.query<{ account_id: string; to_account_id: string | null; type: string; total: number }>(
+      `SELECT account_id, to_account_id, type, COALESCE(SUM(amount_paise),0) as total
+       FROM transactions
+       WHERE account_id IN (${placeholders}) OR to_account_id IN (${placeholders})
+       GROUP BY account_id, to_account_id, type`,
+      [...ids, ...ids]
+    );
+    const byAccount = new Map<string, number>();
+    for (const row of rows) byAccount.set(row.id, row.initial_balance_paise || 0);
+    for (const leg of legs) {
+      const p = leg.total || 0;
+      if (leg.type === 'income' && leg.account_id && byAccount.has(leg.account_id)) {
+        byAccount.set(leg.account_id, (byAccount.get(leg.account_id) || 0) + p);
+      } else if (leg.type === 'expense' && leg.account_id && byAccount.has(leg.account_id)) {
+        byAccount.set(leg.account_id, (byAccount.get(leg.account_id) || 0) - p);
+      } else if (leg.type === 'transfer') {
+        if (leg.account_id && byAccount.has(leg.account_id)) {
+          byAccount.set(leg.account_id, (byAccount.get(leg.account_id) || 0) - p);
+        }
+        if (leg.to_account_id && byAccount.has(leg.to_account_id)) {
+          byAccount.set(leg.to_account_id, (byAccount.get(leg.to_account_id) || 0) + p);
+        }
+      }
     }
-
-    return accounts;
+    return rows.map((row) => mapRowToAccount(row, byAccount.get(row.id) ?? row.initial_balance_paise ?? 0));
   }
 
   /**
@@ -120,7 +144,13 @@ export class AccountRepository {
   ): Promise<Account> {
     const now = Date.now();
     const id = input.id || `acc_${now}_${Math.random().toString(36).substring(2, 6)}`;
-    const initialPaise = toPaise(input.initialBalance || input.balance || 0);
+    const rawInitial = input.initialBalance ?? input.balance ?? 0;
+    if (!Number.isFinite(rawInitial)) throw new Error('Initial balance must be a finite number');
+    const initialPaise = toPaise(rawInitial);
+    if (!Number.isFinite(initialPaise) || initialPaise < 0) {
+      throw new Error('Initial balance must be zero or positive');
+    }
+    if (!input.name || !input.name.trim()) throw new Error('Account name is required');
 
     const sql = `
       INSERT INTO accounts (
@@ -180,8 +210,13 @@ export class AccountRepository {
       params.push(updates.bankName || null);
     }
     if (updates.initialBalance !== undefined) {
+      // Changing the starting balance rewrites historical reconstruction.
+      // Callers must surface an explicit "Change starting balance" warning.
+      if (!Number.isFinite(updates.initialBalance)) throw new Error('Initial balance must be a finite number');
+      const p = toPaise(updates.initialBalance);
+      if (!Number.isFinite(p) || p < 0) throw new Error('Initial balance must be zero or positive');
       fields.push(`initial_balance_paise = ?`);
-      params.push(toPaise(updates.initialBalance));
+      params.push(p);
     }
     if (updates.currency !== undefined) {
       fields.push(`currency = ?`);

@@ -63,7 +63,8 @@ const BUILTIN_CATEGORY_RULES: Array<{
 export async function suggestCategoryForMerchant(merchant: string): Promise<CategorySuggestion> {
   const normMerchant = merchant.toLowerCase().trim();
   if (!normMerchant) {
-    return { categoryId: 'cat_food', confidence: 0.5 };
+    // Unknown merchant stays uncategorized — never default to Food.
+    return { categoryId: '', confidence: 0 };
   }
 
   // 1. Check SQLite user-learned rules (lazy import keeps the parser layer
@@ -94,10 +95,10 @@ export async function suggestCategoryForMerchant(merchant: string): Promise<Cate
     }
   }
 
-  // Default fallback
+  // No evidence: leave uncategorized for the user to confirm.
   return {
-    categoryId: 'cat_food',
-    confidence: 0.4,
+    categoryId: '',
+    confidence: 0,
   };
 }
 
@@ -110,7 +111,7 @@ export function suggestCategoryForTransaction(params?: {
   type?: 'expense' | 'income' | 'transfer';
 }): { categoryId: string; subcategoryId?: string; categoryName?: string; confidence: number } {
   if (!params) {
-    return { categoryId: 'cat_food', confidence: 0.4 };
+    return { categoryId: '', confidence: 0 };
   }
 
   const combined = `${params.merchant || ''} ${params.rawText || ''}`.toLowerCase();
@@ -143,8 +144,8 @@ export function suggestCategoryForTransaction(params?: {
   }
 
   return {
-    categoryId: 'cat_food',
-    confidence: 0.5,
+    categoryId: '',
+    confidence: 0,
   };
 }
 

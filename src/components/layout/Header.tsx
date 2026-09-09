@@ -27,18 +27,20 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onLockClick }) 
   return (
     <header
       id="app-main-header"
-      className="sticky top-0 z-30 w-full bg-[var(--bg-canvas)] px-5 pb-2.5"
-      style={{ paddingTop: 'max(12px, var(--safe-top))' }}
+      className="sticky top-0 z-30 w-full px-4 pb-2"
+      style={{ paddingTop: 'max(10px, var(--safe-top))' }}
     >
-      <div className="max-w-md mx-auto flex items-center justify-between">
+      <div className="max-w-md mx-auto px-4 py-2.5 rounded-[24px] bg-[var(--bg-surface-elevated)]/80 border border-[var(--border-glass)] backdrop-blur-xl shadow-[0_8px_24px_-6px_rgba(0,0,0,0.08),inset_0_1px_0_0_rgba(255,255,255,0.12)] flex items-center justify-between">
         <div className="flex items-center gap-2.5 min-w-0">
-          <img id="brand-logo-badge" src="/brand/nyvessa-icon.png" alt="" aria-hidden className="w-7 h-7 rounded-[10px] object-cover shrink-0" />
+          <div className="p-0.5 rounded-[12px] bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] shadow-xs shrink-0">
+            <img id="brand-logo-badge" src="/brand/nyvessa-icon.png" alt="Nyvessa" className="w-7 h-7 rounded-[10px] object-cover" />
+          </div>
           <div className="min-w-0">
-            <span id="header-screen-title" className="block truncate text-[15px] font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+            <span id="header-screen-title" className="block truncate text-[14.5px] font-extrabold tracking-tight text-[var(--text-primary)] leading-tight">
               {title}
             </span>
             {subtitle && (
-              <span className="block truncate text-[11px] text-[var(--text-tertiary)] leading-tight mt-px">
+              <span className="block truncate text-[10.5px] font-medium text-[var(--text-tertiary)] leading-tight mt-0.5">
                 {subtitle}
               </span>
             )}

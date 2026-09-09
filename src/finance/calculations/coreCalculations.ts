@@ -64,7 +64,17 @@ export class CoreCalculations {
     const totalExpense = toRupees(totalExpensePaise);
     const totalTransfers = toRupees(totalTransfersPaise);
     const netCashFlow = toRupees(totalIncomePaise - totalExpensePaise);
-    const currentBalance = (accounts || []).reduce((sum, acc) => sum + (acc?.balance || 0), 0);
+    // Authoritative net-worth: integer paise only. Never sum float balances.
+    const currentBalance = toRupees(
+      (accounts || []).reduce(
+        (sum, acc) =>
+          sum +
+          (typeof acc?.balancePaise === 'number' && Number.isFinite(acc.balancePaise)
+            ? Math.round(acc.balancePaise)
+            : toPaise(acc?.balance || 0)),
+        0
+      )
+    );
 
     const daysElapsed = getDaysElapsedInPeriod(periodRange, referenceDate);
     const daysInPeriod = getTotalDaysInPeriod(periodRange);
@@ -230,7 +240,8 @@ export class CoreCalculations {
         percentage: totalExpensePaiseM > 0 ? (methodMap[method].paise / totalExpensePaiseM) * 100 : 0,
         txCount: methodMap[method].count,
       }))
-      .filter((m) => m.amount > 0 || m.method === 'UPI');
+      // Only methods with real volume. Never force a phantom UPI slice.
+      .filter((m) => m.amount > 0);
   }
 
   /**

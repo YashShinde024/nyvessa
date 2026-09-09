@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
+import { motionSprings } from '../../styles/motion';
 import { triggerHaptic } from '../../utils/haptics';
 
 interface SwitchProps {
@@ -44,7 +45,7 @@ export const Switch: React.FC<SwitchProps> = ({
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={label}
+      aria-label={label ?? 'Toggle setting'}
       id={switchId}
       disabled={disabled}
       onClick={handleClick}
@@ -58,12 +59,12 @@ export const Switch: React.FC<SwitchProps> = ({
         } ${
           checked
             ? 'bg-[var(--color-accent)]'
-            : 'bg-slate-300 dark:bg-white/15 hover:bg-slate-400 dark:hover:bg-white/20'
+            : 'bg-[var(--border-strong)] hover:opacity-80'
         }`}
       >
         <motion.span
           layout
-          transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+          transition={motionSprings.switch}
           className={`pointer-events-none inline-block h-4.5 w-4.5 rounded-full shadow-sm ring-0 transition-transform ${
             checked
               ? 'translate-x-5.5 bg-[var(--color-accent-contrast)]'

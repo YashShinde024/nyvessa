@@ -40,11 +40,7 @@ export function formatMoney(amountInRupees: number, includeDecimals = false, cur
 }
 
 export function formatCompactMoney(amountInRupees: number, currencyCode = 'INR'): string {
-  // Compact path delegates to the active-currency compact formatter semantics.
-  // Keep simple here; components needing active-currency compact should import
-  // formatCompactMoney from utils/formatters.
-  void currencyCode;
-  return formatCurrencyAmount(amountInRupees, 'INR', false);
+  return formatCurrencyAmount(amountInRupees, currencyCode, false);
 }
 
 /**

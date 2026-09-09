@@ -1,5 +1,6 @@
 import { Transaction, TransactionFilter, TransactionType } from '../../types';
 import { toPaise, toRupees } from '../../utils/money';
+import { validateTransaction } from '../../domain/transactions/transactionValidator';
 import { SQLiteEngine } from '../sqlite';
 
 interface SQLiteTransactionRow {
@@ -161,21 +162,23 @@ export class TransactionRepository {
     input: Omit<Transaction, 'id' | 'amountPaise' | 'createdAt' | 'updatedAt'> & { id?: string }
   ): Promise<Transaction> {
     const now = Date.now();
-    // Transfer integrity: a transfer must have a distinct destination account.
-    // A null/self destination would debit source with no credit and silently
-    // destroy net-worth conservation (AccountRepository derives both legs).
-    if (input.type === 'transfer') {
-      if (!input.toAccountId || input.toAccountId === input.accountId) {
-        throw new Error('Transfer requires a distinct destination account');
-      }
-    } else if (input.toAccountId) {
-      throw new Error('Only transfers may carry toAccountId');
-    }
-    if (!input.accountId) throw new Error('Transaction requires accountId');
-    const amountPaise = toPaise(input.amount);
-    if (!Number.isFinite(amountPaise) || amountPaise <= 0) {
-      throw new Error('Transaction amount must be positive');
-    }
+    // Canonical validation — single + bulk + updates share these semantics.
+    const v = validateTransaction({
+      amount: input.amount,
+      type: input.type,
+      merchant: input.merchant,
+      categoryId: input.categoryId,
+      accountId: input.accountId,
+      toAccountId: input.toAccountId,
+      paymentMethod: input.paymentMethod,
+      date: input.date,
+      time: input.time,
+      referenceNumber: input.referenceNumber,
+      source: input.source,
+    });
+    if (!v.ok) throw new Error(v.errors[0]);
+    if (!input.merchant || !input.merchant.trim()) throw new Error('Merchant is required.');
+    const amountPaise = v.amountPaise as number;
     const id = input.id || `tx_${now}_${Math.random().toString(36).substring(2, 7)}`;
     const tagsJson = JSON.stringify(input.tags || []);
 
@@ -255,8 +258,25 @@ export class TransactionRepository {
       try {
         for (let i = 0; i < inputs.length; i++) {
           const input = inputs[i];
+          // Bulk import uses the SAME canonical validation as single creation.
+          const v = validateTransaction({
+            amount: input.amount,
+            amountPaise: input.amountPaise,
+            type: input.type,
+            merchant: input.merchant,
+            categoryId: input.categoryId,
+            accountId: input.accountId,
+            toAccountId: input.toAccountId,
+            paymentMethod: input.paymentMethod,
+            date: input.date,
+            time: input.time,
+            referenceNumber: input.referenceNumber,
+            source: input.source,
+          });
+          if (!v.ok) throw new Error(`Row ${i + 1}: ${v.errors[0]}`);
+          if (!input.merchant || !input.merchant.trim()) throw new Error(`Row ${i + 1}: Merchant is required.`);
           const id = input.id || `tx_${now}_${i}_${Math.random().toString(36).substring(2, 6)}`;
-          const amountPaise = input.amountPaise !== undefined ? input.amountPaise : toPaise(input.amount);
+          const amountPaise = v.amountPaise as number;
           const tagsJson = JSON.stringify(input.tags || []);
 
           stmt.run([
@@ -368,17 +388,22 @@ export class TransactionRepository {
     } else if (nextToAccountId) {
       throw new Error('Only transfers may carry toAccountId');
     }
-    if (updates.amount !== undefined) {
-      const p = updates.amountPaise !== undefined ? updates.amountPaise : toPaise(updates.amount);
+    if (updates.amount !== undefined || updates.amountPaise !== undefined) {
+      const p =
+        updates.amountPaise !== undefined
+          ? Math.round(updates.amountPaise)
+          : toPaise(updates.amount as number);
       if (!Number.isFinite(p) || p <= 0) throw new Error('Transaction amount must be positive');
     }
 
     const fields: string[] = [];
     const params: (string | number | null)[] = [];
 
-    if (updates.amount !== undefined) {
+    if (updates.amount !== undefined || updates.amountPaise !== undefined) {
       fields.push(`amount_paise = ?`);
-      params.push(toPaise(updates.amount));
+      params.push(
+        updates.amountPaise !== undefined ? Math.round(updates.amountPaise) : toPaise(updates.amount as number)
+      );
     }
     if (updates.type !== undefined) {
       fields.push(`type = ?`);

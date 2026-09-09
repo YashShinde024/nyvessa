@@ -36,6 +36,7 @@ import {
   StatementFileType,
 } from '../statement/types';
 import { suggestCategoryForTransaction } from '../parser/categorySuggester';
+import { MerchantNormalizer } from '../statement/merchantNormalizer';
 import { localDateISO } from '../../utils/dates';
 import { getNativePlugin } from '../../native/nativeBridge';
 import { Filesystem } from '@capacitor/filesystem';
@@ -137,6 +138,7 @@ function toNormalizedTransaction(
   documentKind: string,
 ): NormalizedStatementTransaction {
   const merchantRes = row.rawDescription;
+  const railEvidence = MerchantNormalizer.normalize(row.rawDescription, row.type as TransactionType);
   const cat = suggestCategoryForTransaction({
     merchant: row.merchant,
     rawText: row.rawDescription,
@@ -163,7 +165,9 @@ function toNormalizedTransaction(
     categoryId: cat.categoryId,
     subcategoryId: cat.subcategoryId,
     categoryName: cat.categoryName,
-    paymentMethod: 'Bank' as PaymentMethod,
+    // Preserve rail evidence from the narration normalizer. Unknown stays
+    // Other — never silently reported as UPI/Bank without evidence.
+    paymentMethod: railEvidence.paymentMethod ?? ('Other' as PaymentMethod),
     duplicateStatus: 'new',
     duplicateScore: 0,
     selected: row.confidence >= 0.45 && !row.issues.includes('balance_mismatch') && row.issues.includes('direction_uncertain') === false,
@@ -286,18 +290,32 @@ export class DocumentScannerService {
           checkCancelled();
           scanned = await scanPdfBytes(bytes, { checkCancelled, onProgress, abortSignal: abort.signal });
         } else {
+          // URI path: filename heuristic first, then pixel analysis via
+          // thumbnail decode (mirrors the Blob path). Dark gallery shares
+          // named IMG_* carry no filename signal — luminance catches them.
           let screenshotMode = looksLikeScreenshot(uri);
-          if (!screenshotMode) {
-            const native = getNativePlugin() as unknown as {
-              inspectUri?: (opts: { uri: string }) => Promise<{ name?: string }>;
-            };
-            if (typeof native?.inspectUri === 'function') {
-              try {
-                const info = await native.inspectUri({ uri });
-                screenshotMode = looksLikeScreenshot(info?.name);
-              } catch {
-                // heuristic only
+          const nativeBridge = getNativePlugin() as unknown as {
+            inspectUri?: (opts: { uri: string }) => Promise<{ name?: string }>;
+            readUriThumbnail?: (opts: { uri: string; maxDim?: number }) => Promise<{ base64?: string }>;
+          };
+          if (typeof nativeBridge?.inspectUri === 'function') {
+            try {
+              const info = await nativeBridge.inspectUri({ uri });
+              if (!screenshotMode) screenshotMode = looksLikeScreenshot(info?.name);
+            } catch {
+              // heuristic only
+            }
+          }
+          if (!screenshotMode && typeof nativeBridge?.readUriThumbnail === 'function') {
+            try {
+              const thumb = await nativeBridge.readUriThumbnail({ uri, maxDim: 512 });
+              if (thumb?.base64) {
+                const blob = await (await fetch(`data:image/jpeg;base64,${thumb.base64}`)).blob();
+                const mode = await analyzeImageMode(blob);
+                screenshotMode = mode.isDarkScreenshot;
               }
+            } catch {
+              // heuristic only — native pipeline re-detects luminance anyway
             }
           }
           const ocr = await ocrDocumentImage({ uri, maxDim: 2048, mode: screenshotMode ? 'screenshot' : 'receipt' }, 0);

@@ -216,12 +216,14 @@ export class BackupService {
       db.run('PRAGMA foreign_keys = OFF;');
 
       await SQLiteEngine.transaction(async () => {
-        // Clear existing tables
+        // Clear only tables present in the backup package. A hand-crafted
+        // package missing budgets/merchant_rules must not wipe those tables.
+        const data = (backupPackage as unknown as { data?: Record<string, unknown> }).data || {};
         db.run('DELETE FROM transactions;');
-        db.run('DELETE FROM budgets;');
-        db.run('DELETE FROM merchant_rules;');
         db.run('DELETE FROM accounts;');
         db.run('DELETE FROM categories;');
+        if (Array.isArray(data.budgets)) db.run('DELETE FROM budgets;');
+        if (Array.isArray(data.merchantRules)) db.run('DELETE FROM merchant_rules;');
 
         // 1. Insert Categories
         if (categories && categories.length > 0) {

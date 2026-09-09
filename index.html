@@ -24,7 +24,7 @@
       // Pre-paint theme: apply stored Aurora/Ivory before first paint so dark
       // users never flash #FAF7F2. Mirrors useAppStore theme resolution.
       try {
-        var raw = localStorage.getItem('nyvessa-app-settings');
+        var raw = localStorage.getItem('nyvessa_settings') || localStorage.getItem('nyvessa-app-settings');
         var theme = null;
         if (raw) {
           var parsed = JSON.parse(raw);

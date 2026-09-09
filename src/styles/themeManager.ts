@@ -53,6 +53,27 @@ export const CURATED_ACCENTS: Record<
     contrastHex: '#083344',
     mutedHex: 'rgba(6, 182, 212, 0.14)',
   },
+  gold: {
+    id: 'gold',
+    name: 'Sovereign Gold',
+    hex: '#EAB308',
+    contrastHex: '#422006',
+    mutedHex: 'rgba(234, 179, 8, 0.14)',
+  },
+  indigo: {
+    id: 'indigo',
+    name: 'Royal Indigo',
+    hex: '#6366F1',
+    contrastHex: '#FFFFFF',
+    mutedHex: 'rgba(99, 102, 241, 0.14)',
+  },
+  mint: {
+    id: 'mint',
+    name: 'Vibrant Mint',
+    hex: '#14B8A6',
+    contrastHex: '#042F2E',
+    mutedHex: 'rgba(20, 184, 166, 0.14)',
+  },
 };
 
 export const DEFAULT_CUSTOM_THEME: CustomThemeConfig = {
@@ -248,6 +269,20 @@ export function resolveTheme(
       textPrimary = '#F8FAFC';
       textSecondary = '#94A3B8';
       textTertiary = '#64748B';
+      break;
+
+    case 'obsidian':
+      isDark = true;
+      bgCanvas = '#000000';
+      bgSurface1 = '#080808';
+      bgSurface2 = '#101010';
+      bgSurfaceElevated = '#161616';
+      bgGlass = 'rgba(12, 12, 12, 0.85)';
+      borderGlass = 'rgba(255, 255, 255, 0.12)';
+      borderSubtle = 'rgba(255, 255, 255, 0.07)';
+      textPrimary = '#FFFFFF';
+      textSecondary = '#A3A3A3';
+      textTertiary = '#737373';
       break;
   }
 

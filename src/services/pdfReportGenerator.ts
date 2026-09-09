@@ -507,6 +507,28 @@ export class PdfReportGenerator {
           ${netCashFlow >= 0 ? '+' : ''}${formatCurrencyAmount(netCashFlow, currency)}
         </div>
       </div>
+    <!-- Cashflow Trajectory Vector Visual (Print Safe - Item 78) -->
+    <div class="section">
+      <div class="section-title">
+        <span>${esc(L('cashflowTrajectory', 'Cashflow Trajectory'))}</span>
+        <span style="font-size: 10px; font-weight: normal; color: #52525B;">${esc(periodLabel)}</span>
+      </div>
+      <div style="background: #FAF8F5; border: 1px solid #E2DCD0; border-radius: 16px; padding: 16px; margin-bottom: 24px;">
+        <svg viewBox="0 0 600 120" style="width: 100%; height: auto; overflow: visible;">
+          <line x1="10" y1="90" x2="590" y2="90" stroke="#E2DCD0" stroke-width="1" />
+          <line x1="10" y1="50" x2="590" y2="50" stroke="#E2DCD0" stroke-width="0.8" stroke-dasharray="3 3" />
+          <line x1="10" y1="15" x2="590" y2="15" stroke="#E2DCD0" stroke-width="0.8" stroke-dasharray="3 3" />
+          <!-- Inflow & Outflow baseline indicators -->
+          <text x="14" y="44" font-size="9" fill="#008F7A" font-weight="700">INFLOW: +${formatCurrencyAmount(totalIncome, currency)}</text>
+          <text x="14" y="84" font-size="9" fill="#E11D48" font-weight="700">OUTFLOW: −${formatCurrencyAmount(totalExpense, currency)}</text>
+          <!-- Stylized Flow Geometry -->
+          <rect x="240" y="32" width="120" height="58" rx="8" fill="#FFFFFF" stroke="#E2DCD0" stroke-width="1" />
+          <text x="300" y="52" text-anchor="middle" font-size="9" fill="#52525B" font-weight="700">NET CAPITAL FLOW</text>
+          <text x="300" y="74" text-anchor="middle" font-size="14" font-weight="800" font-family="monospace" fill="${netCashFlow >= 0 ? '#008F7A' : '#E11D48'}">
+            ${netCashFlow >= 0 ? '+' : ''}${formatCurrencyAmount(netCashFlow, currency)}
+          </text>
+        </svg>
+      </div>
     </div>
 
     <!-- Category Spending Section -->
@@ -524,13 +546,13 @@ export class PdfReportGenerator {
         }).join('')}
       </div>
       <div class="category-grid">
-        ${sortedCategories.slice(0, 8).map((c) => {
+        ${sortedCategories.slice(0, 8).map((c, i) => {
           const pct = totalExpensePaise > 0 ? ((c.paise / totalExpensePaise) * 100).toFixed(1) : '0';
           return `
             <div class="category-item">
               <div class="category-name-wrapper">
                 <span class="category-dot" style="background: ${safeColor(c.color)};"></span>
-                <span>${esc(c.name)}</span>
+                <span style="font-weight: 600;">${esc(c.name)}</span>
                 <span style="color: #52525B; font-size: 10px;">(${esc(pct)}%)</span>
               </div>
               <span class="amount-mono">${formatCurrencyAmount(c.paise / 100, currency)}</span>

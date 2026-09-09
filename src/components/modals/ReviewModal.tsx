@@ -29,7 +29,7 @@ import { DatePickerSheet } from '../selectors/DatePickerSheet';
 import { formatINR, formatMoney, formatDate, formatTime, getActiveCurrencyCode } from '../../utils/formatters';
 import { getCurrencyConfig } from '../../constants/currencies';
 import { saveMerchantCorrection } from '../../domain/ocr/merchantDictionary';
-import { localDateISO, localTimeHM } from '../../utils/dates';
+import { localDateISO, localTimeHM, parseLocalDate, parseLocalTime } from '../../utils/dates';
 import { PaymentMethod, TransactionType } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -57,6 +57,7 @@ export const ReviewModal: React.FC = () => {
   const [isEditingAmount, setIsEditingAmount] = useState(false);
   const [isEditingMerchant, setIsEditingMerchant] = useState(false);
   const [showImagePreview, setShowImagePreview] = useState(false);
+  const [activeHighlightField, setActiveHighlightField] = useState<string | null>('amount');
 
   // Sub-selector bottom sheet states
   const [isCategorySheetOpen, setIsCategorySheetOpen] = useState(false);
@@ -83,7 +84,7 @@ export const ReviewModal: React.FC = () => {
         );
         if (found) matchedAcc = found;
       }
-      setAccountId(matchedAcc?.id || accounts[0]?.id || 'acc_upi_wallet');
+      setAccountId(matchedAcc?.id || accounts[0]?.id || '');
 
       setPaymentMethod(pendingTransaction.paymentMethod || 'Other');
       setDate(pendingTransaction.date || localDateISO());
@@ -155,11 +156,22 @@ export const ReviewModal: React.FC = () => {
         merchant: merchant.trim(),
         categoryId,
         subcategoryId,
-        accountId: accountId || accounts[0]?.id || 'acc_upi_wallet',
+        // Never fall back to a phantom account. Real account required.
+        accountId: accountId || (() => { throw new Error('Please select an account.'); })(),
         paymentMethod,
         date,
         time,
-        timestamp: new Date(`${date}T${time || '00:00'}:00`).getTime() || Date.now(),
+        // Local-calendar ordering stamp. BAN new Date("YYYY-MM-DD") (UTC shift).
+        timestamp: parseLocalDate(date)
+          ? new Date(
+              parseLocalDate(date)!.getFullYear(),
+              parseLocalDate(date)!.getMonth(),
+              parseLocalDate(date)!.getDate(),
+              ...(time && parseLocalTime(time)
+                ? (parseLocalTime(time)!.split(':').map(Number) as [number, number])
+                : [12, 0])
+            ).getTime()
+          : Date.now(),
         referenceNumber: referenceNumber || undefined,
         upiId: upiId || undefined,
         notes: notes.trim() || undefined,
@@ -193,6 +205,28 @@ export const ReviewModal: React.FC = () => {
   const LowConfidenceDot = () => (
     <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0 ml-1" aria-label="Please verify this value" />
   );
+
+  const RegionProvenanceHint: React.FC<{
+    regions: NonNullable<NonNullable<typeof pendingTransaction>['receiptMeta']>['fieldRegions'];
+  }> = ({ regions }) => {
+    if (!regions) return null;
+    const label: Record<string, string> = {
+      amount: 'amount area',
+      merchant: 'recipient area',
+      date: 'date area',
+      reference: 'reference area',
+      payment: 'payment details',
+    };
+    const parts = Object.entries(regions)
+      .filter(([, r]) => r && r !== 'body' && label[r as string])
+      .map(([field, r]) => `${field} · ${label[r as string]}`);
+    if (parts.length === 0) return null;
+    return (
+      <p className="text-[11px] text-slate-500 dark:text-neutral-400" aria-label="Where values were spotted">
+        Spotted: {parts.slice(0, 3).join(' — ')}
+      </p>
+    );
+  };
 
   return (
     <>
@@ -372,32 +406,108 @@ export const ReviewModal: React.FC = () => {
               {dateUncertain && <LowConfidenceDot />}
             </div>
 
-            {/* Optional Screenshot inspection drawer */}
-            {pendingTransaction.imagePreviewUri && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setShowImagePreview(!showImagePreview);
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[44px] rounded-lg glass-panel-subtle text-[11px] text-slate-600 dark:text-neutral-400 cursor-pointer"
-                >
-                  <ImageIcon className="w-3 h-3" />
-                  <span>{showImagePreview ? 'Hide Receipt Preview' : 'Inspect Receipt Photo'}</span>
-                  <ChevronDown className={`w-3 h-3 transition-transform ${showImagePreview ? 'rotate-180' : ''}`} />
-                </button>
+            {/* Region provenance — where each value was spotted on screen.
+                Spatial reassurance only: never engine names, never raw boxes. */}
+            {isScreenshotSource && pendingTransaction.receiptMeta?.fieldRegions && (
+              <div className="flex flex-col items-center gap-1.5 pt-1">
+                <RegionProvenanceHint regions={pendingTransaction.receiptMeta.fieldRegions} />
+                {pendingTransaction.imagePreviewUri && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setShowImagePreview(!showImagePreview);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--color-accent-muted)] text-[var(--color-accent)] text-[11px] font-bold cursor-pointer transition-colors active:scale-95"
+                  >
+                    <ImageIcon className="w-3 h-3" />
+                    <span>{showImagePreview ? 'Hide provenance preview' : 'View provenance on receipt'}</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${showImagePreview ? 'rotate-180' : ''}`} />
+                  </button>
+                )}
+              </div>
+            )}
 
-                {showImagePreview && (
-                  <div className="mt-2.5 max-h-44 overflow-hidden rounded-xl border border-slate-200/80 dark:border-white/[0.1] bg-slate-950/20 p-1">
+            {/* Interactive Screenshot inspection preview with exact bounding box highlighting */}
+            {pendingTransaction.imagePreviewUri && showImagePreview && (
+              <div className="mt-3 relative rounded-2xl border border-[var(--border-subtle)] bg-slate-950/70 p-2 overflow-hidden backdrop-blur-sm">
+                <div className="relative mx-auto max-w-xs flex justify-center">
+                  <div className="relative inline-block">
                     <img
                       src={pendingTransaction.imagePreviewUri}
                       alt="Source Receipt"
-                      className="w-full h-auto object-contain max-h-40 rounded-lg mx-auto"
+                      className="w-full h-auto object-contain max-h-60 rounded-xl shadow-lg"
                       referrerPolicy="no-referrer"
                     />
+
+                    {/* SVG Interactive Bounding Box Layer */}
+                    {pendingTransaction.receiptMeta?.fieldBoundingBoxes && (
+                      <svg
+                        className="absolute inset-0 w-full h-full pointer-events-none"
+                        viewBox="0 0 100 100"
+                        preserveAspectRatio="none"
+                        role="img"
+                        aria-label="Extracted field highlights on receipt"
+                      >
+                        {Object.entries(pendingTransaction.receiptMeta.fieldBoundingBoxes).map(([fieldKey, box]) => {
+                          if (!box) return null;
+                          const isSelected = activeHighlightField === fieldKey;
+                          const x = Math.max(0, Math.min(100, box.x0 * 100));
+                          const y = Math.max(0, Math.min(100, box.y0 * 100));
+                          const w = Math.max(2, Math.min(100 - x, (box.x1 - box.x0) * 100));
+                          const h = Math.max(2, Math.min(100 - y, (box.y1 - box.y0) * 100));
+                          const strokeColor = isSelected ? '#10B981' : 'rgba(255,255,255,0.45)';
+
+                          return (
+                            <g key={fieldKey}>
+                              <rect
+                                x={x}
+                                y={y}
+                                width={w}
+                                height={h}
+                                rx="1.5"
+                                fill={isSelected ? 'rgba(16, 185, 129, 0.25)' : 'rgba(255, 255, 255, 0.08)'}
+                                stroke={strokeColor}
+                                strokeWidth={isSelected ? '1.5' : '0.8'}
+                                strokeDasharray={isSelected ? undefined : '2 2'}
+                                className={isSelected ? 'animate-pulse' : undefined}
+                              />
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    )}
                   </div>
-                )}
+                </div>
+
+                {/* Field selector tabs on preview */}
+                <div className="mt-2 flex items-center justify-center gap-1.5 flex-wrap">
+                  {['amount', 'merchant', 'date', 'reference', 'payment'].map((fKey) => {
+                    const hasBox = Boolean(pendingTransaction.receiptMeta?.fieldBoundingBoxes?.[fKey as keyof typeof pendingTransaction.receiptMeta.fieldBoundingBoxes]);
+                    if (!hasBox) return null;
+                    const isActive = activeHighlightField === fKey;
+                    return (
+                      <button
+                        key={fKey}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setActiveHighlightField(fKey);
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase transition-all ${
+                          isActive
+                            ? 'bg-emerald-500 text-black shadow-xs'
+                            : 'bg-white/10 text-neutral-300 active:bg-white/20'
+                        }`}
+                      >
+                        {fKey}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-1 text-[10px] text-center text-slate-400 dark:text-neutral-400">
+                  Tap any field to see where NYVESSA found it on the receipt
+                </div>
               </div>
             )}
 

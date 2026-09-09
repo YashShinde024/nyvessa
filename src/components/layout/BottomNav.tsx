@@ -1,6 +1,13 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Home, ReceiptText, Plus, PieChart, Settings } from 'lucide-react';
+import {
+  Compass,
+  BookOpenText,
+  ScanLine,
+  Sparkles,
+  Shield,
+  Layers,
+} from 'lucide-react';
 import { ActiveTab } from '../../types';
 import { useAppStore } from '../../store/useAppStore';
 import { triggerHaptic } from '../../utils/haptics';
@@ -12,10 +19,13 @@ interface BottomNavProps {
 }
 
 /**
- * v0.5 navigation — intentional and native. Four destinations share one
- * pill rail with a sliding active indicator; Capture sits raised and
- * visually distinct at the center. State changes animate; reduced-motion
- * renders state instantly.
+ * NYVESSA Navigation 3.0 — World-class fluid native mobile dock.
+ * Architecture:
+ * - HOME (Living financial canvas)
+ * - JOURNAL (Editorial timeline)
+ * - CAPTURE (Central elevated scanner action)
+ * - INSIGHTS (Magazine chapters & stories)
+ * - VAULT (Security, profile, backups & settings)
  */
 export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
   const { t } = useTranslation();
@@ -28,87 +38,146 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
     setActiveTab(id);
   };
 
-  const rails: Array<{ id: ActiveTab; label: string; Icon: typeof Home }> = [
-    { id: 'dashboard', label: t('navHome'), Icon: Home },
-    { id: 'transactions', label: t('navActivity'), Icon: ReceiptText },
-  ];
-  const railsRight: Array<{ id: ActiveTab; label: string; Icon: typeof Home }> = [
-    { id: 'insights', label: t('navInsights'), Icon: PieChart },
-    { id: 'settings', label: t('navSettings'), Icon: Settings },
-  ];
-
-  const railBtn = (id: ActiveTab, label: string, Icon: typeof Home) => {
-    const isActive = activeTab === id;
-    return (
-      <button
-        key={id}
-        type="button"
-        onClick={() => go(id)}
-        aria-current={isActive ? 'page' : undefined}
-        aria-label={label}
-        className="relative flex min-h-[56px] min-w-[56px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl active:scale-95 transition-transform touch-manipulation"
-      >
-        {isActive && !reduce && (
-          <motion.span
-            layoutId="nyv-nav-pill"
-            transition={{ type: 'spring', damping: 30, stiffness: 420 }}
-            className="absolute inset-x-2 inset-y-1 rounded-2xl bg-[var(--color-accent-muted)]"
-            aria-hidden
-          />
-        )}
-        {isActive && reduce && (
-          <span className="absolute inset-x-2 inset-y-1 rounded-2xl bg-[var(--color-accent-muted)]" aria-hidden />
-        )}
-        <Icon
-          className={`relative w-[22px] h-[22px] transition-colors ${
-            isActive ? 'text-[var(--color-accent)] stroke-[2.2]' : 'text-[var(--text-tertiary)] stroke-[1.8]'
-          }`}
-          aria-hidden
-        />
-        <span
-          className={`relative text-[10.5px] tracking-tight tabular-nums transition-colors ${
-            isActive ? 'font-bold text-[var(--text-primary)]' : 'font-medium text-[var(--text-tertiary)]'
-          }`}
-        >
-          {label}
-        </span>
-      </button>
-    );
-  };
+  const isCapture = activeTab === 'capture';
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-40 px-4 pointer-events-none"
+      className="fixed bottom-0 left-0 right-0 z-40 px-3.5 pointer-events-none"
       style={{ paddingBottom: 'max(14px, var(--safe-bottom))' }}
       aria-label="Primary"
     >
       <div className="max-w-md mx-auto pointer-events-auto">
-        <div className="rounded-[24px] bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] shadow-[var(--shadow-sheet)] px-2 py-1.5 flex items-center">
-          {rails.map((r) => railBtn(r.id, r.label, r.Icon))}
-          {/* Distinct Capture — raised, tactile, unmistakable */}
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('medium');
-              onCaptureClick();
-            }}
-            aria-label={t('navCapture')}
-            className="flex flex-col items-center justify-center mx-1 -mt-7 min-h-[64px] min-w-[64px] touch-manipulation active:scale-95 transition-transform"
-          >
-            <motion.span
-              whileTap={reduce ? undefined : { scale: 0.92 }}
-              transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
-              className="w-[56px] h-[56px] rounded-full bg-[var(--color-accent)] text-[var(--color-accent-contrast)] flex items-center justify-center shadow-[var(--shadow-sheet)] border-4 border-[var(--bg-canvas)]"
+        <div className="relative rounded-[32px] bg-[var(--bg-surface-elevated)] border border-[var(--border-glass)] shadow-[0_18px_40px_-8px_rgba(0,0,0,0.16),0_0_0_1px_rgba(255,255,255,0.09)_inset] px-2.5 py-1.5 flex items-center justify-between backdrop-blur-xl">
+          {/* HOME */}
+          <NavButton
+            id="dashboard"
+            label={t('navHome') || 'Home'}
+            active={activeTab === 'dashboard'}
+            reduce={reduce}
+            onClick={() => go('dashboard')}
+            Icon={Compass}
+          />
+
+          {/* JOURNAL */}
+          <NavButton
+            id="transactions"
+            label="Journal"
+            active={activeTab === 'transactions'}
+            reduce={reduce}
+            onClick={() => go('transactions')}
+            Icon={BookOpenText}
+          />
+
+          {/* CAPTURE — Flutter floating action button (FAB) aesthetic */}
+          <div className="relative flex flex-col items-center justify-center -mt-8 px-1">
+            <motion.button
+              type="button"
+              whileTap={reduce ? undefined : { scale: 0.88 }}
+              whileHover={reduce ? undefined : { scale: 1.04 }}
+              transition={{ type: 'spring', damping: 18, stiffness: 450 }}
+              onClick={() => {
+                triggerHaptic('medium');
+                onCaptureClick();
+              }}
+              aria-label={t('navCapture') || 'Capture'}
+              aria-current={isCapture ? 'page' : undefined}
+              className={`relative flex items-center justify-center w-[62px] h-[62px] rounded-full text-[var(--color-accent-contrast)] border-[4px] border-[var(--bg-canvas)] shadow-[0_12px_28px_-3px_rgba(0,143,122,0.45)] transition-all touch-manipulation cursor-pointer flutter-pressable ${
+                isCapture
+                  ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] ring-2 ring-[var(--color-accent)]'
+                  : 'btn-accent-gradient nyvessa-pulse-glow'
+              }`}
             >
-              <Plus className="w-6 h-6 stroke-[2.5]" aria-hidden />
-            </motion.span>
-            <span className={`text-[10.5px] mt-1 ${activeTab === 'capture' ? 'font-bold text-[var(--text-primary)]' : 'font-medium text-[var(--text-tertiary)]'}`}>
-              {t('navCapture')}
+              <ScanLine className="w-6 h-6 stroke-[2.4]" aria-hidden />
+            </motion.button>
+            <span
+              className={`text-[10.5px] tracking-tight mt-1 font-bold transition-colors ${
+                isCapture ? 'text-[var(--color-accent)]' : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              Scan
             </span>
-          </button>
-          {railsRight.map((r) => railBtn(r.id, r.label, r.Icon))}
+          </div>
+
+          {/* INSIGHTS */}
+          <NavButton
+            id="insights"
+            label={t('navInsights') || 'Insights'}
+            active={activeTab === 'insights'}
+            reduce={reduce}
+            onClick={() => go('insights')}
+            Icon={Sparkles}
+          />
+
+          {/* VAULT / SETTINGS */}
+          <NavButton
+            id="settings"
+            label="Vault"
+            active={activeTab === 'settings'}
+            reduce={reduce}
+            onClick={() => go('settings')}
+            Icon={Shield}
+          />
         </div>
       </div>
     </nav>
+  );
+};
+
+interface NavButtonProps {
+  id: ActiveTab;
+  label: string;
+  active: boolean;
+  reduce: boolean;
+  onClick: () => void;
+  Icon: React.ComponentType<{ className?: string }>;
+}
+
+const NavButton: React.FC<NavButtonProps> = ({
+  id,
+  label,
+  active,
+  reduce,
+  onClick,
+  Icon,
+}) => {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      aria-label={label}
+      className="relative flex min-h-[52px] min-w-[54px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl active:scale-95 transition-transform touch-manipulation cursor-pointer"
+    >
+      {active && !reduce && (
+        <motion.span
+          layoutId="nyv-nav-dock-pill"
+          transition={{ type: 'spring', damping: 28, stiffness: 380 }}
+          className="absolute inset-x-1.5 inset-y-1 rounded-2xl bg-[var(--color-accent-muted)] border border-[var(--color-accent)]/20"
+          aria-hidden
+        />
+      )}
+      {active && reduce && (
+        <span
+          className="absolute inset-x-1.5 inset-y-1 rounded-2xl bg-[var(--color-accent-muted)]"
+          aria-hidden
+        />
+      )}
+      <Icon
+        className={`relative w-[20px] h-[20px] transition-colors ${
+          active
+            ? 'text-[var(--color-accent)] stroke-[2.4]'
+            : 'text-[var(--text-tertiary)] stroke-[1.8]'
+        }`}
+      />
+      <span
+        className={`relative text-[10.5px] tracking-tight tabular-nums transition-colors ${
+          active
+            ? 'font-bold text-[var(--text-primary)]'
+            : 'font-medium text-[var(--text-tertiary)]'
+        }`}
+      >
+        {label}
+      </span>
+    </button>
   );
 };

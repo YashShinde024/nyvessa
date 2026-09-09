@@ -8,7 +8,6 @@ import {
   NOTIF_DAILY_CAP,
   appLanguageToNotifLang,
   computeNextFireTime,
-  moveOutOfQuietHours,
   pickNextMessage,
   poolFor,
   sentToday,
@@ -16,6 +15,9 @@ import {
   loadSchedulerState,
   ensureNextNotification,
   recordNotificationSent,
+  setReminderTime,
+  setNotificationCategory,
+  getNotificationPreferences,
   type NotificationSchedulerState,
 } from '../src/domain/notifications/scheduler';
 
@@ -101,16 +103,51 @@ async function main() {
   const due: NotificationSchedulerState = { installedAt: 0, lastSentAt: dayAt(15) - 10 * 3600 * 1000, usedIds: [], enabled: true };
   check('due-now-daytime', computeNextFireTime(due, dayAt(15), () => 0) === dayAt(15));
 
-  // Due at 23:30 → pushed to 07:05 (quiet hours)
+  // Due at 23:30 late-night → fires immediately (no night suppression)
   const night: NotificationSchedulerState = { installedAt: 0, lastSentAt: dayAt(23, 30) - 10 * 3600 * 1000, usedIds: [], enabled: true };
-  const nightFire = computeNextFireTime(night, dayAt(23, 30), () => 0);
-  const nightDate = nightFire === null ? null : new Date(nightFire);
-  check('quiet-hours-defer', nightDate !== null && nightDate.getHours() === 7 && nightDate.getMinutes() === 5, `got ${nightDate}`);
+  check('late-night-fires', computeNextFireTime(night, dayAt(23, 30), () => 0) === dayAt(23, 30));
 
-  // moveOutOfQuietHours: 23:00 → next 07:05; 15:00 unchanged
-  const moved = new Date(moveOutOfQuietHours(dayAt(23)));
-  check('move-quiet', moved.getHours() === 7 && moved.getMinutes() === 5, `got ${moved}`);
-  check('move-daytime', moveOutOfQuietHours(dayAt(15)) === dayAt(15));
+  // Due at 03:00 → fires immediately (no night suppression)
+  const dawn: NotificationSchedulerState = { installedAt: 0, lastSentAt: dayAt(3) - 10 * 3600 * 1000, usedIds: [], enabled: true };
+  check('early-morning-fires', computeNextFireTime(dawn, dayAt(3), () => 0) === dayAt(3));
+
+  console.log('Reminder-time preference Suite:');
+  memStore.clear();
+  setReminderTime('21:30', dayAt(15));
+  check('reminder-pref-saved', getNotificationPreferences(dayAt(15)).reminderTime === '21:30');
+  // Due now 15:00 with pref 21:30 later today → waits for 21:30.
+  const prefDue: NotificationSchedulerState = {
+    ...loadSchedulerState(dayAt(15)),
+    installedAt: 0,
+    lastSentAt: dayAt(15) - 10 * 3600 * 1000,
+  };
+  const prefFire = computeNextFireTime(prefDue, dayAt(15), () => 0);
+  check('reminder-pref-honored', (() => {
+    if (prefFire === null) return false;
+    const d = new Date(prefFire);
+    return d.getHours() === 21 && d.getMinutes() === 30;
+  })(), `got ${prefFire}`);
+  // Past-today pref → fires now.
+  setReminderTime('09:00', dayAt(15));
+  const pastPref: NotificationSchedulerState = {
+    ...loadSchedulerState(dayAt(15)),
+    installedAt: 0,
+    lastSentAt: dayAt(15) - 10 * 3600 * 1000,
+  };
+  check('reminder-past-fires-now', computeNextFireTime(pastPref, dayAt(15), () => 0) === dayAt(15));
+  // Invalid pref → ignored (fires now).
+  setReminderTime('99:99', dayAt(15));
+  check('reminder-invalid-ignored', getNotificationPreferences(dayAt(15)).reminderTime === null);
+  // Category off → null (explicit user control, not time suppression).
+  memStore.clear();
+  setNotificationCategory('dailyReminder', false, dayAt(15));
+  const catOff: NotificationSchedulerState = { ...loadSchedulerState(dayAt(15)), installedAt: 0, lastSentAt: dayAt(3) - 10 * 3600 * 1000 };
+  check('category-off-blocks', computeNextFireTime(catOff, dayAt(15), () => 0) === null);
+  check('category-defaults-on', (() => {
+    memStore.clear();
+    const p = getNotificationPreferences(dayAt(15));
+    return p.categories.dailyReminder && p.categories.insights && p.categories.monthlyReplay && p.categories.security;
+  })());
 
   console.log('No-repeat Suite:');
   const lang: NotificationLang = 'en';

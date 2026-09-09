@@ -5,6 +5,7 @@ import { CategoryRepository } from '../database/repositories/CategoryRepository'
 import { AccountRepository } from '../database/repositories/AccountRepository';
 import { BudgetRepository } from '../database/repositories/BudgetRepository';
 import { BalanceService, FinancialOverview, CategorySpendingSummary } from '../domain/balanceService';
+import { useTransactionViewStore } from './useTransactionViewStore';
 
 interface TransactionState {
   transactions: Transaction[];
@@ -22,6 +23,10 @@ interface TransactionState {
   // Actions
   initializeDatabase: () => Promise<void>;
   loadAllData: () => Promise<void>;
+  /** Targeted refresh after transaction mutations: ledger-derived state only
+   * (transactions + accounts + overview + breakdown). Categories/budgets are
+   * untouched — use loadAllData when THOSE change. */
+  refreshLedger: () => Promise<void>;
   setFilter: (newFilter: Partial<TransactionFilter>) => void;
   resetFilter: () => void;
   setSelectedTransaction: (tx: Transaction | null) => void;
@@ -106,14 +111,15 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   },
 
   loadAllData: async () => {
-    // Generation guard: overlapping reloads (startup + CRUD + filter
-    // changes) must resolve last-write-wins. A stale completion that
-    // captured an older filter must not clobber fresher state.
+    // Generation guard: overlapping reloads (startup + CRUD) must resolve
+    // last-write-wins. NOTE: the list is ALWAYS the full dataset — view
+    // filtering (search/type/category/account/sort) lives client-side in
+    // useTransactionViewStore. Scoping this query by a store filter used to
+    // silently pre-filter Activity and break drill-downs, so it was removed.
     const generation = ++loadGeneration;
-    const capturedFilter = get().filter;
     try {
       const [txs, allRecent, accs, cats, bdgs, overview, breakdown] = await Promise.all([
-        TransactionRepository.getTransactions(capturedFilter),
+        TransactionRepository.getTransactions(),
         TransactionRepository.getRecentTransactions(10), // SQL LIMIT — avoids full-table scan
         AccountRepository.getAccounts(false),
         CategoryRepository.getCategories(),
@@ -141,14 +147,43 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   },
 
   setFilter: (newFilter: Partial<TransactionFilter>) => {
+    // Consolidated with useTransactionViewStore: the Activity view filter is
+    // the single truth. Mirrors there instantly with NO database reload —
+    // filtering is client-side over the full list.
     const updated = { ...get().filter, ...newFilter };
     set({ filter: updated });
-    get().loadAllData();
+    useTransactionViewStore.getState().setActiveFilter((prev) => ({ ...prev, ...newFilter }));
   },
 
   resetFilter: () => {
     set({ filter: DEFAULT_FILTER });
-    get().loadAllData();
+    useTransactionViewStore.getState().resetFilters();
+  },
+
+  refreshLedger: async () => {
+    const generation = ++loadGeneration;
+    try {
+      const [txs, allRecent, accs, overview, breakdown] = await Promise.all([
+        TransactionRepository.getTransactions(),
+        TransactionRepository.getRecentTransactions(10),
+        AccountRepository.getAccounts(false),
+        BalanceService.getFinancialOverview(),
+        BalanceService.getCategorySpendingBreakdown(),
+      ]);
+      if (generation !== loadGeneration) return;
+      set({
+        transactions: txs,
+        recentTransactions: allRecent,
+        accounts: accs,
+        financialOverview: overview,
+        categoryBreakdown: breakdown,
+        isLoading: false,
+      });
+    } catch (e) {
+      console.error('Error refreshing ledger in store:', e);
+      if (generation !== loadGeneration) return;
+      set({ isLoading: false });
+    }
   },
 
   setSelectedTransaction: (tx) => {
@@ -157,19 +192,19 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
   addTransaction: async (tx) => {
     const newTx = await TransactionRepository.createTransaction(tx);
-    await get().loadAllData();
+    await get().refreshLedger();
     return newTx;
   },
 
   addBulkTransactions: async (txs, onProgress) => {
     const results = await TransactionRepository.createTransactionsBatch(txs, onProgress);
-    await get().loadAllData();
+    await get().refreshLedger();
     return results;
   },
 
   updateTransaction: async (id, updates) => {
     const updated = await TransactionRepository.updateTransaction(id, updates);
-    await get().loadAllData();
+    await get().refreshLedger();
     return updated;
   },
 
@@ -178,7 +213,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     if (get().selectedTransaction?.id === id) {
       set({ selectedTransaction: null });
     }
-    await get().loadAllData();
+    await get().refreshLedger();
     return deleted;
   },
 

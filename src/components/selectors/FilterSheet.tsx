@@ -26,6 +26,8 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
   const [categoryId, setCategoryId] = useState<string | undefined>(filter.categoryId);
   const [accountId, setAccountId] = useState<string | undefined>(filter.accountId);
   const [paymentMethod, setPaymentMethod] = useState<string | undefined>(filter.paymentMethod);
+  const [startDate, setStartDate] = useState<string>(filter.startDate || '');
+  const [endDate, setEndDate] = useState<string>(filter.endDate || '');
   const [minAmount, setMinAmount] = useState<string>(filter.minAmount ? filter.minAmount.toString() : '');
   const [maxAmount, setMaxAmount] = useState<string>(filter.maxAmount ? filter.maxAmount.toString() : '');
 
@@ -35,6 +37,8 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
       setCategoryId(filter.categoryId);
       setAccountId(filter.accountId);
       setPaymentMethod(filter.paymentMethod);
+      setStartDate(filter.startDate || '');
+      setEndDate(filter.endDate || '');
       setMinAmount(filter.minAmount ? filter.minAmount.toString() : '');
       setMaxAmount(filter.maxAmount ? filter.maxAmount.toString() : '');
     }
@@ -50,6 +54,8 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
       categoryId,
       accountId,
       paymentMethod,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
       minAmount: !isNaN(min as number) ? min : undefined,
       maxAmount: !isNaN(max as number) ? max : undefined,
     });
@@ -62,6 +68,8 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
     setCategoryId(undefined);
     setAccountId(undefined);
     setPaymentMethod(undefined);
+    setStartDate('');
+    setEndDate('');
     setMinAmount('');
     setMaxAmount('');
     onResetFilter();
@@ -73,6 +81,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
     (categoryId ? 1 : 0) +
     (accountId ? 1 : 0) +
     (paymentMethod ? 1 : 0) +
+    (startDate || endDate ? 1 : 0) +
     (minAmount || maxAmount ? 1 : 0);
 
   return (
@@ -85,8 +94,8 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
       <div className="space-y-4">
         {/* Type Segmented Control */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-neutral-300">Transaction Type</label>
-          <div className="flex glass-panel-subtle p-1 rounded-2xl">
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Transaction Type</label>
+          <div className="flex bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] p-1 rounded-2xl">
             {(['all', 'expense', 'income', 'transfer'] as const).map((t) => (
               <button
                 key={t}
@@ -95,10 +104,10 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
                   triggerHaptic('selection');
                   setType(t);
                 }}
-                className={`flex-1 py-1.5 rounded-xl text-xs font-medium capitalize transition-all cursor-pointer ${
+                className={`flex-1 py-1.5 rounded-xl text-xs font-medium capitalize transition-all cursor-pointer min-h-[44px] ${
                   type === t
-                    ? 'bg-white text-slate-900 dark:bg-white/[0.14] dark:text-white font-semibold shadow-xs'
-                    : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200'
+                    ? 'bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] font-semibold shadow-xs'
+                    : 'text-[var(--text-tertiary)]'
                 }`}
               >
                 {t}
@@ -109,14 +118,14 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
 
         {/* Category Selector */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold text-slate-600 dark:text-neutral-300 flex items-center gap-1.5">
-            <Tag className="w-3 h-3 text-slate-400 dark:text-neutral-400" />
+          <label className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+            <Tag className="w-3 h-3 text-[var(--text-tertiary)]" />
             <span>Category</span>
           </label>
           <select
             value={categoryId || ''}
             onChange={(e) => setCategoryId(e.target.value || undefined)}
-            className="w-full glass-panel-subtle rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-neutral-100 focus:outline-none"
+            className="w-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] rounded-2xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:outline-none min-h-[44px]"
           >
             <option value="">All Categories</option>
             {categories.map((c) => (
@@ -129,14 +138,14 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
 
         {/* Account Selector */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold text-slate-600 dark:text-neutral-300 flex items-center gap-1.5">
-            <Wallet className="w-3 h-3 text-slate-400 dark:text-neutral-400" />
+          <label className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+            <Wallet className="w-3 h-3 text-[var(--text-tertiary)]" />
             <span>Account</span>
           </label>
           <select
             value={accountId || ''}
             onChange={(e) => setAccountId(e.target.value || undefined)}
-            className="w-full glass-panel-subtle rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-neutral-100 focus:outline-none"
+            className="w-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] rounded-2xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:outline-none min-h-[44px]"
           >
             <option value="">All Accounts</option>
             {accounts.map((a) => (
@@ -149,14 +158,14 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
 
         {/* Payment Method */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold text-slate-600 dark:text-neutral-300 flex items-center gap-1.5">
-            <CreditCard className="w-3 h-3 text-slate-400 dark:text-neutral-400" />
+          <label className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+            <CreditCard className="w-3 h-3 text-[var(--text-tertiary)]" />
             <span>Payment Method</span>
           </label>
           <select
             value={paymentMethod || ''}
             onChange={(e) => setPaymentMethod(e.target.value || undefined)}
-            className="w-full glass-panel-subtle rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-neutral-100 focus:outline-none"
+            className="w-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] rounded-2xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:outline-none min-h-[44px]"
           >
             <option value="">All Methods</option>
             <option value="UPI">UPI</option>
@@ -167,23 +176,49 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
           </select>
         </div>
 
+        {/* Date Range */}
+        <div className="space-y-1.5">
+          <label className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+            <DollarSign className="w-3 h-3 text-[var(--text-tertiary)]" />
+            <span>Date range</span>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="date"
+              aria-label="Start date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="w-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] rounded-2xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:outline-none min-h-[44px]"
+            />
+            <input
+              type="date"
+              aria-label="End date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="w-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] rounded-2xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:outline-none min-h-[44px]"
+            />
+          </div>
+        </div>
+
         {/* Amount Range */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold text-slate-600 dark:text-neutral-300">Amount Range (₹)</label>
+          <label className="text-[11px] font-semibold text-[var(--text-secondary)]">Amount Range (₹)</label>
           <div className="grid grid-cols-2 gap-2">
             <input
               type="number"
               placeholder="Min amount"
               value={minAmount}
               onChange={(e) => setMinAmount(e.target.value)}
-              className="w-full glass-panel-subtle rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-600 focus:outline-none font-mono"
+              className="w-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] rounded-2xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none font-mono min-h-[44px]"
             />
             <input
               type="number"
               placeholder="Max amount"
               value={maxAmount}
               onChange={(e) => setMaxAmount(e.target.value)}
-              className="w-full glass-panel-subtle rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-600 focus:outline-none font-mono"
+              className="w-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] rounded-2xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none font-mono min-h-[44px]"
             />
           </div>
         </div>
@@ -194,7 +229,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
             <button
               type="button"
               onClick={handleReset}
-              className="py-3 px-4 rounded-2xl glass-panel-subtle hover:glass-card text-slate-700 dark:text-neutral-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="py-3 px-4 rounded-2xl bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-h-[44px]"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset</span>
@@ -204,7 +239,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
           <button
             type="button"
             onClick={handleApply}
-            className="flex-1 py-3 px-4 rounded-2xl bg-slate-900 text-white dark:bg-neutral-100 dark:text-neutral-950 hover:bg-slate-800 dark:hover:bg-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.99]"
+            className="flex-1 py-3 px-4 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.99] min-h-[44px]"
           >
             <Check className="w-4 h-4 stroke-[2.5]" />
             <span>Apply filters {activeCount > 0 ? `(${activeCount})` : ''}</span>

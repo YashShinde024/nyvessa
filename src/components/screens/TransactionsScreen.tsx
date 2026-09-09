@@ -37,12 +37,19 @@ const RENDER_LIMIT_STEP = 120;
 const JournalRow = React.memo<{
   tx: Transaction;
   categoryName?: string;
+  accountName?: string;
   highlight?: string;
   onSelect: (tx: Transaction) => void;
   firstOfDay: boolean;
-}>(({ tx, categoryName, highlight, onSelect, firstOfDay }) => {
+}>(({ tx, categoryName, accountName, highlight, onSelect, firstOfDay }) => {
   const isIncome = tx.type === 'income';
   const isTransfer = tx.type === 'transfer';
+  // Honest metadata: unknown stays unknown — never invent category/account.
+  const categoryLabel = categoryName || 'Uncategorized';
+  const methodLabel = tx.paymentMethod && tx.paymentMethod !== 'Other' ? tx.paymentMethod : null;
+  const sourceLabel =
+    tx.source === 'screenshot' ? 'Scan' : tx.source === 'statement' ? 'Statement' : tx.source === 'upi_share' ? 'Share' : null;
+  const meta = [categoryLabel, accountName, methodLabel, sourceLabel].filter(Boolean).join(' · ');
   return (
     <motion.button
       type="button"
@@ -67,7 +74,7 @@ const JournalRow = React.memo<{
           <HighlightText text={tx.merchant} query={highlight} />
         </span>
         <span className="mt-0.5 block truncate text-[12.5px] text-[var(--text-secondary)]">
-          {[categoryName || (isIncome ? 'Income' : isTransfer ? 'Transfer' : 'Expense'), tx.paymentMethod].filter(Boolean).join(' · ')}
+          {meta}
         </span>
       </span>
       <span
@@ -110,6 +117,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 }) => {
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
+  const accounts = useTransactionStore((s) => s.accounts);
   const isLoading = useTransactionStore((s) => s.isLoading);
   const currency = useActiveCurrency();
   void currency;
@@ -141,6 +149,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     (categories || []).forEach((c) => map.set(c.id, c.name));
     return map;
   }, [categories]);
+
+  const accountMap = useMemo(() => {
+    const map = new Map<string, string>();
+    (accounts || []).forEach((a) => map.set(a.id, a.name));
+    return map;
+  }, [accounts]);
 
   const now = new Date();
   const todayStr = localDateISO(now);
@@ -191,6 +205,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     }
     if (activeFilter.paymentMethod) {
       list = list.filter((t) => t.paymentMethod === activeFilter.paymentMethod);
+    }
+    if (activeFilter.startDate) {
+      list = list.filter((t) => t.date && t.date >= activeFilter.startDate!);
+    }
+    if (activeFilter.endDate) {
+      list = list.filter((t) => t.date && t.date <= activeFilter.endDate!);
     }
     if (activeFilter.minAmount !== undefined && !isNaN(activeFilter.minAmount)) {
       list = list.filter((t) => t.amount >= activeFilter.minAmount!);
@@ -269,6 +289,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     (activeFilter.categoryId ? 1 : 0) +
     (activeFilter.accountId ? 1 : 0) +
     (activeFilter.paymentMethod ? 1 : 0) +
+    (activeFilter.startDate || activeFilter.endDate ? 1 : 0) +
     (activeFilter.minAmount !== undefined || activeFilter.maxAmount !== undefined ? 1 : 0);
 
   const typeOptions = [
@@ -439,6 +460,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                             key={tx.id}
                             tx={tx}
                             categoryName={tx.categoryId ? categoryMap.get(tx.categoryId) : undefined}
+                            accountName={accountMap.get(tx.accountId)}
                             highlight={debouncedQuery}
                             onSelect={handleSelect}
                             firstOfDay={i === 0}
@@ -460,7 +482,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         </div>
       </FadeThrough>
 
-      <FilterSheet isOpen={isFilterSheetOpen} onClose={() => setIsFilterSheetOpen(false)} />
+      <FilterSheet
+        isOpen={isFilterSheetOpen}
+        onClose={() => setIsFilterSheetOpen(false)}
+        filter={activeFilter}
+        onApplyFilter={(patch) => setActiveFilter((prev) => ({ ...prev, ...patch }))}
+        onResetFilter={handleResetFilters}
+      />
       <SortSheet
         isOpen={isSortSheetOpen}
         onClose={() => setIsSortSheetOpen(false)}

@@ -23,6 +23,54 @@ const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
 // Transport timeouts live in the hybrid router (45s race per route).
 
 /**
+ * Bounded result cache (§13): repeat scans of the same image (retry taps,
+ * review re-opens) reuse the last extraction instead of re-running OCR.
+ * Keyed by input identity (URI / size+name+lastModified / short text hash),
+ * capped at 20 entries FIFO. Never caches failures.
+ */
+const OCR_CACHE_MAX = 20;
+const ocrCache = new Map<string, OcrResult>();
+
+function cacheKeyFor(input: OcrInput): string | null {
+  try {
+    if (typeof input === 'string') {
+      return input.startsWith('data:') ? `text:${input.length}:${input.slice(0, 64)}` : `uri:${input}`;
+    }
+    const f = input as File;
+    if (typeof f.size === 'number' && (f.name || (f as Blob).type)) {
+      return `blob:${f.size}:${f.name || ''}:${(f as File).lastModified || 0}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getCached(input: OcrInput): OcrResult | null {
+  const k = cacheKeyFor(input);
+  if (!k) return null;
+  return ocrCache.get(k) ?? null;
+}
+
+function setCached(input: OcrInput, result: OcrResult): void {
+  const k = cacheKeyFor(input);
+  if (!k) return;
+  if (ocrCache.has(k)) ocrCache.delete(k);
+  ocrCache.set(k, result);
+  while (ocrCache.size > OCR_CACHE_MAX) {
+    const oldest = ocrCache.keys().next().value;
+    if (oldest === undefined) break;
+    ocrCache.delete(oldest);
+  }
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new OcrError('failed', 'Scan cancelled.', false);
+  }
+}
+
+/**
  * Transient cross-engine extras from the hybrid router (Paddle texts, line
  * boxes), keyed by OcrResult identity. Never persisted, never serialized —
  * consumed once by finalizeOcr. WeakMap-keyed so concurrent scans can't
@@ -73,8 +121,16 @@ class OcrServiceSingleton {
    */
   public async recognizeText(
     input: OcrInput,
-    onProgress?: OcrProgressCallback
+    onProgress?: OcrProgressCallback,
+    opts?: { signal?: AbortSignal }
   ): Promise<OcrResult> {
+    throwIfAborted(opts?.signal);
+    // Repeat scans reuse the cached extraction — no re-run, no re-encode.
+    const cached = getCached(input);
+    if (cached) {
+      onProgress?.({ stage: 'complete', progress: 1.0, message: 'Extraction complete' });
+      return cached;
+    }
     const startTime = performance.now();
     const native = getNativePlugin();
 
@@ -116,12 +172,14 @@ class OcrServiceSingleton {
 
     let routed: Awaited<ReturnType<typeof routeHybridOcr>>;
     try {
+      throwIfAborted(opts?.signal);
       routed = await routeHybridOcr({ base64: dataUrl! }, 'receipt', (stage, progress, message) =>
         onProgress?.({ stage: stage as OcrProcessingProgress['stage'], progress, message })
       );
     } catch (err) {
       throw friendlyError(err);
     }
+    throwIfAborted(opts?.signal);
 
     const rawText = routed.text.trim();
     const ocrConfidence = routed.confidence01;
@@ -178,6 +236,7 @@ class OcrServiceSingleton {
       needsCloserCheck: routed.needsCloserCheck,
       fallbackUsed: routed.fallbackUsed,
     });
+    setCached(input, result);
     return result;
   }
 
@@ -188,11 +247,12 @@ class OcrServiceSingleton {
    */
   public async processScreenshot(
     input: OcrInput,
-    onProgress?: OcrProgressCallback
+    onProgress?: OcrProgressCallback,
+    opts?: { signal?: AbortSignal }
   ): Promise<OcrTransactionResult> {
     let ocrResult: OcrResult | null = null;
     try {
-      ocrResult = await this.recognizeText(input, onProgress);
+      ocrResult = await this.recognizeText(input, onProgress, opts);
     } catch (err) {
       const ocrErr = friendlyError(err);
       if (import.meta.env.DEV) {
@@ -222,7 +282,8 @@ class OcrServiceSingleton {
    */
   public async processImageUri(
     uri: string,
-    onProgress?: OcrProgressCallback
+    onProgress?: OcrProgressCallback,
+    opts?: { signal?: AbortSignal }
   ): Promise<OcrTransactionResult> {
     const native = getNativePlugin();
     if (!native || !isAndroidNativeReady()) {
@@ -243,6 +304,18 @@ class OcrServiceSingleton {
 
     let routed: Awaited<ReturnType<typeof routeHybridOcr>>;
     try {
+      if (opts?.signal?.aborted) {
+        return {
+          success: false,
+          ocrResult: null,
+          parsedTransaction: null,
+          extractedTransaction: null,
+          isDuplicate: false,
+          errorCode: 'failed',
+          error: 'Scan cancelled.',
+          canRetry: false,
+        };
+      }
       // Shared images are overwhelmingly payment screenshots (digital UI,
       // dark mode). Screenshot routing preserves them: no binarization, no
       // rotation rescue. Receipt photos via Scan use receipt mode above.

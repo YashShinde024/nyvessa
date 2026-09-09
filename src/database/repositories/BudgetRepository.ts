@@ -1,5 +1,6 @@
 import { Budget, BudgetPeriod } from '../../types';
 import { toPaise, toRupees } from '../../utils/money';
+import { monthRangeLocal, yearMonthLocal } from '../../utils/dates';
 import { SQLiteEngine } from '../sqlite';
 
 interface SQLiteBudgetRow {
@@ -42,33 +43,30 @@ export class BudgetRepository {
     const rows = await SQLiteEngine.query<SQLiteBudgetRow>(
       `SELECT * FROM budgets WHERE is_active = 1 ORDER BY created_at ASC`
     );
+    if (rows.length === 0) return [];
 
-    const now = new Date();
-    const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    // Local calendar month. BAN new Date().getMonth (UTC-month drift).
+    const currentYearMonth = yearMonthLocal();
+    const { start, end } = monthRangeLocal();
 
-    const budgets: Budget[] = [];
-    for (const row of rows) {
-      let spentPaise = 0;
-      if (row.category_id) {
-        const spentRow = await SQLiteEngine.queryOne<{ total: number }>(
-          `SELECT COALESCE(SUM(amount_paise), 0) as total FROM transactions 
-           WHERE type = 'expense' AND category_id = ? AND transaction_date LIKE ?`,
-          [row.category_id, `${currentYearMonth}%`]
-        );
-        spentPaise = spentRow?.total || 0;
-      } else {
-        const spentRow = await SQLiteEngine.queryOne<{ total: number }>(
-          `SELECT COALESCE(SUM(amount_paise), 0) as total FROM transactions 
-           WHERE type = 'expense' AND transaction_date LIKE ?`,
-          [`${currentYearMonth}%`]
-        );
-        spentPaise = spentRow?.total || 0;
-      }
+    // Two aggregated queries replace the per-budget N+1 loop.
+    const overallRow = await SQLiteEngine.queryOne<{ total: number }>(
+      `SELECT COALESCE(SUM(amount_paise),0) as total FROM transactions
+       WHERE type='expense' AND transaction_date >= ? AND transaction_date <= ?`,
+      [start, end]
+    );
+    const perCat = await SQLiteEngine.query<{ category_id: string; total: number }>(
+      `SELECT category_id, COALESCE(SUM(amount_paise),0) as total FROM transactions
+       WHERE type='expense' AND transaction_date >= ? AND transaction_date <= ?
+       GROUP BY category_id`,
+      [start, end]
+    );
+    const byCat = new Map(perCat.map((r) => [r.category_id, r.total]));
+    void currentYearMonth;
 
-      budgets.push(mapRowToBudget(row, spentPaise));
-    }
-
-    return budgets;
+    return rows.map((row) =>
+      mapRowToBudget(row, row.category_id ? byCat.get(row.category_id) || 0 : overallRow?.total || 0)
+    );
   }
 
   /**
@@ -81,22 +79,21 @@ export class BudgetRepository {
     );
     if (!row) return null;
 
-    const now = new Date();
-    const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const { start, end } = monthRangeLocal();
 
     let spentPaise = 0;
     if (row.category_id) {
       const spentRow = await SQLiteEngine.queryOne<{ total: number }>(
-        `SELECT COALESCE(SUM(amount_paise), 0) as total FROM transactions 
-         WHERE type = 'expense' AND category_id = ? AND transaction_date LIKE ?`,
-        [row.category_id, `${currentYearMonth}%`]
+        `SELECT COALESCE(SUM(amount_paise), 0) as total FROM transactions
+         WHERE type = 'expense' AND category_id = ? AND transaction_date >= ? AND transaction_date <= ?`,
+        [row.category_id, start, end]
       );
       spentPaise = spentRow?.total || 0;
     } else {
       const spentRow = await SQLiteEngine.queryOne<{ total: number }>(
-        `SELECT COALESCE(SUM(amount_paise), 0) as total FROM transactions 
-         WHERE type = 'expense' AND transaction_date LIKE ?`,
-        [`${currentYearMonth}%`]
+        `SELECT COALESCE(SUM(amount_paise), 0) as total FROM transactions
+         WHERE type = 'expense' AND transaction_date >= ? AND transaction_date <= ?`,
+        [start, end]
       );
       spentPaise = spentRow?.total || 0;
     }

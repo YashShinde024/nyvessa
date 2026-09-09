@@ -5,7 +5,6 @@ export * from './Input';
 export * from './SegmentedControl';
 export * from './MetricBlock';
 export * from './Divider';
-export * from './Modal';
 export * from './IconRenderer';
 export * from './BottomSheet';
 export * from './Skeleton';

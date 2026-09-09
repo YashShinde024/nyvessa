@@ -1,6 +1,23 @@
 import { Transaction } from '../../types';
 import { DuplicateStatus, NormalizedStatementTransaction } from './types';
 import { parseLocalDate } from '../../utils/dates';
+import { MerchantIdentity } from '../../finance/categorization/merchantIdentity';
+
+/** Normalize references: strip spaces/dashes/punctuation, lowercase. */
+function normalizeRef(ref: string): string {
+  return ref.trim().toLowerCase().replace(/[\s\-_./]+/g, '');
+}
+
+/** Merchant similarity via shared normalization (strips UPI handles, case). */
+function sameMerchant(a: string, b: string): boolean {
+  const na = MerchantIdentity.normalize(a || '');
+  const nb = MerchantIdentity.normalize(b || '');
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  // Bounded substring: both sides ≥4 chars to avoid "Pay" false positives.
+  if (na.length >= 4 && nb.length >= 4 && (na.includes(nb) || nb.includes(na))) return true;
+  return false;
+}
 
 export interface DuplicateEvaluation {
   status: DuplicateStatus;
@@ -23,9 +40,9 @@ export class DuplicateDetector {
     seenRefs: Set<string>,
     seenRows: Set<string>
   ): DuplicateEvaluation {
-    const candRef = candidate.referenceNumber?.trim().toLowerCase();
+    const candRef = candidate.referenceNumber ? normalizeRef(candidate.referenceNumber) : '';
     const candPaise = candidate.amountPaise;
-    const candMerchant = candidate.merchant.trim().toLowerCase();
+    const candMerchant = candidate.merchant.trim();
     const candDate = candidate.date;
 
     if (candRef) {
@@ -48,7 +65,7 @@ export class DuplicateDetector {
       }
     }
 
-    const rowKey = `${candPaise}|${candDate}|${candMerchant}`;
+    const rowKey = `${candPaise}|${candDate}|${MerchantIdentity.normalize(candMerchant)}`;
     if (seenRows.has(rowKey)) {
       return {
         status: 'possible_duplicate',
@@ -62,13 +79,8 @@ export class DuplicateDetector {
       for (const idx of bucket) {
         const existing = existingDbTransactions[idx];
         if (!existing) continue;
-        const existMerchant = existing.merchant.trim().toLowerCase();
-        const existDate = existing.date;
-        if (
-          candMerchant === existMerchant ||
-          candMerchant.includes(existMerchant) ||
-          existMerchant.includes(candMerchant)
-        ) {
+        const existMerchant = existing.merchant;
+        if (sameMerchant(candMerchant, existMerchant)) {
           return {
             status: 'likely_duplicate',
             score: 0.95,
@@ -83,12 +95,7 @@ export class DuplicateDetector {
         const existing = existingDbTransactions[idx];
         if (!existing) continue;
         if (isNearDate(candDate, existing.date, 1)) {
-          const existMerchant = existing.merchant.trim().toLowerCase();
-          if (
-            candMerchant === existMerchant ||
-            candMerchant.includes(existMerchant) ||
-            existMerchant.includes(candMerchant)
-          ) {
+          if (sameMerchant(candMerchant, existing.merchant)) {
             return {
               status: 'possible_duplicate',
               score: 0.7,

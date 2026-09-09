@@ -68,6 +68,7 @@ export class BackupValidator {
     let latestDate: string | null = null;
 
     // 4. Validate Individual Transactions
+    const seenTxIds = new Set<string>();
     for (let i = 0; i < transactions.length; i++) {
       const tx = transactions[i];
       if (!tx || typeof tx !== 'object') {
@@ -77,6 +78,10 @@ export class BackupValidator {
 
       if (!tx.id || typeof tx.id !== 'string') {
         errors.push(`Transaction at index ${i} is missing a unique ID.`);
+      } else if (seenTxIds.has(tx.id)) {
+        errors.push(`Duplicate transaction ID "${tx.id}".`);
+      } else {
+        seenTxIds.add(tx.id);
       }
 
       const amount = typeof tx.amount === 'number' ? tx.amount : 0;
@@ -95,12 +100,19 @@ export class BackupValidator {
       }
 
       if (tx.accountId && !accountIds.has(tx.accountId)) {
-        warnings.push(`Transaction "${tx.id}" references unknown account ID "${tx.accountId}".`);
+        errors.push(`Transaction "${tx.id}" references unknown account ID "${tx.accountId}".`);
       }
 
       if (tx.categoryId && !categoryIds.has(tx.categoryId)) {
-        warnings.push(`Transaction "${tx.id}" references unknown category ID "${tx.categoryId}".`);
+        errors.push(`Transaction "${tx.id}" references unknown category ID "${tx.categoryId}".`);
       }
+
+      if (tx.toAccountId && !accountIds.has(tx.toAccountId)) {
+        errors.push(`Transaction "${tx.id}" references unknown destination account "${tx.toAccountId}".`);
+      }
+
+      // Duplicate transaction IDs must fail, never silently overwrite.
+      // (Checked below via id set.)
 
       validTxCount++;
 

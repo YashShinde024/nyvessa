@@ -443,12 +443,17 @@ export const ThemeSelectorSection: React.FC = () => {
 
               {/* B. CURATED ACCENT COLOR PICKER */}
               <div className="space-y-2">
-                <div className="text-[10px] font-bold text-slate-400 dark:text-neutral-400 uppercase tracking-wider flex items-center gap-1">
-                  <Zap className="w-3 h-3" />
-                  <span>Curated Accent Palette</span>
+                <div className="flex items-center justify-between">
+                  <div className="text-[10px] font-bold text-slate-400 dark:text-neutral-400 uppercase tracking-wider flex items-center gap-1">
+                    <Zap className="w-3 h-3 text-[var(--color-accent)]" />
+                    <span>Curated Accent Palette (10 Tones)</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                    {CURATED_ACCENTS[draftCustomConfig.accentColor]?.name}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-7 gap-1.5">
+                <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
                   {(Object.keys(CURATED_ACCENTS) as AccentColorId[]).map((accKey) => {
                     const acc = CURATED_ACCENTS[accKey];
                     const isAccSelected =
@@ -460,10 +465,10 @@ export const ThemeSelectorSection: React.FC = () => {
                         type="button"
                         onClick={() => updateDraft({ accentColor: accKey })}
                         title={acc.name}
-                        className={`group relative h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                        className={`group relative h-10 rounded-2xl flex items-center justify-center transition-all cursor-pointer ${
                           isAccSelected
-                            ? 'scale-110 shadow-md ring-2 ring-white/60 dark:ring-white/80'
-                            : 'hover:scale-105 opacity-80 hover:opacity-100'
+                            ? 'scale-110 shadow-lg ring-2 ring-white/70 dark:ring-white/90 z-10'
+                            : 'hover:scale-105 opacity-85 hover:opacity-100'
                         }`}
                         style={{ backgroundColor: acc.hex }}
                       >
@@ -477,9 +482,6 @@ export const ThemeSelectorSection: React.FC = () => {
                     );
                   })}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400 text-center font-medium">
-                  {CURATED_ACCENTS[draftCustomConfig.accentColor]?.name}
-                </div>
               </div>
 
               {/* C. BACKGROUND MOOD SELECTOR */}
@@ -488,13 +490,14 @@ export const ThemeSelectorSection: React.FC = () => {
                   Background Environment Mood
                 </div>
 
-                <div className="grid grid-cols-4 gap-1.5 p-1 glass-panel-subtle rounded-xl">
+                <div className="grid grid-cols-5 gap-1.5 p-1 glass-panel-subtle rounded-2xl">
                   {(
                     [
                       { id: 'deep', label: 'Deep' },
                       { id: 'neutral', label: 'Neutral' },
                       { id: 'warm', label: 'Warm' },
                       { id: 'cool', label: 'Cool' },
+                      { id: 'obsidian', label: 'OLED' },
                     ] as const
                   ).map((mood) => {
                     const isSelected = draftCustomConfig.backgroundMood === mood.id;
@@ -505,9 +508,9 @@ export const ThemeSelectorSection: React.FC = () => {
                         onClick={() =>
                           updateDraft({ backgroundMood: mood.id as BackgroundMood })
                         }
-                        className={`py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        className={`py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-xs'
+                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-xs font-bold'
                             : 'text-slate-500 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-neutral-200'
                         }`}
                       >

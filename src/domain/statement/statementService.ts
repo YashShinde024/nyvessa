@@ -9,6 +9,7 @@ import {
 } from './types';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { Transaction } from '../../types';
+import { MerchantIdentity } from '../../finance/categorization/merchantIdentity';
 
 export class StatementService {
   /**
@@ -180,8 +181,9 @@ export class StatementService {
 
       const refIndex = new Map<string, number>();
       const paiseDateIndex = new Map<string, number[]>();
+      const normRef = (r?: string) => (r ? r.trim().toLowerCase().replace(/[\s\-_./]+/g, '') : '');
       existingDbTransactions.forEach((ex, idx) => {
-        const ref = ex.referenceNumber?.trim().toLowerCase();
+        const ref = normRef(ex.referenceNumber);
         if (ref) refIndex.set(ref, idx);
         const key = `${ex.amountPaise}|${ex.date}`;
         const arr = paiseDateIndex.get(key);
@@ -212,9 +214,9 @@ export class StatementService {
 
         processedTransactions.push(tx);
         // Track intra-batch keys for subsequent rows.
-        const r = tx.referenceNumber?.trim().toLowerCase();
+        const r = normRef(tx.referenceNumber);
         if (r) seenRefs.add(r);
-        seenRows.add(`${tx.amountPaise}|${tx.date}|${tx.merchant.trim().toLowerCase()}`);
+        seenRows.add(`${tx.amountPaise}|${tx.date}|${MerchantIdentity.normalize(tx.merchant)}`);
         if (onProgress && (i % 100 === 0 || i === rawTransactions.length - 1)) {
           onProgress(i + 1, rawTransactions.length);
           if (i % 500 === 0) await new Promise((r2) => setTimeout(r2, 0));

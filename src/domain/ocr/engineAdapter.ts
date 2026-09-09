@@ -9,17 +9,121 @@ export type OcrEngineId = 'mlkit' | 'rapidocr' | 'paddle';
 
 export interface EngineOcrResult {
   engine: OcrEngineId;
+  /** Engine variant that produced this result (e.g. mlkit-enhanced). */
+  variant?: string;
+  /** BCP-47 language(s) recognized (e.g. ['en'] or ['en','hi']). */
+  languages?: string[];
+  /** Financial region this result covers (full frame when absent). */
+  region?: string;
+  /** Preprocessing variant applied before recognition. */
+  preprocessing?: string;
   text: string;
   lines: string[];
-  confidence: number; // 0..1 structural heuristic
-  processingMs: number;
+  /** Word-level boxes when the engine provides them. */
+  words?: Array<{ x: number; y: number; w: number; h: number; text: string }>;
   boxes?: Array<{ x: number; y: number; w: number; h: number; text: string }>;
+  confidence: number; // 0..1 structural heuristic
+  processingTime: number;
+  /** Recognition latency in ms (alias-safe: equals processingTime when unset). */
+  latencyMs?: number;
 }
 
 export interface OcrEngineAdapter {
   readonly id: OcrEngineId;
   readonly available: boolean;
   recognize(image: { uri?: string; base64?: string }): Promise<EngineOcrResult>;
+}
+
+/**
+ * Engine registry — production UI routes through `recognizeText` and never
+ * names engines. ML Kit is the primary offline engine; the native hybridOcr
+ * path (ML Kit + RapidOCR/ONNX + optional Paddle) is the alternative.
+ * No cloud OCR. No runtime model download. No external API.
+ */
+export interface EngineVariant {
+  engine: OcrEngineId;
+  region?: string;
+  text: string;
+  lines: string[];
+  boxes?: EngineOcrResult['boxes'];
+  confidence: number;
+  processingMs: number;
+}
+
+const registry = new Map<OcrEngineId, OcrEngineAdapter>();
+
+export function registerOcrEngine(adapter: OcrEngineAdapter): void {
+  registry.set(adapter.id, adapter);
+}
+
+export function getOcrEngine(id: OcrEngineId): OcrEngineAdapter | undefined {
+  return registry.get(id);
+}
+
+export function listOcrEngines(): OcrEngineId[] {
+  return [...registry.keys()];
+}
+
+// ---------------- Engine capability catalog (§8) ----------------
+
+export interface EngineCapability {
+  id: OcrEngineId;
+  /** On-device role: primary recognizer vs fallback escalator. */
+  role: 'primary' | 'fallback';
+  languages: string[];
+  /** Fully offline: no download, no cloud, no API. */
+  offline: boolean;
+  /** True when the model ships inside the APK (never fetched at runtime). */
+  bundledModel: boolean;
+  /** Region-crop capable (accepts per-region preprocessing variants). */
+  regionCapable: boolean;
+  notes: string;
+  /** Live probe overlay (present after registry registration). */
+  available?: boolean;
+}
+
+/**
+ * Local-only engine catalog. ML Kit is the primary recognizer; the
+ * RapidOCR/ONNX alternative and the optional Paddle fallback escalate on weak
+ * reads. Nothing here downloads models or calls a network API — availability
+ * is probed at runtime via the native bridge.
+ */
+export const ENGINE_CATALOG: EngineCapability[] = [
+  {
+    id: 'mlkit',
+    role: 'primary',
+    languages: ['en', 'hi', 'mr'],
+    offline: true,
+    bundledModel: true,
+    regionCapable: true,
+    notes: 'Primary on-device recognizer; multi-pass with region crops.',
+  },
+  {
+    id: 'rapidocr',
+    role: 'fallback',
+    languages: ['en'],
+    offline: true,
+    bundledModel: true,
+    regionCapable: true,
+    notes: 'ONNX alternative escalator for dark/low-contrast regions.',
+  },
+  {
+    id: 'paddle',
+    role: 'fallback',
+    languages: ['en'],
+    offline: true,
+    bundledModel: false,
+    regionCapable: false,
+    notes: 'Optional reflection-loaded fallback; fail-closed when absent.',
+  },
+];
+
+export function describeEngines(): EngineCapability[] {
+  return ENGINE_CATALOG.map((e) => ({
+    ...e,
+    // Live availability overlay from the registry when probed.
+    ...(registry.has(e.id) ? { available: registry.get(e.id)!.available } : {}),
+  }));
 }
 
 /** Quality signals that drive escalation (not keyword matching alone). */

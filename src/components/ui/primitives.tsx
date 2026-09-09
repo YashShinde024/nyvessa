@@ -60,13 +60,13 @@ export const NyvessaListItem: React.FC<NyvessaListItemProps> = ({
 }) => (
   <motion.button
     type="button"
-    whileTap={{ scale: pressScale.button }}
+    whileTap={{ scale: 0.98 }}
     transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
     onClick={(e) => {
       triggerHaptic('light');
       onClick?.(e);
     }}
-    className={`w-full flex items-center gap-3 px-4 h-[64px] min-h-[64px] text-left bg-[var(--bg-surface-1)] active:bg-[var(--bg-surface-2)] transition-colors ${
+    className={`w-full flex items-center gap-3 px-4 h-[64px] min-h-[64px] text-left bg-[var(--bg-surface-1)] active:bg-[var(--bg-surface-2)] transition-colors flutter-ink ${
       divided ? 'border-b border-[var(--border-subtle)] last:border-b-0' : ''
     } ${className}`}
     {...rest}
@@ -170,39 +170,39 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
       <div className={`${settingsRowBase} ${className}`}>
         {iconBox}
         {content}
-        <span className="flex shrink-0 items-center justify-end">
+        <div className="flex items-center justify-end min-h-[44px]">
           <Switch
             checked={checked}
-            label={switchLabel || title}
-            bare
-            disabled={disabled || loading}
-            onChange={(next) => onCheckedChange?.(next)}
+            onCheckedChange={onCheckedChange ?? (() => {})}
+            disabled={disabled}
+            aria-label={switchLabel || accessibleName}
           />
-        </span>
+        </div>
       </div>
     );
   }
 
-  const isDestructive = variant === 'destructive';
+  // Navigation, Selection, Action, Destructive — all tappable rows with Flutter InkWell feedback.
   return (
     <motion.button
       type="button"
-      whileTap={disabled || loading ? undefined : { scale: pressScale.button }}
+      whileTap={{ scale: 0.985 }}
       transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
+      disabled={disabled || loading}
       onClick={() => {
-        if (disabled || loading) return;
-        triggerHaptic('light');
+        triggerHaptic(variant === 'destructive' ? 'warning' : 'light');
         onSelect?.();
       }}
-      disabled={disabled || loading}
       aria-label={accessibleName}
-      className={`${settingsRowBase} active:bg-[var(--bg-surface-2)] disabled:opacity-50 ${className}`}
+      className={`${settingsRowBase} flutter-ink cursor-pointer active:bg-[var(--bg-surface-2)] ${
+        disabled ? 'opacity-50 cursor-not-allowed' : ''
+      } ${className}`}
     >
       {iconBox}
       <span className="min-w-0">
         <span
           className={`block text-[15px] font-semibold leading-5 truncate ${
-            isDestructive ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]'
+            variant === 'destructive' ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]'
           }`}
         >
           {title}
@@ -221,7 +221,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
         )}
         <ChevronRight
           className={`h-4 w-4 shrink-0 ${
-            isDestructive ? 'text-rose-400 dark:text-rose-500' : 'text-[var(--text-tertiary)]'
+            variant === 'destructive' ? 'text-rose-400 dark:text-rose-500' : 'text-[var(--text-tertiary)]'
           }`}
           aria-hidden
         />

@@ -19,7 +19,9 @@ import {
   Bell,
   BellOff,
   Camera,
+  Clock,
   HelpCircle,
+  PieChart,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
@@ -54,8 +56,11 @@ import { typeRoles } from '../../styles/typography';
 import {
   ensureNextNotification,
   getNotificationPermissionStatus,
+  getNotificationPreferences,
   requestNotificationPermission,
+  setNotificationCategory,
   setNotificationsEnabled,
+  setReminderTime,
   loadSchedulerState,
   type NotificationPermissionStatus,
 } from '../../domain/notifications/scheduler';
@@ -88,6 +93,8 @@ export const SettingsScreen: React.FC = () => {
   const [biometricStatusMessage, setBiometricStatusMessage] = useState(() => t('checkingDevice'));
   const [notifPermission, setNotifPermission] = useState<NotificationPermissionStatus>('prompt');
   const [notifEnabled, setNotifEnabled] = useState(() => loadSchedulerState(Date.now()).enabled);
+  const [notifPrefs, setNotifPrefs] = useState(() => getNotificationPreferences(Date.now()));
+  const refreshNotifPrefs = () => setNotifPrefs(getNotificationPreferences(Date.now()));
   const [googleUser, setGoogleUser] = useState(GoogleDriveService.getCurrentUser());
   const [, setLatestDriveBackup] = useState<DriveBackupFile | null>(null);
 
@@ -131,6 +138,7 @@ export const SettingsScreen: React.FC = () => {
     if (!enabled) {
       setNotificationsEnabled(false);
       setNotifEnabled(false);
+      refreshNotifPrefs();
       showToast('Money reminders off. You can re-enable them anytime.');
       return;
     }
@@ -139,8 +147,9 @@ export const SettingsScreen: React.FC = () => {
     if (status === 'granted') {
       setNotificationsEnabled(true);
       setNotifEnabled(true);
+      refreshNotifPrefs();
       await ensureNextNotification({ appLang: settings.language });
-      showToast('Money reminders on — gentle nudges, never at night.');
+      showToast('Money reminders on — gentle nudges, max one every 6 hours.');
     } else if (status === 'denied') {
       setNotificationsEnabled(false);
       setNotifEnabled(false);
@@ -255,7 +264,7 @@ export const SettingsScreen: React.FC = () => {
 
   const notifDescription =
     notifEnabled && notifPermission === 'granted'
-      ? 'On · max 1 per 6 hours · quiet 10pm–7am'
+      ? `On · max 1 per 6 hours · max 5 per day${notifPrefs.reminderTime ? ` · prefers ${notifPrefs.reminderTime}` : ''}`
       : notifPermission === 'denied'
         ? 'Blocked — enable in Android Settings → Apps → Nyvessa'
         : 'Local nudges in English, Hindi & Hinglish';
@@ -453,6 +462,85 @@ export const SettingsScreen: React.FC = () => {
                 });
               }}
             />
+            {notifEnabled && notifPermission === 'granted' && (
+              <>
+                <SettingsRow
+                  variant="toggle"
+                  icon={<Clock className="w-4 h-4" />}
+                  title="Daily reminder"
+                  description="A gentle nudge cadence, at most a few per day"
+                  checked={notifPrefs.categories.dailyReminder ?? true}
+                  onCheckedChange={(checked) => {
+                    triggerHaptic('light');
+                    setNotificationCategory('dailyReminder', checked);
+                    refreshNotifPrefs();
+                    void ensureNextNotification({ appLang: settings.language });
+                  }}
+                />
+                <div className="w-full grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 px-4 min-h-[68px] py-3 bg-[var(--bg-surface-1)]">
+                  <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--bg-surface-2)] text-[var(--text-secondary)]">
+                    <Clock className="w-4 h-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[15px] font-semibold leading-5 text-[var(--text-primary)] truncate">
+                      Reminder time
+                    </span>
+                    <span className="mt-[2px] block text-[13px] leading-[18px] text-[var(--text-secondary)] line-clamp-2">
+                      {notifPrefs.reminderTime
+                        ? `Prefers ${notifPrefs.reminderTime} — works any hour you choose`
+                        : 'No fixed time — follows the gentle cadence'}
+                    </span>
+                  </span>
+                  <input
+                    type="time"
+                    aria-label="Reminder time"
+                    value={notifPrefs.reminderTime ?? ''}
+                    onChange={(e) => {
+                      triggerHaptic('selection');
+                      setReminderTime(e.target.value || null);
+                      refreshNotifPrefs();
+                    }}
+                    className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-[14px] text-[var(--text-primary)] min-h-[44px]"
+                  />
+                </div>
+                <SettingsRow
+                  variant="toggle"
+                  icon={<Sparkles className="w-4 h-4" />}
+                  title="Insights"
+                  description="Occasional patterns found in your spending"
+                  checked={notifPrefs.categories.insights ?? true}
+                  onCheckedChange={(checked) => {
+                    triggerHaptic('light');
+                    setNotificationCategory('insights', checked);
+                    refreshNotifPrefs();
+                  }}
+                />
+                <SettingsRow
+                  variant="toggle"
+                  icon={<PieChart className="w-4 h-4" />}
+                  title="Monthly replay"
+                  description="Your month-in-review when it is ready"
+                  checked={notifPrefs.categories.monthlyReplay ?? true}
+                  onCheckedChange={(checked) => {
+                    triggerHaptic('light');
+                    setNotificationCategory('monthlyReplay', checked);
+                    refreshNotifPrefs();
+                  }}
+                />
+                <SettingsRow
+                  variant="toggle"
+                  icon={<ShieldCheck className="w-4 h-4" />}
+                  title="Security alerts"
+                  description="Backup and protection notices"
+                  checked={notifPrefs.categories.security ?? true}
+                  onCheckedChange={(checked) => {
+                    triggerHaptic('light');
+                    setNotificationCategory('security', checked);
+                    refreshNotifPrefs();
+                  }}
+                />
+              </>
+            )}
             <div className="w-full grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 px-4 min-h-[68px] py-3 bg-[var(--bg-surface-1)]">
               <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--bg-surface-2)] text-[var(--text-secondary)]">
                 <Camera className="w-4 h-4" />
@@ -552,6 +640,16 @@ export const SettingsScreen: React.FC = () => {
               onSelect={() => {
                 triggerHaptic('light');
                 setIsTermsSheetOpen(true);
+              }}
+            />
+            <SettingsRow
+              variant="action"
+              icon={<Sparkles className="w-4 h-4 text-[var(--color-accent)]" />}
+              title="Replay Onboarding"
+              description="Experience the cinematic opening sequence again"
+              onSelect={() => {
+                triggerHaptic('medium');
+                updateSettings({ hasCompletedOnboarding: false });
               }}
             />
             <SettingsRow

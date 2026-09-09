@@ -22,7 +22,7 @@ import { comparePeriods, summarizePeriod } from '../../finance/periodSummary';
 import { buildWhatChanged } from '../../finance/whatChanged';
 import { assessFinancialHealth } from '../../finance/financialHealth';
 import { localDateISO } from '../../utils/dates';
-import type { Transaction, Category } from '../../types';
+import type { Transaction, Category, Account } from '../../types';
 import { MoneyStory } from '../intelligence/MoneyStory';
 import { MoneyTimeline } from '../intelligence/MoneyTimeline';
 import { MonthlyReplay } from '../intelligence/MonthlyReplay';
@@ -41,6 +41,11 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { NyvessaSection, AppearOnce } from '../ui/primitives';
 import { motion } from 'motion/react';
 import { motionDurations, motionEasings } from '../../styles/motion';
+import { CashflowGraph } from '../charts/CashflowGraph';
+import { CategorySpendingBars } from '../charts/CategorySpendingBars';
+import { SpendingRhythmHeatmap } from '../charts/SpendingRhythmHeatmap';
+import { FinancialHealthDimensions } from '../charts/FinancialHealthDimensions';
+import { ChartFullscreenModal } from '../charts/ChartFullscreenModal';
 
 export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) => void }> = ({
   onSelectTransaction,
@@ -55,6 +60,7 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
   const [isBillsHubOpen, setIsBillsHubOpen] = useState(false);
   const [isInboxOpen, setIsInboxOpen] = useState(false);
   const [isWrappedOpen, setIsWrappedOpen] = useState(false);
+  const [isFullscreenModalOpen, setIsFullscreenModalOpen] = useState(false);
 
   // Review center — rehomed here after Home curation (v0.5).
   const {
@@ -183,94 +189,106 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
       ) : (
         <FadeThrough>
         <div className="space-y-8">
-          {/* OPENING — your money this period */}
-          <section aria-label="Opening" className="px-1 pt-1">
-            <p className={`${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>{periodRange.label}</p>
-            <p className={`mt-1 ${typeRoles.heroAmount} text-[var(--text-primary)]`}>
+          {/* CHAPTER 01: THE STORY / HERO INSIGHT (Item 74 & 75) */}
+          <section aria-label="Chapter 01: The Story" className="px-1 pt-1 space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono font-bold tracking-wider text-[var(--color-accent)] uppercase bg-[var(--color-accent-muted)] px-2 py-0.5 rounded-md">
+                Chapter 01 · Trajectory
+              </span>
+              <span className="text-[12px] font-semibold text-[var(--text-tertiary)]">{periodRange.label}</span>
+            </div>
+            <p className={`mt-1 ${typeRoles.heroAmount} text-[var(--text-primary)] tracking-tight`}>
               {formatMoney(summary.totalExpense)}
             </p>
-            <p className={`mt-1 ${typeRoles.bodySmall} text-[var(--text-secondary)]`}>
-              Spent · +{formatMoney(summary.totalIncome)} in
-            </p>
+            <div className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] font-medium">
+              <span>Total Outflow</span>
+              <span>·</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">+{formatMoney(summary.totalIncome)} Inflow</span>
+            </div>
             {momComparison && momComparison.percentageChange !== undefined && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-[13px] font-semibold">
+              <div className="pt-1">
                 {momComparison.percentageChange <= 0 ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-bold border border-emerald-500/20">
                     <TrendingDown className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden />
                     {Math.abs(momComparison.percentageChange)}% lower than previous period
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-bold border border-rose-500/20">
                     <TrendingUp className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden />
                     {momComparison.percentageChange}% higher than previous period
                   </span>
                 )}
-              </p>
+              </div>
             )}
           </section>
-          {/* STORY 0: WHAT CHANGED — evidence-backed comparison */}
-          <WhatChangedSection transactions={transactions} categories={categories} />
 
-          {/* NEEDS ATTENTION — review center entry (duplicates, OCR, suggestions) */}
-          {inboxCount > 0 && (
-            <InsightCard
-              title={inboxHeader || `${inboxCount} items need review`}
-              body="Duplicates, scanned items and suggestions waiting for your call."
-              onPress={() => setIsInboxOpen(true)}
+          {/* CHAPTER 02: CASHFLOW FLOW GRAPH (Items 48, 49, 57, 58) */}
+          <section aria-label="Chapter 02: Flow Dynamics">
+            <CashflowGraph
+              transactions={transactions}
+              onSelectTransaction={onSelectTransaction}
+              onExpandFullscreen={() => setIsFullscreenModalOpen(true)}
             />
-          )}
-          {/* STORY 0b: MONEY STORY — signature flow from real totals */}
-          <MoneyStory
-            data={{
-              income: summary.totalIncome,
-              transfers: summary.totalTransfers ?? 0,
-              spending: summary.totalExpense,
-              balance: (summary.totalIncome ?? 0) - (summary.totalExpense ?? 0),
-            }}
-          />
-          <MonthlyReplay transactions={transactions} />
-          <MoneyTimeline transactions={transactions} onSelect={(tx) => { triggerHaptic('selection'); setFilter({ categoryId: tx.categoryId }); setActiveTab('transactions'); }} />
-          {/* STORY 0c: FINANCIAL HEALTH — dimensions, never a score */}
-          <HealthSection transactions={transactions} budgetLimit={settings.monthlyBudget || 0} />
+          </section>
 
-          {/* WHERE IT WENT — ranked editorial, lead category first */}
-          {categoryList.length > 0 && (
-            <section aria-label="Where money went" className="space-y-2">
-              <ChapterHeading
-                kicker="Where it went"
-                title={topCategory ? `${topCategory.name} leads` : 'Where it went'}
-                body={topCategory ? `${topCategory.percentage.toFixed(0)}% of spending across ${topCategory.transactionCount} transactions` : undefined}
-              />
-              {topCategory && (
-                <button
-                  type="button"
-                  onClick={() => handleCategoryDrillDown(topCategory.id)}
-                  className="block w-full px-1 text-left active:scale-[0.99] transition-transform"
-                  aria-label={`Drill into ${topCategory.name}`}
-                >
-                  <span className={`block ${typeRoles.numericLarge} text-[var(--text-primary)]`}>
-                    {formatMoney(topCategory.amount)}
-                  </span>
-                  <span className={`mt-0.5 flex items-center gap-1 text-[13px] font-semibold text-[var(--color-accent)]`}>
-                    {t('view')} <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-                  </span>
-                </button>
-              )}
-              <div className="divide-y divide-[var(--border-subtle)]">
-                {categoryList.slice(0, 6).map((cat, i) => (
-                  <RankedRow
-                    key={cat.id}
-                    rank={i + 1}
-                    name={cat.name}
-                    detail={`${cat.percentage.toFixed(0)}% · ${cat.transactionCount} transactions`}
-                    amount={formatMoney(cat.amount)}
-                    share={cat.percentage / 100}
-                    onPress={() => handleCategoryDrillDown(cat.id)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
+          {/* MONEY STORY FLOW NODES */}
+          <section aria-label="Money Story">
+            <MoneyStory
+              data={{
+                income: summary.totalIncome,
+                transfers: summary.totalTransfers ?? 0,
+                spending: summary.totalExpense,
+                balance: (summary.totalIncome ?? 0) - (summary.totalExpense ?? 0),
+              }}
+            />
+          </section>
+
+          {/* CHAPTER 03: RANKED CAPITAL ALLOCATION (Item 50, 51) */}
+          <section aria-label="Chapter 03: Capital Allocation">
+            <CategorySpendingBars
+              categories={categoryList.map((c) => ({
+                categoryId: c.categoryId,
+                name: c.name,
+                color: c.color,
+                icon: c.icon,
+                amount: c.amount,
+                amountPaise: Math.round(c.amount * 100),
+                percentage: c.percentage,
+                txCount: c.txCount,
+              }))}
+              transactions={transactions}
+              totalExpense={summary.totalExpense}
+              onSelectCategory={handleCategoryDrillDown}
+              onSelectTransaction={onSelectTransaction}
+            />
+          </section>
+
+          {/* CHAPTER 04: SPENDING RHYTHM HEATMAP (Item 69) */}
+          <section aria-label="Chapter 04: Temporal Rhythm">
+            <SpendingRhythmHeatmap
+              transactions={transactions}
+              onSelectTransaction={onSelectTransaction}
+            />
+          </section>
+
+          {/* CHAPTER 05: WHAT CHANGED — evidence-backed velocity shifts */}
+          <section aria-label="Chapter 05: What Changed" className="space-y-3 pt-2">
+            <div className="flex items-center gap-2 px-1">
+              <span className="text-[10px] font-mono font-bold tracking-wider text-[var(--color-accent)] uppercase bg-[var(--color-accent-muted)] px-2 py-0.5 rounded-md">
+                Chapter 05 · Shifts
+              </span>
+              <span className="text-xs font-bold text-[var(--text-secondary)]">Velocity & Deviations</span>
+            </div>
+            <WhatChangedSection transactions={transactions} categories={categories} accounts={accounts} />
+          </section>
+
+          {/* CHAPTER 06: FINANCIAL HEALTH DIMENSIONS (Item 71) */}
+          <section aria-label="Chapter 06: Financial Health">
+            <FinancialHealthDimensions
+              transactions={transactions}
+              budgetLimit={settings.monthlyBudget || 0}
+            />
+          </section>
 
           {/* WHAT REPEATS — recurring vs likely vs confirmed, never auto-subscribed */}
           {(recurringExpenses.length > 0) && (
@@ -452,13 +470,33 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
         isOpen={isWrappedOpen}
         onClose={() => setIsWrappedOpen(false)}
       />
+
+      {/* Analytical Studio Fullscreen Modal (Item 72) */}
+      <ChartFullscreenModal
+        isOpen={isFullscreenModalOpen}
+        onClose={() => setIsFullscreenModalOpen(false)}
+        transactions={transactions}
+        categories={categoryList.map((c) => ({
+          categoryId: c.categoryId,
+          name: c.name,
+          color: c.color,
+          icon: c.icon,
+          amount: c.amount,
+          amountPaise: Math.round(c.amount * 100),
+          percentage: c.percentage,
+          txCount: c.txCount,
+        }))}
+        totalExpense={summary.totalExpense}
+        onSelectTransaction={onSelectTransaction}
+        onSelectCategory={handleCategoryDrillDown}
+      />
     </div>
   );
 };
 
 /** What Changed — current vs previous period, evidence only. */
-const WhatChangedSection: React.FC<{ transactions: Transaction[]; categories: Category[] }> = ({
-  transactions, categories,
+const WhatChangedSection: React.FC<{ transactions: Transaction[]; categories: Category[]; accounts: Account[] }> = ({
+  transactions, categories, accounts,
 }) => {
   const now = new Date();
   const curStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
@@ -466,8 +504,8 @@ const WhatChangedSection: React.FC<{ transactions: Transaction[]; categories: Ca
   const prevStart = `${prevD.getFullYear()}-${String(prevD.getMonth() + 1).padStart(2, '0')}-01`;
   const prevLast = new Date(now.getFullYear(), now.getMonth(), 0);
   const prevEnd = `${prevLast.getFullYear()}-${String(prevLast.getMonth() + 1).padStart(2, '0')}-${String(prevLast.getDate()).padStart(2, '0')}`;
-  const current = summarizePeriod(transactions, [], categories, curStart, localDateISO());
-  const previous = summarizePeriod(transactions, [], categories, prevStart, prevEnd);
+  const current = summarizePeriod(transactions, accounts, categories, curStart, localDateISO());
+  const previous = summarizePeriod(transactions, accounts, categories, prevStart, prevEnd);
   const comparison = comparePeriods(current, previous);
   const rows = buildWhatChanged(comparison);
   if (!rows.length) return null;

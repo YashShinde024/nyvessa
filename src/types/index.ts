@@ -19,9 +19,12 @@ export type AccentColorId =
   | 'coral'
   | 'amber'
   | 'rose'
-  | 'cyan';
+  | 'cyan'
+  | 'gold'
+  | 'indigo'
+  | 'mint';
 
-export type BackgroundMood = 'deep' | 'neutral' | 'warm' | 'cool';
+export type BackgroundMood = 'deep' | 'neutral' | 'warm' | 'cool' | 'obsidian';
 export type AmbientIntensity = 'low' | 'medium' | 'high';
 export type GlassIntensity = 'minimal' | 'balanced' | 'expressive';
 export type CornerStyle = 'soft' | 'balanced' | 'sharp';
@@ -171,6 +174,11 @@ export interface ExtractedTransaction {
       evidence: string[];
       needsConfirmation: boolean;
     };
+    /** Region provenance per field (amount/merchant/date/reference/payment).
+     * Spatial hint for review copy only — never engine names. */
+    fieldRegions?: Partial<Record<'amount' | 'merchant' | 'date' | 'reference' | 'payment', string>>;
+    /** Exact page-fraction normalized bounding boxes for interactive receipt overlay highlighting */
+    fieldBoundingBoxes?: Partial<Record<'amount' | 'merchant' | 'date' | 'reference' | 'payment', { x0: number; y0: number; x1: number; y1: number }>>;
     /** DEV-only extraction diagnostics (never populated in prod builds). */
     debug?: {
       topAmountCandidates?: unknown;

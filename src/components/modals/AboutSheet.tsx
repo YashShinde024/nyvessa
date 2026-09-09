@@ -12,7 +12,7 @@ const HIGHLIGHTS = [
   { icon: Smartphone, title: 'On-device OCR', desc: 'Receipts & payment screenshots read locally' },
   { icon: FileSpreadsheet, title: 'Statement import', desc: 'Bank statements become transactions' },
   { icon: ShieldCheck, title: 'Private by default', desc: 'PIN, biometrics & screen privacy' },
-  { icon: Bell, title: 'Gentle nudges', desc: 'Local reminders, never at night' },
+  { icon: Bell, title: 'Gentle nudges', desc: 'Local reminders on your schedule' },
 ];
 
 export const AboutSheet: React.FC<AboutSheetProps> = ({ isOpen, onClose }) => (

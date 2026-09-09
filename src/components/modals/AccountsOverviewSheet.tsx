@@ -32,7 +32,18 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
   const [initialBalance, setInitialBalance] = useState('');
   const [maskedIdentifier, setMaskedIdentifier] = useState('');
 
-  const totalBalance = accounts.filter((a) => a.isActive !== false).reduce((sum, a) => sum + a.balance, 0);
+  // Authoritative net-worth: integer paise only, never float balances.
+  const totalBalancePaise = accounts
+    .filter((a) => a.isActive !== false)
+    .reduce(
+      (sum, a) =>
+        sum +
+        (typeof a.balancePaise === 'number' && Number.isFinite(a.balancePaise)
+          ? Math.round(a.balancePaise)
+          : Math.round((a.balance || 0) * 100)),
+      0
+    );
+  const totalBalance = totalBalancePaise / 100;
 
   const resetForm = () => {
     setName('');

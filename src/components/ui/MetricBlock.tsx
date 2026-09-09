@@ -21,25 +21,25 @@ export const MetricBlock: React.FC<MetricBlockProps> = ({
   className = '',
 }) => {
   const toneValueColors = {
-    default: 'text-neutral-100',
-    income: 'text-emerald-400',
-    expense: 'text-rose-400',
-    neutral: 'text-neutral-300',
+    default: 'text-[var(--text-primary)]',
+    income: 'text-emerald-600 dark:text-emerald-400',
+    expense: 'text-rose-600 dark:text-rose-400',
+    neutral: 'text-[var(--text-secondary)]',
   };
 
   return (
-    <div className={`space-y-1 ${className}`}>
-      <div className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+    <div className={`space-y-1 ${className}`} role="group" aria-label={`${label}: ${value}`}>
+      <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-tertiary)]">
         {label}
       </div>
       <div className={`text-xl font-bold tracking-tight font-mono tabular-nums ${toneValueColors[tone]}`}>
         {value}
       </div>
       {(subValue || trend) && (
-        <div className="flex items-center gap-1.5 text-xs text-neutral-400">
-          {direction === 'up' && <ArrowUpRight className="w-3 h-3 text-emerald-400" />}
-          {direction === 'down' && <ArrowDownRight className="w-3 h-3 text-rose-400" />}
-          {direction === 'neutral' && <Minus className="w-3 h-3 text-neutral-500" />}
+        <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+          {direction === 'up' && <ArrowUpRight className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden />}
+          {direction === 'down' && <ArrowDownRight className="w-3 h-3 text-rose-600 dark:text-rose-400" aria-hidden />}
+          {direction === 'neutral' && <Minus className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden />}
           {trend && <span className="font-mono text-[11px]">{trend}</span>}
           {subValue && <span>{subValue}</span>}
         </div>

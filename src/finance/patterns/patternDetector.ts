@@ -44,8 +44,10 @@ export class PatternDetector {
     let weekdayCount = 0;
 
     expenseTxs.forEach((t) => {
-      // v0.4: local-calendar parse (BAN new Date("YYYY-MM-DD")).
-      const day = parseLocalDate(t.date)?.getDay() ?? new Date(t.date + 'T12:00:00').getDay();
+      // Local-calendar parse only. Unparseable dates are skipped, never guessed.
+      const parsed = parseLocalDate(t.date);
+      if (!parsed) return;
+      const day = parsed.getDay();
       if (day === 0 || day === 6) {
         // Sunday or Saturday
         weekendTotal += t.amount;
