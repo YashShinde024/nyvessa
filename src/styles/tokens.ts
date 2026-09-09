@@ -20,10 +20,10 @@ export const tokens = {
     borderStrong: 'rgba(255, 255, 255, 0.14)',
     borderFocus: 'rgba(255, 255, 255, 0.25)',
 
-    // Typography
+    // Typography (Aurora — independently art-directed, not inverted Ivory)
     textPrimary: '#F5F8FE',
-    textSecondary: '#9BA6BC',
-    textTertiary: '#66718A',
+    textSecondary: '#A8B3C9',
+    textTertiary: '#6B7690',
     textMuted: '#454E63',
 
     // Accents & Semantics
@@ -47,6 +47,12 @@ export const tokens = {
     md: '10px',
     lg: '14px',
     xl: '18px',
+    // v0.4 canonical radii (spec: 12 / 16 / 20 / 24 / 32).
+    r12: '12px',
+    r16: '16px',
+    r20: '20px',
+    r24: '24px',
+    r32: '32px',
     full: '9999px',
   },
 
@@ -59,6 +65,8 @@ export const tokens = {
     xl: '20px',
     xxl: '24px',
     xxxl: '32px',
+    // v0.4 canonical scale adds 40 (spec: 4/8/12/16/20/24/32/40).
+    xxxxl: '40px',
   },
 
   /** Restrained elevation — depth via layering, never heavy blur. */

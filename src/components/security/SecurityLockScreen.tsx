@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Lock, Fingerprint, AlertCircle, ShieldAlert } from 'lucide-react';
+import { Fingerprint, AlertCircle, ShieldAlert } from 'lucide-react';
+import { PremiumArtwork } from '../ui/PremiumArtwork';
 import { useAppStore } from '../../store/useAppStore';
 import { triggerHaptic } from '../../utils/haptics';
 import { CryptoService } from '../../security/cryptoService';
@@ -132,11 +133,9 @@ export const SecurityLockScreen: React.FC = () => {
       className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950 p-6 animate-in fade-in duration-200"
       style={{ paddingTop: 'max(24px, var(--safe-top))', paddingBottom: 'max(24px, var(--safe-bottom))' }}
     >
-      <div className="w-full max-w-xs space-y-6 text-center glass-elevated p-6 rounded-3xl border border-white/[0.1] shadow-2xl">
-        {/* Security Vault Emblem */}
-        <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 mx-auto flex items-center justify-center shadow-lg">
-          <Lock className="w-6 h-6" />
-        </div>
+      <div className="w-full max-w-xs space-y-5 text-center glass-elevated p-6 rounded-3xl border border-white/[0.1] shadow-2xl">
+        {/* Calm vault artwork */}
+        <PremiumArtwork variant="security" animated={false} className="mx-auto h-20 w-auto opacity-90" label="Vault locked" />
 
         <div>
           <h2 className="text-base font-bold tracking-tight text-slate-900 dark:text-neutral-100">
@@ -145,7 +144,7 @@ export const SecurityLockScreen: React.FC = () => {
           <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
             {lockoutSeconds > 0
               ? `Temporarily locked (${lockoutSeconds}s)`
-              : 'Enter PIN to unlock local data'}
+              : 'Your money stays private — unlock to continue'}
           </p>
         </div>
 

@@ -26,7 +26,8 @@ import { CategoryPickerSheet } from '../selectors/CategoryPickerSheet';
 import { AccountPickerSheet } from '../selectors/AccountPickerSheet';
 import { PaymentMethodSheet } from '../selectors/PaymentMethodSheet';
 import { DatePickerSheet } from '../selectors/DatePickerSheet';
-import { formatINR, formatDate, formatTime } from '../../utils/formatters';
+import { formatINR, formatMoney, formatDate, formatTime, getActiveCurrencyCode } from '../../utils/formatters';
+import { getCurrencyConfig } from '../../constants/currencies';
 import { saveMerchantCorrection } from '../../domain/ocr/merchantDictionary';
 import { localDateISO, localTimeHM } from '../../utils/dates';
 import { PaymentMethod, TransactionType } from '../../types';
@@ -277,8 +278,8 @@ export const ReviewModal: React.FC = () => {
             </div>
           )}
 
-          {/* SIGNATURE HERO REVIEW CARD */}
-          <div className="text-center py-6 px-4 glass-card rounded-3xl space-y-2">
+          {/* SIGNATURE HERO REVIEW CARD — open composition, amount dominates */}
+          <div className="text-center px-4 pt-2 pb-4 space-y-2">
             <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold mb-1 border ${
               hasUncertainFields || amountUncertain
                 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
@@ -301,7 +302,7 @@ export const ReviewModal: React.FC = () => {
             {/* Hero Amount */}
             {isEditingAmount ? (
               <div className="flex items-center justify-center gap-1 font-mono nyvessa-amount-display text-slate-900 dark:text-neutral-100">
-                <span>₹</span>
+                <span aria-hidden>{getCurrencyConfig(getActiveCurrencyCode()).symbol}</span>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -327,7 +328,7 @@ export const ReviewModal: React.FC = () => {
                   }}
                   className="nyvessa-amount-display font-mono text-slate-900 dark:text-neutral-100 tabular-nums inline-flex items-center gap-2 cursor-pointer active:scale-[0.99] transition-transform min-h-[44px]"
                 >
-                  <span>{amount > 0 ? formatINR(amount) : '₹ —'}</span>
+                  <span>{amount > 0 ? formatMoney(amount) : `${getCurrencyConfig(getActiveCurrencyCode()).symbol} —`}</span>
                   <Edit3 className="w-4 h-4 text-slate-400 dark:text-neutral-500" />
                 </button>
               </div>

@@ -1,6 +1,7 @@
 import type { FinanceAnalysisResult } from './types';
 import type { Transaction } from '../types';
 import { toPaise } from '../utils/money';
+import { formatCurrencyAmount } from '../constants/currencies';
 import { localDateISO, localDatePlusDays } from '../utils/dates';
 
 /**
@@ -86,10 +87,15 @@ export function buildMoneyPulse(
     });
   }
 
-  // 4. Recurring commitments (needs a positive detected monthly total).
+// 4. Recurring commitments (needs a positive detected monthly total).
   const recMonthly = analysis?.totalMonthlySubscriptions || 0;
   if (recMonthly > 0 && toPaise(recMonthly) > 0) {
-    const inr = `₹${Math.round(recMonthly).toLocaleString('en-IN')}`;
+    let inr: string;
+    try {
+      inr = formatCurrencyAmount(recMonthly, 'INR');
+    } catch {
+      inr = `₹${Math.round(recMonthly).toLocaleString('en-IN')}`;
+    }
     out.push({
       id: 'pulse-recurring',
       text: `Your recurring commitments are ${inr} this month.`,

@@ -12,7 +12,7 @@ import { MerchantIdentity } from '../categorization/merchantIdentity';
 import { toPaise, toRupees } from '../../utils/money';
 
 /** Resolve integer paise for a transaction without float drift. */
-function txPaise(t: { amountPaise?: number; amount?: number }): number {
+export function txPaise(t: { amountPaise?: number; amount?: number }): number {
   if (typeof t.amountPaise === 'number' && Number.isFinite(t.amountPaise)) return Math.round(t.amountPaise);
   if (typeof t.amount === 'number' && Number.isFinite(t.amount)) return toPaise(t.amount);
   return 0;
@@ -23,6 +23,10 @@ function txPaise(t: { amountPaise?: number; amount?: number }): number {
  * Always strictly ensures that transfers (type === 'transfer') are NOT counted as expenses or income.
  */
 export class CoreCalculations {
+  /** Canonical paise resolver (v0.4) — single source for UI + engines. */
+  public static txPaise(t: { amountPaise?: number; amount?: number }): number {
+    return txPaise(t);
+  }
   /**
    * Calculates high-level summary metrics for a given date range.
    */

@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
 import { Target, Check, Layers, Plus, Trash2 } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
 import { SheetCTA } from '../ui/primitives';
 import { useAppStore } from '../../store/useAppStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
-import { formatINR } from '../../utils/formatters';
+import { formatINR, formatMoney } from '../../utils/formatters';
+import { NumberMorph } from '../../styles/motionPrimitives';
+import { getCurrencyConfig } from '../../constants/currencies';
+import { getActiveCurrencyCode } from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
 
 interface BudgetEditSheetProps {
@@ -156,7 +160,7 @@ export const BudgetEditSheet: React.FC<BudgetEditSheetProps> = ({
                 Target Allowance
               </div>
               <div className="flex items-center justify-center gap-1.5">
-                <span className="text-3xl font-semibold text-slate-400 dark:text-neutral-400 font-mono">₹</span>
+                <span className="text-3xl font-semibold text-slate-400 dark:text-neutral-400 font-mono" aria-hidden>{getCurrencyConfig(getActiveCurrencyCode()).symbol}</span>
                 <input
                   type="number"
                   step="any"
@@ -178,21 +182,19 @@ export const BudgetEditSheet: React.FC<BudgetEditSheetProps> = ({
                       triggerHaptic('light');
                       setBudgetVal(p.toString());
                     }}
-                    className="text-[11px] font-mono py-1 px-2.5 rounded-xl glass-panel-subtle hover:glass-card text-slate-700 dark:text-neutral-300 transition-all cursor-pointer"
+                    className="text-[11px] font-mono py-1 px-2.5 rounded-xl glass-panel-subtle hover:glass-card text-slate-700 dark:text-neutral-300 transition-all cursor-pointer min-h-[36px]"
                   >
-                    ₹{p.toLocaleString('en-IN')}
+                    {formatMoney(p)}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Current Pace Info */}
-            <div className="p-3.5 glass-panel-subtle rounded-2xl flex items-center justify-between text-xs">
-              <span className="text-slate-500 dark:text-neutral-400">Current month spent:</span>
-              <span className="font-mono text-slate-900 dark:text-neutral-200 font-semibold">
-                {formatINR(spentAmount)}
-              </span>
-            </div>
+            {/* Target · spent · remaining — animated */}
+            <BudgetTrio
+              target={parseFloat(budgetVal) || 0}
+              spent={spentAmount}
+            />
 
             {/* Submit — canonical sticky CTA, always above keyboard/nav */}
             <SheetCTA>
@@ -268,27 +270,39 @@ export const BudgetEditSheet: React.FC<BudgetEditSheetProps> = ({
                   {categoryBudgets.map((b) => {
                     const cat = categories.find((c) => c.id === b.categoryId);
                     const percent = b.amount > 0 ? Math.min(100, Math.round(((b.spentAmount || 0) / b.amount) * 100)) : 0;
+                    const over = (b.spentAmount || 0) > b.amount && b.amount > 0;
                     return (
                       <div
                         key={b.id}
-                        className="py-2.5 px-3 rounded-xl glass-panel-subtle flex items-center justify-between"
+                        className="py-2.5 px-3 rounded-xl glass-panel-subtle"
                       >
-                        <div>
-                          <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200">
-                            {cat?.name || b.name}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-slate-900 dark:text-neutral-200">
+                              {cat?.name || b.name}
+                            </div>
+                            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-neutral-500">
+                              {formatMoney(b.spentAmount || 0)} of {formatMoney(b.amount)}
+                              {' '}· {over ? 'over target' : `${percent}%`}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-neutral-500 font-mono mt-0.5">
-                            Spent: {formatINR(b.spentAmount || 0)} / {formatINR(b.amount)} ({percent}%)
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCatBudget(b.id)}
+                            aria-label={`Remove ${cat?.name || b.name} budget`}
+                            className="flex min-h-[44px] min-w-[44px] items-center justify-center p-1.5 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" aria-hidden />
+                          </button>
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCatBudget(b.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/[0.08]" aria-hidden>
+                          <motion.span
+                            className={`block h-full rounded-full ${over ? 'bg-rose-500' : 'bg-[var(--color-accent)]'}`}
+                            initial={{ width: 0 }}
+                            animate={{ width: `${percent}%` }}
+                            transition={{ duration: 0.45, ease: 'easeOut' }}
+                          />
+                        </div>
                       </div>
                     );
                   })}
@@ -299,5 +313,45 @@ export const BudgetEditSheet: React.FC<BudgetEditSheetProps> = ({
         )}
       </div>
     </BottomSheet>
+  );
+};
+
+/** BudgetTrio — target · spent · remaining with animated progress. */
+const BudgetTrio: React.FC<{ target: number; spent: number }> = ({ target, spent }) => {
+  const remaining = Math.max(0, target - spent);
+  const pct = target > 0 ? Math.min(100, (spent / target) * 100) : 0;
+  const over = target > 0 && spent > target;
+  return (
+    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-3">
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div>
+          <p className="text-[11px] text-[var(--text-tertiary)]">Target</p>
+          <NumberMorph value={target} format={(v) => formatMoney(v)} className="block text-[15px] font-bold tabular-nums text-[var(--text-primary)]" />
+        </div>
+        <div>
+          <p className="text-[11px] text-[var(--text-tertiary)]">Spent</p>
+          <NumberMorph value={spent} format={(v) => formatMoney(v)} className="block text-[15px] font-bold tabular-nums text-[var(--text-primary)]" />
+        </div>
+        <div>
+          <p className="text-[11px] text-[var(--text-tertiary)]">Left</p>
+          <NumberMorph
+            value={remaining}
+            format={(v) => formatMoney(v)}
+            className={`block text-[15px] font-bold tabular-nums ${over ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}
+          />
+        </div>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-surface-3)]" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Budget used">
+        <motion.div
+          className={`h-full rounded-full ${over ? 'bg-rose-500' : 'bg-[var(--color-accent)]'}`}
+          initial={{ width: 0 }}
+          animate={{ width: `${pct}%` }}
+          transition={{ duration: 0.5, ease: 'easeOut' }}
+        />
+      </div>
+      <p className="text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+        Monthly target and category caps are separate. Fixed commitments appear under Insights → What repeats.
+      </p>
+    </div>
   );
 };

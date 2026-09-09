@@ -50,6 +50,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import type { AppLanguage } from '../../types';
 import { NativeDiagnosticsPanel } from '../settings/NativeDiagnosticsPanel';
 import { NyvessaSection, SettingsRow } from '../ui/primitives';
+import { typeRoles } from '../../styles/typography';
 import {
   ensureNextNotification,
   getNotificationPermissionStatus,
@@ -264,8 +265,8 @@ export const SettingsScreen: React.FC = () => {
       {/* Page bottom padding is comfortable spacing only — BottomNav clearance
           comes from the app shell (96px + safe-area). Never arbitrary hacks. */}
       <div className="max-w-md mx-auto px-5 pt-3 pb-10 space-y-7">
-        {/* PROFILE */}
-        <section aria-label="Profile">
+        {/* IDENTITY — profile as presence, not a form row */}
+        <section aria-label="Profile" className="px-1 pt-1">
           <button
             type="button"
             onClick={() => {
@@ -273,49 +274,57 @@ export const SettingsScreen: React.FC = () => {
               setIsProfileSheetOpen(true);
             }}
             aria-label={settings.userName ? `Edit profile, ${settings.userName}` : 'Edit profile'}
-            className="w-full glass-card rounded-3xl p-4 min-h-[72px] flex items-center gap-3.5 cursor-pointer active:scale-[0.99] transition-transform text-left"
+            className="block w-full text-left active:scale-[0.99] transition-transform"
           >
-            <span className="w-12 h-12 rounded-2xl glass-panel-subtle flex items-center justify-center text-2xl overflow-hidden border border-slate-200/80 dark:border-white/10 shrink-0" aria-hidden>
-              {settings.userAvatar && settings.userAvatar.startsWith('data:') ? (
-                <img src={settings.userAvatar} alt="" className="w-full h-full object-cover" />
-              ) : settings.userAvatar && settings.userAvatar.startsWith('char:') ? (
-                <span
-                  className="w-full h-full p-1 block"
-                  dangerouslySetInnerHTML={{
-                    __html:
-                      CHARACTER_AVATARS.find(
-                        (c) => c.id === settings.userAvatar.replace('char:', '')
-                      )?.svg || '',
-                  }}
-                />
-              ) : (
-                <img
-                  src={NEUTRAL_AVATAR_PLACEHOLDER}
-                  alt=""
-                  className="w-full h-full object-contain p-2 opacity-70"
-                />
-              )}
-            </span>
-
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-bold text-slate-900 dark:text-neutral-100 truncate">
-                {settings.userName || 'Your profile'}
+            <span className="flex items-center gap-4" aria-hidden>
+              <span className="h-[72px] w-[72px] overflow-hidden rounded-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+                {settings.userAvatar && settings.userAvatar.startsWith('data:') ? (
+                  <img src={settings.userAvatar} alt="" className="w-full h-full object-cover" />
+                ) : settings.userAvatar && settings.userAvatar.startsWith('char:') ? (
+                  <span
+                    className="w-full h-full p-1.5 block"
+                    dangerouslySetInnerHTML={{
+                      __html:
+                        CHARACTER_AVATARS.find(
+                          (c) => c.id === settings.userAvatar.replace('char:', '')
+                        )?.svg || '',
+                    }}
+                  />
+                ) : (
+                  <img
+                    src={NEUTRAL_AVATAR_PLACEHOLDER}
+                    alt=""
+                    className="w-full h-full object-contain p-2.5 opacity-70"
+                  />
+                )}
               </span>
-              <span className="block text-[11px] text-slate-400 dark:text-neutral-500 truncate mt-0.5">
-                {settings.userBio || 'Tap to personalize'} · {settings.currency || 'INR'} ({settings.currencySymbol || '₹'})
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate ${typeRoles.headline} text-[var(--text-primary)]`}>
+                  {settings.userName || 'Your profile'}
+                </span>
+                <span className={`mt-0.5 block truncate ${typeRoles.bodySmall} text-[var(--text-secondary)]`}>
+                  {settings.userBio || 'Tap to make it yours'}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1 text-[13px] font-semibold text-[var(--color-accent)]">
+                Edit
+                <ChevronRight className="w-4 h-4" />
               </span>
             </span>
-
-            <span className="flex items-center gap-1 text-xs font-semibold text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden>
-              <span>Edit</span>
-              <ChevronRight className="w-4 h-4" />
+            <span className="mt-3 flex items-center gap-2" aria-hidden>
+              <ProfileStat label={settings.currency || 'INR'} sub="Currency" />
+              <ProfileStat label={String((transactions || []).length)} sub="Records" />
+              <ProfileStat
+                label={settings.isPinLocked ? 'Locked' : 'Open'}
+                sub="Vault"
+              />
             </span>
           </button>
         </section>
 
-        {/* PRIVACY & SECURITY */}
+        {/* PROTECTION */}
         <NyvessaSection
-          title="Privacy & Security"
+          title="Protection"
           action={
             <button
               type="button"
@@ -375,8 +384,8 @@ export const SettingsScreen: React.FC = () => {
         {/* VISUAL IDENTITY & THEME */}
         <ThemeSelectorSection />
 
-        {/* PREFERENCES & AUTOMATION */}
-        <NyvessaSection title="Preferences & Automation">
+        {/* MONEY */}
+        <NyvessaSection title="Money">
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
             <SettingsRow
               variant="navigation"
@@ -421,9 +430,9 @@ export const SettingsScreen: React.FC = () => {
           </div>
         </NyvessaSection>
 
-        {/* NOTIFICATIONS & PERMISSIONS */}
+        {/* EXPERIENCE */}
         <NyvessaSection
-          title="Notifications & Permissions"
+          title="Experience"
           subtitle="Local only — nothing leaves your device"
         >
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
@@ -461,9 +470,9 @@ export const SettingsScreen: React.FC = () => {
           </div>
         </NyvessaSection>
 
-        {/* BACKUP & DATA */}
+        {/* YOUR NYVESSA — data, reports, trust */}
         <NyvessaSection
-          title="Backup & Data"
+          title="Your Nyvessa"
           action={
             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
               <ShieldCheck className="w-3 h-3 stroke-[2.5]" aria-hidden />
@@ -510,10 +519,13 @@ export const SettingsScreen: React.FC = () => {
               }}
             />
           </div>
+          <p className="px-1 pt-2 text-[12px] leading-relaxed text-[var(--text-tertiary)]">
+            Everything lives on this device. Backups are encrypted before they leave your phone — restore previews every file before touching your data.
+          </p>
         </NyvessaSection>
 
-        {/* SUPPORT & ABOUT */}
-        <NyvessaSection title={t('securityAndAbout')}>
+        {/* ABOUT */}
+        <NyvessaSection title="About">
           <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden">
             <SettingsRow
               variant="navigation"
@@ -678,3 +690,11 @@ export const SettingsScreen: React.FC = () => {
     </>
   );
 };
+
+/** ProfileStat — quiet identity metadata (value over label). */
+const ProfileStat: React.FC<{ label: string; sub: string }> = ({ label, sub }) => (
+  <span className="flex-1 rounded-2xl bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] px-3 py-2" aria-hidden>
+    <span className={`block truncate text-[14px] font-bold tabular-nums text-[var(--text-primary)]`}>{label}</span>
+    <span className={`block text-[11px] text-[var(--text-tertiary)]`}>{sub}</span>
+  </span>
+);

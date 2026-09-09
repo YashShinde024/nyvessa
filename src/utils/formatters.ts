@@ -17,9 +17,23 @@ export function getActiveCurrencyCode(): string {
 }
 
 /**
+ * Canonical display helpers (v0.4). PREFER these everywhere.
+ * formatINR / formatCompactINR remain as backward-compatible aliases.
+ */
+export function formatMoney(amount: number, includeDecimals = false): string {
+  return formatCurrencyAmount(amount, activeCurrencyCode, includeDecimals);
+}
+
+/** Canonical compact money (active currency). */
+export function formatCompactMoney(amount: number): string {
+  return formatCompactINR(amount);
+}
+
+/**
  * Formats an amount in the ACTIVE currency (defaults to INR with Indian
  * grouping, e.g. ₹1,24,500). Despite the legacy name, this is currency-aware:
  * changing Settings > Currency re-formats the entire app on next render.
+ * @deprecated Prefer formatMoney(). Kept as alias for backward compatibility.
  */
 export function formatINR(amount: number, includeDecimals = false): string {
   return formatCurrencyAmount(amount, activeCurrencyCode, includeDecimals);
@@ -27,6 +41,7 @@ export function formatINR(amount: number, includeDecimals = false): string {
 
 /**
  * Compact currency formatting in the ACTIVE currency (e.g. 1.2L, 45K, 2.5Cr for INR)
+ * @deprecated Prefer formatCompactMoney(). Kept as alias.
  */
 export function formatCompactINR(amount: number): string {
   const config = getCurrencyConfig(activeCurrencyCode);

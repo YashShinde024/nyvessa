@@ -68,8 +68,8 @@
     --border-glass: rgba(148, 197, 255, 0.09);
     --border-subtle: rgba(255, 255, 255, 0.06);
     --text-primary: #F5F8FE;
-    --text-secondary: #9BA6BC;
-    --text-tertiary: #66718A;
+    --text-secondary: #A8B3C9;
+    --text-tertiary: #6B7690;
     --color-accent: #10B981;
     --color-accent-contrast: #052E16;
     --color-accent-muted: rgba(16, 185, 129, 0.14);
@@ -397,6 +397,27 @@ body {
 }
 .nyvessa-pop {
   animation: nyvessa-pop 0.32s var(--ease-standard);
+}
+
+/* Artwork flow dash drift (transform/opacity-safe: stroke-dashoffset only) */
+@keyframes nyvessa-flow-dash {
+  to { stroke-dashoffset: -24; }
+}
+.nyvessa-flow-dash {
+  animation: nyvessa-flow-dash 2.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nyvessa-flow-dash { animation: none; }
+  .nyvessa-pop { animation: none; }
+}
+
+/* Indeterminate progress slide (transform only) */
+@keyframes nyvessa-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(320%); }
+}
+.nyvessa-indeterminate {
+  animation: nyvessa-indeterminate 1.2s var(--ease-out) infinite;
 }
 
 /* ==========================================================================

@@ -14,10 +14,15 @@ import {
   ScanLine,
   Crop,
   X,
+  Check,
   UsersRound,
 } from 'lucide-react';
 import { SplitBillModal } from '../modals/SplitBillModal';
-import { NyvessaSection } from '../ui/primitives';
+import { FadeThrough } from '../../styles/motionPrimitives';
+import { motionDurations, motionEasings } from '../../styles/motion';
+import { typeRoles } from '../../styles/typography';
+import { PremiumArtwork, ArtworkVariant } from '../ui/PremiumArtwork';
+import { ErrorComposition } from '../ui/screens';
 import { useReviewStore } from '../../store/useReviewStore';
 import { processSharedPayment } from '../../domain/parser/shareReceiver';
 import { PARSER_FIXTURES } from '../../domain/parser/fixtures';
@@ -43,6 +48,13 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
   const { setPendingTransaction } = useReviewStore();
   const requestCounter = useStatementImportRequestStore((s) => s.requestCounter);
   const [activeChannel, setActiveChannel] = useState<'hub' | 'paste'>('hub');
+  /** Expanding method: selected module dominates, the rest recede. */
+  const [expandedMethod, setExpandedMethod] = useState<'screenshot' | 'camera' | 'statement' | 'paste' | null>(null);
+  const selectMethod = (m: 'screenshot' | 'camera' | 'statement' | 'paste') => {
+    triggerHaptic('selection');
+    setExpandedMethod((prev) => (prev === m ? null : m));
+    setActiveChannel(m === 'paste' && expandedMethod !== 'paste' ? 'paste' : 'hub');
+  };
   const [pastedText, setPastedText] = useState('');
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -299,16 +311,14 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
 
   return (
     <>
-      <div className="max-w-md mx-auto px-5 pt-3 pb-28 space-y-6">
-        {/* Top Header */}
-        <div className="space-y-1">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-            Spatial Capture
-          </div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-neutral-100">
+      <FadeThrough className="mx-auto w-full max-w-md px-5 pt-2 pb-28">
+        {/* Masthead — what do you have? */}
+        <div className="space-y-1 px-1">
+          <p className={`${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>Capture</p>
+          <h1 className={`${typeRoles.headline} text-[var(--text-primary)]`}>
             {t('whatHappened')}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-neutral-400">
+          </h1>
+          <p className={`${typeRoles.bodySmall} text-[var(--text-secondary)]`}>
             {t('captureSubtitle')}
           </p>
         </div>
@@ -319,176 +329,106 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
           <ArrowRight className="w-4 h-4 text-[var(--text-secondary)]" />
         </button>
 
-        {/* 1. MONEY MOVEMENT SECTION (Primary Spatial Actions) */}
-        <NyvessaSection title={t('moneyMovement')}>
-          <div className="grid grid-cols-1 gap-2.5">
-            {/* I SPENT (Hero Primary Action) */}
+        {/* MANUAL — open composition, Expense leads */}
+        <section aria-label={t('moneyMovement')} className="space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('medium');
+              onOpenManualAdd('expense');
+            }}
+            className="group flex w-full items-center justify-between px-1 py-3 text-left active:scale-[0.99] transition-transform min-h-[64px]"
+          >
+            <span>
+              <span className={`block ${typeRoles.subheadline} text-[var(--text-primary)] group-active:text-[var(--color-accent)] transition-colors`}>
+                I spent
+              </span>
+              <span className={`block ${typeRoles.bodySmall} text-[var(--text-secondary)]`}>
+                Record an expense with smart category matching
+              </span>
+            </span>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent)] text-[var(--color-accent-contrast)]" aria-hidden>
+              <ArrowRight className="h-4 w-4 stroke-[2.5]" />
+            </span>
+          </button>
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('medium');
-                onOpenManualAdd('expense');
+                onOpenManualAdd('income');
               }}
-              className="w-full nyx-hero-card rounded-3xl min-h-[88px] p-4.5 text-left transition-transform cursor-pointer active:scale-[0.98] border-emerald-500/20 shadow-md flex items-center justify-between"
+              className="rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 text-left active:scale-[0.98] transition-transform min-h-[88px]"
             >
-              <div className="flex items-center gap-3.5">
-                <div className="w-11 h-11 rounded-2xl bg-rose-500/10 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center border border-rose-500/20 shadow-xs shrink-0">
-                  <TrendingDown className="w-5 h-5 stroke-[2.5]" />
-                </div>
-                <div>
-                  <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
-                    I spent
-                  </div>
-                  <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                    Record an expense with smart category matching
-                  </div>
-                </div>
-              </div>
-
-              <div className="w-8 h-8 rounded-full bg-[var(--text-primary)] text-[var(--bg-canvas)] flex items-center justify-center shrink-0">
-                <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-              </div>
+              <TrendingUp className="h-5 w-5 text-emerald-500" aria-hidden />
+              <span className="mt-2 block text-[15px] font-bold text-[var(--text-primary)]">I received</span>
+              <span className="mt-0.5 block text-[12px] text-[var(--text-secondary)]">Log income or payout</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                onOpenManualAdd('transfer');
+              }}
+              className="rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 text-left active:scale-[0.98] transition-transform min-h-[88px]"
+            >
+              <ArrowLeftRight className="h-5 w-5 text-indigo-400" aria-hidden />
+              <span className="mt-2 block text-[15px] font-bold text-[var(--text-primary)]">I moved money</span>
+              <span className="mt-0.5 block text-[12px] text-[var(--text-secondary)]">Transfer between accounts</span>
+            </button>
+          </div>
+        </section>
 
-            {/* SECONDARY ROW: I RECEIVED & I MOVED MONEY */}
-            <div className="grid grid-cols-2 gap-2.5">
-              {/* I RECEIVED */}
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('medium');
-                  onOpenManualAdd('income');
-                }}
-                className="glass-card rounded-3xl min-h-[88px] p-4 text-left transition-transform cursor-pointer active:scale-[0.98]"
-              >
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/20 mb-2.5">
-                  <TrendingUp className="w-5 h-5 stroke-[2.5]" />
-                </div>
-                <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
-                  I received
-                </div>
-                <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                  Log income or payout
-                </div>
-              </button>
-
-              {/* I MOVED MONEY (TRANSFER) */}
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('medium');
-                  onOpenManualAdd('transfer');
-                }}
-                className="glass-card rounded-3xl min-h-[88px] p-4 text-left transition-transform cursor-pointer active:scale-[0.98]"
-              >
-                <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-500/20 mb-2.5">
-                  <ArrowLeftRight className="w-5 h-5 stroke-[2.5]" />
-                </div>
-                <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
-                  I moved money
-                </div>
-                <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                  Transfer between accounts
-                </div>
-              </button>
+        {/* AUTOMATED — expanding method modules (selected expands, rest recede) */}
+        <section aria-label={t('captureAutomatically')} className="space-y-2">
+          <h2 className={`px-1 ${typeRoles.sectionHeading} text-[var(--text-secondary)]`}>{t('captureAutomatically')}</h2>
+          <div className="space-y-2">
+            <MethodModule
+              expanded={expandedMethod === null || expandedMethod === 'screenshot'}
+              dimmed={expandedMethod !== null && expandedMethod !== 'screenshot'}
+              artwork="screenshot"
+              title="Screenshot"
+              body="Payment screenshots read fully on-device"
+              accent
+              onSelect={() => selectMethod('screenshot')}
+              actionLabel="Choose image"
+              onAction={() => fileInputRef.current?.click()}
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <MethodModule
+                compact
+                expanded={expandedMethod === null || expandedMethod === 'camera'}
+                dimmed={expandedMethod !== null && expandedMethod !== 'camera'}
+                artwork="camera"
+                title="Camera"
+                body="Snap a bill"
+                onSelect={() => selectMethod('camera')}
+                actionLabel="Take photo"
+                onAction={() => cameraInputRef.current?.click()}
+              />
+              <MethodModule
+                compact
+                expanded={expandedMethod === null || expandedMethod === 'statement'}
+                dimmed={expandedMethod !== null && expandedMethod !== 'statement'}
+                artwork="empty"
+                title={t('importStatement')}
+                body={t('statementDesc')}
+                onSelect={() => selectMethod('statement')}
+                actionLabel="Import"
+                onAction={() => setIsStatementImportOpen(true)}
+              />
+              <MethodModule
+                compact
+                expanded={expandedMethod === null || expandedMethod === 'paste'}
+                dimmed={expandedMethod !== null && expandedMethod !== 'paste'}
+                artwork="review"
+                title={t('sharePayment')}
+                body={t('pasteUpiDesc')}
+                onSelect={() => selectMethod('paste')}
+              />
             </div>
           </div>
-        </NyvessaSection>
-
-        {/* 2. AUTOMATED CAPTURE CHANNELS */}
-        <NyvessaSection title={t('captureAutomatically')}>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {/* Share / Paste Payment */}
-            <div
-              onClick={() => {
-                triggerHaptic('selection');
-                setActiveChannel(activeChannel === 'paste' ? 'hub' : 'paste');
-              }}
-              className={`glass-card rounded-3xl min-h-[88px] p-4 cursor-pointer transition-transform active:scale-[0.98] ${
-                activeChannel === 'paste' ? 'ring-2 ring-[var(--color-accent)]/40 bg-[var(--color-accent)]/[0.02]' : ''
-              }`}
-            >
-              <div className="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-2.5">
-                <QrCode className="w-4 h-4" />
-              </div>
-              <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
-                {t('sharePayment')}
-              </div>
-              <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                {t('pasteUpiDesc')}
-              </div>
-            </div>
-
-            {/* Scan Receipt: direct camera + gallery picker */}
-            <div
-              className="glass-card rounded-3xl min-h-[88px] p-4 cursor-pointer transition-transform active:scale-[0.98]"
-            >
-              <div
-                onClick={() => {
-                  triggerHaptic('selection');
-                  fileInputRef.current?.click();
-                }}
-              >
-                <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-2.5">
-                  <Camera className="w-4 h-4" />
-                </div>
-                <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
-                  {t('scanReceipt')}
-                </div>
-                <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                  {t('ocrDesc')}
-                </div>
-                <div className="text-[10px] text-slate-400 dark:text-neutral-500 mt-0.5">
-                  Receipts · statements · invoices · PDFs
-                </div>
-              </div>
-              <div className="flex gap-1.5 mt-2.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    triggerHaptic('selection');
-                    cameraInputRef.current?.click();
-                  }}
-                  className="flex-1 py-1.5 min-h-[44px] rounded-lg glass-panel-subtle text-[10px] font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer active:scale-[0.98] transition-transform"
-                >
-                  Take photo
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    triggerHaptic('selection');
-                    fileInputRef.current?.click();
-                  }}
-                  className="flex-1 py-1.5 min-h-[44px] rounded-lg glass-panel-subtle text-[10px] font-semibold text-slate-700 dark:text-neutral-300 cursor-pointer active:scale-[0.98] transition-transform"
-                >
-                  Gallery
-                </button>
-              </div>
-            </div>
-
-            {/* Import Statement */}
-            <div
-              onClick={() => {
-                triggerHaptic('selection');
-                setIsStatementImportOpen(true);
-              }}
-              className="glass-card rounded-3xl min-h-[88px] p-4 cursor-pointer transition-transform active:scale-[0.98]"
-            >
-              <div className="w-9 h-9 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-2.5">
-                <FileText className="w-4 h-4" />
-              </div>
-              <div className="text-[16px] font-bold text-slate-900 dark:text-neutral-100">
-                {t('importStatement')}
-              </div>
-              <div className="text-[12.5px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                {t('statementDesc')}
-              </div>
-            </div>
-          </div>
-        </NyvessaSection>
+        </section>
 
         {/* Hidden inputs for scanning.
             Two paths with real Android behaviour:
@@ -703,72 +643,24 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
           )}
         </AnimatePresence>
 
-        {/* OCR In-Progress Feedback — real pipeline progress only, cancellable */}
+        {/* OCR JOURNEY — intelligent scan experience, human copy only */}
         {isScanningReceipt && ocrProgress && (
-          <div className={`glass-card rounded-3xl p-5 space-y-3 ${ocrProgress.stage === 'complete' ? 'nyvessa-pop' : ''}`}>
-            <div className="flex items-center gap-3">
-              {ocrProgress.stage === 'complete' ? (
-                <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[11px] font-bold nyvessa-pop">✓</span>
-              ) : (
-                <Loader2 className="w-5 h-5 text-emerald-500 animate-spin" />
-              )}
-              <div className="flex-1">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-                  {ocrProgress.stage === 'complete' ? 'Complete' : `Phase · ${ocrProgress.stage}`}
-                </div>
-                <div className="text-xs font-bold text-slate-900 dark:text-neutral-100 mt-0.5">
-                  Scanning document on-device
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  {ocrProgress.message || (ocrProgress.stage === 'preprocessing' ? t('preparingImage') : t('extracting'))}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCancelScan}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle text-xs font-bold text-slate-600 dark:text-neutral-300 cursor-pointer active:scale-[0.98]"
-                aria-label="Cancel scan"
-              >
-                Cancel
-              </button>
-            </div>
-
-            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
-              <div
-                className="h-full bg-emerald-500 transition-all duration-300"
-                style={{ width: `${Math.round(Math.max(0, Math.min(1, ocrProgress.progress)) * 100)}%` }}
-              />
-            </div>
-          </div>
+          <ScanJourney progress={ocrProgress} onCancel={handleCancelScan} />
         )}
 
         {ocrError && (
-          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-400 text-xs space-y-2.5">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{ocrError}</span>
-            </div>
-                <div className="grid grid-cols-2 gap-2">
-              {canRetryOcr && (
-                <button
-                  type="button"
-                  onClick={() => { triggerHaptic('selection'); handleRetryOcr(); }}
-                  className="py-2 min-h-[44px] rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11px] font-bold text-rose-700 dark:text-rose-300 cursor-pointer active:scale-[0.98] transition-transform"
-                >
-                  Retry
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => { triggerHaptic('selection'); setOcrError(null); setPendingImage(null); onOpenManualAdd('expense'); }}
-                className={`py-2 min-h-[44px] rounded-xl bg-slate-500/10 border border-slate-400/25 text-[11px] font-bold text-slate-700 dark:text-neutral-300 cursor-pointer active:scale-[0.98] transition-transform ${canRetryOcr ? '' : 'col-span-2'}`}
-              >
-                Enter manually
-              </button>
-            </div>
-          </div>
+          <ErrorComposition
+            artwork="error"
+            title="We couldn't read this payment"
+            safeNote="Your image is still safe."
+            body={ocrError}
+            primaryLabel={canRetryOcr ? 'Try again' : undefined}
+            onPrimary={canRetryOcr ? () => { triggerHaptic('selection'); handleRetryOcr(); } : undefined}
+            secondaryLabel="Enter manually"
+            onSecondary={() => { triggerHaptic('selection'); setOcrError(null); setPendingImage(null); onOpenManualAdd('expense'); }}
+          />
         )}
-      </div>
+      </FadeThrough>
 
       {/* Statement Import Sheet (file import + scanned statement preview) */}
       <StatementImportSheet
@@ -781,5 +673,135 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
       />
       <SplitBillModal isOpen={isSplitBillOpen} onClose={() => setIsSplitBillOpen(false)} />
     </>
+  );
+};
+
+/**
+ * MethodModule — one capture method. Selected module expands and dominates;
+ * the rest recede (dimmed, compact). Compact variant for the secondary row.
+ */
+const MethodModule: React.FC<{
+  artwork: ArtworkVariant;
+  title: string;
+  body: string;
+  expanded: boolean;
+  dimmed: boolean;
+  compact?: boolean;
+  accent?: boolean;
+  actionLabel?: string;
+  onSelect: () => void;
+  onAction?: () => void;
+}> = ({ artwork, title, body, expanded, dimmed, compact = false, accent = false, actionLabel, onSelect, onAction }) => (
+  <motion.div
+    animate={{ opacity: dimmed ? 0.45 : 1, scale: dimmed ? 0.98 : 1 }}
+    transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
+    className={`overflow-hidden rounded-[20px] border transition-colors ${
+      expanded && !dimmed
+        ? 'border-[var(--color-accent)]/40 bg-[var(--bg-surface-1)]'
+        : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)]'
+    }`}
+  >
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-expanded={expanded && !dimmed}
+      className={`flex w-full items-center gap-3 text-left active:scale-[0.99] transition-transform ${compact ? 'p-3 min-h-[76px]' : 'p-4 min-h-[96px]'}`}
+    >
+      <PremiumArtwork variant={artwork} animated={false} className={`${compact ? 'h-10' : 'h-14'} w-auto shrink-0 text-[var(--color-accent)]`} />
+      <span className="min-w-0 flex-1">
+        <span className={`block ${compact ? 'text-[14px]' : 'text-[16px]'} font-bold text-[var(--text-primary)]`}>{title}</span>
+        {!dimmed && <span className={`mt-0.5 block ${compact ? 'text-[11px]' : 'text-[12.5px]'} text-[var(--text-secondary)]`}>{body}</span>}
+      </span>
+      {accent && <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--color-accent)]" aria-hidden />}
+    </button>
+    <AnimatePresence initial={false}>
+      {expanded && !dimmed && actionLabel && onAction && (
+        <motion.div
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: 'auto', opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={{ duration: motionDurations.standard, ease: motionEasings.out }}
+          className="overflow-hidden"
+        >
+          <div className="px-4 pb-4">
+            <button
+              type="button"
+              onClick={onAction}
+              className="w-full rounded-2xl bg-[var(--color-accent)] py-3 min-h-[48px] text-[13px] font-bold text-[var(--color-accent-contrast)] active:scale-[0.99] transition-transform"
+            >
+              {actionLabel}
+            </button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  </motion.div>
+);
+
+/**
+ * ScanJourney — the OCR journey as an intelligent experience:
+ * scan artwork with moving path → staged checklist → progress → cancel.
+ * Human copy only; never engine names.
+ */
+const ScanJourney: React.FC<{ progress: OcrProcessingProgress; onCancel: () => void }> = ({ progress, onCancel }) => {
+  const done = progress.stage === 'complete';
+  const stages = [
+    { id: 'preprocessing', label: 'Finding payment screen' },
+    { id: 'recognizing', label: 'Finding merchant · amount · details' },
+    { id: 'parsing', label: 'Checking details' },
+  ];
+  const order = ['preprocessing', 'recognizing', 'parsing', 'complete'];
+  const stageIdx = Math.max(0, order.indexOf(progress.stage));
+  return (
+    <div className={`rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-4 ${done ? 'nyvessa-pop' : ''}`} role="status" aria-live="polite" aria-label="Reading your payment">
+      <div className="flex justify-center" aria-hidden>
+        <PremiumArtwork variant="scan" className="h-24 w-auto text-[var(--color-accent)]" />
+      </div>
+      <p className={`text-center ${typeRoles.subheadline} text-[var(--text-primary)]`}>
+        {done ? 'Checking details' : 'Reading your payment'}
+      </p>
+      <ul className="space-y-2">
+        {stages.map((s, i) => {
+          const state = done || i < stageIdx ? 'done' : i === stageIdx ? 'active' : 'todo';
+          return (
+            <li key={s.id} className="flex items-center gap-2.5" aria-current={state === 'active' ? 'step' : undefined}>
+              <span
+                className={`flex h-5 w-5 items-center justify-center rounded-full ${
+                  state === 'done' ? 'bg-emerald-500 text-white' : state === 'active' ? 'bg-[var(--color-accent-muted)] text-[var(--color-accent)]' : 'bg-[var(--bg-surface-3)] text-[var(--text-tertiary)]'
+                }`}
+                aria-hidden
+              >
+                {state === 'done' ? (
+                  <Check className="h-3 w-3" />
+                ) : state === 'active' ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                )}
+              </span>
+              <span className={`text-[13px] ${state === 'todo' ? 'text-[var(--text-tertiary)]' : 'font-semibold text-[var(--text-primary)]'}`}>
+                {s.label}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-surface-3)]" aria-hidden>
+        <div
+          className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-300"
+          style={{ width: `${Math.round(Math.max(0, Math.min(1, progress.progress)) * 100)}%` }}
+        />
+      </div>
+      {!done && (
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Cancel scan"
+          className="w-full min-h-[48px] rounded-2xl border border-[var(--border-subtle)] text-[13px] font-semibold text-[var(--text-secondary)] active:scale-[0.99] transition-transform"
+        >
+          Cancel
+        </button>
+      )}
+    </div>
   );
 };

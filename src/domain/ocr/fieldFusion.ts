@@ -33,10 +33,23 @@ export function fuseAmountField(candidates: FieldCandidate<number>[]): { value?:
   });
   const [key, best] = ranked[0];
   const avgConf = best.total / best.count;
-  const consensusBoost = best.count >= 2 ? 0.12 : best.count >= 3 ? 0.18 : 0;
+  // NOTE: order matters — check >=3 before >=2 (previous code made the
+  // second arm unreachable).
+  const consensusBoost = best.count >= 3 ? 0.18 : best.count >= 2 ? 0.12 : 0;
+  // Material disagreement guard: if top two distinct values differ materially
+  // (>1% relative and >₹1 abs), cap confidence so Review is forced. Callers
+  // must surface needsReview instead of silently picking a winner.
+  let capped = Math.min(0.99, avgConf + consensusBoost);
+  if (ranked.length > 1) {
+    const runner = ranked[1][1].example;
+    const absDiff = Math.abs(runner - best.example);
+    const relDiff = absDiff / Math.max(1, Math.abs(best.example));
+    if (absDiff > 1 && relDiff > 0.01) capped = Math.min(capped, 0.45);
+  }
+  void key;
   return {
     value: best.example,
-    confidence: Math.min(0.99, avgConf + consensusBoost),
+    confidence: capped,
   };
 }
 

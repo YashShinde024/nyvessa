@@ -40,6 +40,8 @@ import { CHARACTER_AVATARS, NEUTRAL_AVATAR_PLACEHOLDER } from '../../constants/c
 import { SUPPORTED_CURRENCIES, formatCurrencyAmount } from '../../constants/currencies';
 import { AppTheme } from '../../types';
 import { FlowingWaveBackground } from '../ui/FlowingWaveBackground';
+import { PremiumArtwork, ArtworkVariant } from '../ui/PremiumArtwork';
+import { SharedAxis, StaggerChildren, StaggerItem } from '../../styles/motionPrimitives';
 import { useTranslation } from '../../i18n/useTranslation';
 import {
   requestNotificationPermission,
@@ -449,26 +451,23 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
       <FlowingWaveBackground step={step} />
 
       <div className="relative w-full max-w-sm glass-elevated rounded-3xl p-6 sm:p-7 shadow-2xl border border-[var(--border-glass)] overflow-hidden min-h-[min(480px,100%)] max-h-full overflow-y-auto flex flex-col justify-between z-10">
-        {/* Subtle segmented progress — position only, never "Step N of 15" */}
+        {/* Continuous progress — a hairline, never "Step N of 15" */}
         {!isTransitioningHome && (
           <div className="space-y-3 mb-2">
             <div
-              className="flex gap-1"
+              className="h-[3px] overflow-hidden rounded-full bg-[var(--border-subtle)]"
               role="progressbar"
               aria-valuenow={step}
               aria-valuemin={1}
               aria-valuemax={TOTAL_STEPS}
-              aria-label={`${t('obStepOf')} ${step}`}
+              aria-label="Onboarding progress"
             >
-              {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
-                <span
-                  key={i}
-                  aria-hidden="true"
-                  className={`h-1 flex-1 rounded-full transition-colors duration-300 ${
-                    i < step ? 'bg-[var(--text-primary)]' : 'bg-[var(--border-subtle)]'
-                  }`}
-                />
-              ))}
+              <motion.div
+                className="h-full rounded-full bg-[var(--color-accent)]"
+                initial={false}
+                animate={{ width: `${(step / TOTAL_STEPS) * 100}%` }}
+                transition={{ duration: 0.3, ease: 'easeOut' }}
+              />
             </div>
 
             <div className="flex items-center justify-between min-h-[44px]">
@@ -500,34 +499,59 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
 
         {/* Story screens */}
         <div className="flex-1 flex flex-col justify-center" aria-live="polite" aria-atomic="true">
-          <span className="sr-only">{t('obStepOf')} {step}</span>
+          <span className="sr-only">Setting up Nyvessa</span>
+          {/* Evolving artwork: logo → identity → money → capture → intelligence → protection → home */}
+          {!isTransitioningHome && step !== 1 && (
+            <div className="flex justify-center pb-2" aria-hidden>
+              <PremiumArtwork
+                variant={
+                  step <= 3 ? 'identity' : step <= 5 ? 'money' : step <= 7 ? 'capture' : step <= 9 ? 'intelligence' : step <= 13 ? 'protection' : 'story'
+                }
+                animated={false}
+                className="h-16 w-auto opacity-80"
+              />
+            </div>
+          )}
           <AnimatePresence mode="wait">
             {isTransitioningHome ? (
+              /* FINAL MORPH — artwork contracts into the Home hero, then home appears */
               <motion.div
                 key="transition"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, scale: 0.97 }}
                 onAnimationComplete={() => onComplete()}
-                className="py-12 flex flex-col items-center justify-center text-center space-y-4"
+                className="py-10 flex flex-col items-center justify-center text-center space-y-4"
               >
-                <div className="w-16 h-16 rounded-3xl bg-[var(--color-accent-muted)] text-[var(--text-primary)] flex items-center justify-center border border-[var(--color-accent)]/30 shadow-lg">
-                  <Sparkles className="w-8 h-8" />
-                </div>
-                <div className="space-y-1">
+                <motion.div
+                  initial={{ opacity: 0, scale: 1.15 }}
+                  animate={{ opacity: 1, scale: 0.9 }}
+                  transition={{ duration: 0.7, ease: 'easeOut' }}
+                >
+                  <PremiumArtwork variant="story" animated={false} className="h-28 w-auto text-[var(--color-accent)]" label="Entering Nyvessa" />
+                </motion.div>
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5, delay: 0.25, ease: 'easeOut' }}
+                  className="space-y-1"
+                >
                   <h3 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
                     {name.trim() ? t('obReadyTitle', { name: name.trim() }) : t('obReadyFallback')}
                   </h3>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    {t('obReadyA')} {t('obReadyB')} {t('obReadyC')}
+                  <p className="text-[13px] text-[var(--text-secondary)]">
+                    Your money space is ready
                   </p>
-                </div>
+                </motion.div>
               </motion.div>
             ) : (
               <>
                 {/* SCREEN 1 — WELCOME */}
                 {step === 1 && (
                   <motion.div key="step1" {...stepMotion} className="space-y-5 py-3">
+                    <SharedAxis>
+                      <PremiumArtwork variant="onboarding" className="h-32 w-auto text-[var(--color-accent)]" label="Nyvessa introduction artwork" />
+                    </SharedAxis>
                     <img
                       src="/brand/nyvessa-wordmark.png"
                       alt="Nyvessa"
@@ -579,7 +603,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                   </motion.div>
                 )}
 
-                {/* SCREEN 3 — OCR SHOWCASE (illustration only, never stored) */}
+                {/* SCREEN 3 — CAPTURE DEMO (staged illustration, never stored) */}
                 {step === 3 && (
                   <motion.div key="step3" {...stepMotion} className="space-y-4 py-2">
                     <div className="space-y-1">
@@ -590,25 +614,33 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                         {t('obOcrCopy')}
                       </p>
                     </div>
-                    <div className="glass-panel-subtle rounded-2xl p-3.5 space-y-2.5" aria-hidden="true">
-                      <div className="rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] p-2.5 font-mono text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                        SWIGGY ··· 4123<br />Total ₹349.00<br />UPI · 12 Aug
-                      </div>
-                      <div className="flex justify-center">
-                        <MoveRight className="w-4 h-4 text-[var(--color-accent)]" />
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {['₹349', 'Swiggy', '12 Aug', 'UPI'].map((chip) => (
-                          <span key={chip} className="px-2 py-1 rounded-lg bg-[var(--color-accent-muted)] text-[var(--color-accent)] text-[11px] font-bold">
-                            {chip}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                        <Check className="w-3.5 h-3.5" />
-                        <span>You review before anything saves</span>
-                      </div>
-                    </div>
+                    <StaggerChildren className="rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-2.5" stagger={0.22}>
+                      <StaggerItem>
+                        <div className="rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] p-2.5 font-mono text-[11px] text-[var(--text-secondary)] leading-relaxed" aria-hidden="true">
+                          SWIGGY ··· 4123<br />Total ₹349.00<br />UPI · 12 Aug
+                        </div>
+                      </StaggerItem>
+                      <StaggerItem>
+                        <div className="flex justify-center" aria-hidden="true">
+                          <MoveRight className="w-4 h-4 text-[var(--color-accent)]" />
+                        </div>
+                      </StaggerItem>
+                      <StaggerItem>
+                        <div className="flex flex-wrap gap-1.5" aria-hidden="true">
+                          {['₹349', 'Swiggy', '12 Aug', 'UPI'].map((chip) => (
+                            <span key={chip} className="px-2 py-1 rounded-lg bg-[var(--color-accent-muted)] text-[var(--color-accent)] text-[11px] font-bold">
+                              {chip}
+                            </span>
+                          ))}
+                        </div>
+                      </StaggerItem>
+                      <StaggerItem>
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          <Check className="w-3.5 h-3.5" aria-hidden />
+                          <span>You review before anything saves</span>
+                        </div>
+                      </StaggerItem>
+                    </StaggerChildren>
                     <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed flex items-start gap-1.5">
                       <ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0 text-emerald-500" />
                       {t('obOcrTrust')}
@@ -616,7 +648,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                   </motion.div>
                 )}
 
-                {/* SCREEN 4 — STATEMENT SHOWCASE (illustration only) */}
+                {/* SCREEN 4 — STATEMENT + INTELLIGENCE DEMO (illustration only) */}
                 {step === 4 && (
                   <motion.div key="step4" {...stepMotion} className="space-y-4 py-2">
                     <div className="space-y-1">
@@ -627,7 +659,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                         {t('obStmtCopy')}
                       </p>
                     </div>
-                    <div className="glass-panel-subtle rounded-2xl p-3.5 space-y-2" aria-hidden="true">
+                    <div className="rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-2" aria-hidden="true">
                       {[
                         { k: 'Statement', v: 'HDFC · Aug' },
                         { k: 'Detected', v: '184 transactions' },
@@ -643,6 +675,17 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                         </div>
                       ))}
                     </div>
+                    {/* Intelligence coda — three concepts appearing in sequence, no fake values */}
+                    <StaggerChildren className="space-y-1.5" stagger={0.3}>
+                      {['Pattern found', 'Recurring payment found', 'Insight ready'].map((line) => (
+                        <StaggerItem key={line}>
+                          <div className="flex items-center gap-2 rounded-2xl bg-[var(--color-accent-muted)] px-3 py-2" aria-hidden="true">
+                            <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                            <span className="text-[11px] font-bold text-[var(--text-primary)]">{line}</span>
+                          </div>
+                        </StaggerItem>
+                      ))}
+                    </StaggerChildren>
                   </motion.div>
                 )}
 

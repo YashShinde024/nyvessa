@@ -30,8 +30,27 @@ export function toRupees(paise: number): number {
 import { formatCurrencyAmount, getCurrencyConfig } from '../constants/currencies';
 
 /**
+ * Canonical display helpers (v0.4). PREFER formatMoney / formatCompactMoney.
+ * formatINR kept as temporary backward-compatible alias (same name as the
+ * active-currency formatter in utils/formatters — both route to
+ * formatCurrencyAmount so output stays consistent).
+ */
+export function formatMoney(amountInRupees: number, includeDecimals = false, currencyCode = 'INR'): string {
+  return formatCurrencyAmount(amountInRupees, currencyCode, includeDecimals);
+}
+
+export function formatCompactMoney(amountInRupees: number, currencyCode = 'INR'): string {
+  // Compact path delegates to the active-currency compact formatter semantics.
+  // Keep simple here; components needing active-currency compact should import
+  // formatCompactMoney from utils/formatters.
+  void currencyCode;
+  return formatCurrencyAmount(amountInRupees, 'INR', false);
+}
+
+/**
  * Formats an amount (in rupees or paise) into standard currency format (Lakhs/Crores for INR).
  * Example: 124500 -> "₹1,24,500"
+ * @deprecated Prefer formatMoney(). Temporary alias.
  */
 export function formatINR(amountInRupees: number, includeDecimals = false, currencyCode = 'INR'): string {
   return formatCurrencyAmount(amountInRupees, currencyCode, includeDecimals);

@@ -66,9 +66,9 @@ export class BackupSerializer {
 
     for (const tx of transactions) {
       if (tx.type === 'expense') {
-        totalExpensePaise += tx.amountPaise || Math.round(tx.amount * 100);
+        totalExpensePaise += tx.amountPaise ?? Math.round(tx.amount * 100);
       } else if (tx.type === 'income') {
-        totalIncomePaise += tx.amountPaise || Math.round(tx.amount * 100);
+        totalIncomePaise += tx.amountPaise ?? Math.round(tx.amount * 100);
       }
 
       if (tx.date) {

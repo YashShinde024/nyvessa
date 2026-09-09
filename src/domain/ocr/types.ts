@@ -37,6 +37,27 @@ export interface OcrResult {
   needsCloserCheck?: boolean;
   /** True when the on-device fallback engine contributed to this result. */
   fallbackUsed?: boolean;
+  /** Structured v0.4 telemetry — DEV diagnostics only, never user copy. */
+  telemetry?: OcrTelemetry;
+}
+
+/**
+ * Structured OCR telemetry / debug object (v0.4 spec).
+ * Persisted only in-memory for the Review sheet + DEV panel.
+ */
+export interface OcrTelemetry {
+  sourceType: 'screenshot' | 'photo' | 'document' | 'unknown';
+  darkScreenshot: boolean;
+  regionsDetected: string[];
+  preprocessingVariants: string[];
+  enginesAttempted: string[];
+  processingMs: number;
+  candidateCount: number;
+  fieldCandidates: Record<string, Array<{ value: string | number; confidence: number; source: string }>>;
+  fieldConfidence: Record<string, number>;
+  directionEvidence: string[];
+  agreementScore: number; // 0..1 cross-engine field agreement
+  fallbackStatus: 'ok' | 'weak' | 'failed' | 'not-attempted';
 }
 
 export interface OcrTransactionResult {

@@ -60,6 +60,19 @@ export const RestoreConfirmModal: React.FC<RestoreConfirmModalProps> = ({
 
       {/* Modal Dialog */}
       <div className="relative w-full max-w-sm glass-card bg-white/95 dark:bg-[#0E1015]/95 rounded-2xl p-5 shadow-2xl border border-slate-200/80 dark:border-white/[0.08] z-10 space-y-4 animate-in fade-in zoom-in-95 duration-200">
+        {/* Staged flow: inspect → confirm → restore */}
+        <ol className="flex items-center gap-1.5" aria-label="Restore progress">
+          {['Inspect', 'Confirm', 'Restore'].map((s, i) => {
+            const activeIdx = isRestoring ? 2 : 1;
+            const done = i < activeIdx;
+            return (
+              <li key={s} className="flex flex-1 items-center gap-1.5" aria-current={i === activeIdx ? 'step' : undefined}>
+                <span className={`h-1 flex-1 rounded-full ${done || i === activeIdx ? 'bg-[var(--color-accent)]' : 'bg-[var(--border-subtle)]'}`} aria-hidden />
+                <span className={`text-[10px] font-bold ${i === activeIdx ? 'text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]'}`}>{s}</span>
+              </li>
+            );
+          })}
+        </ol>
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
@@ -236,9 +249,9 @@ export const RestoreConfirmModal: React.FC<RestoreConfirmModalProps> = ({
             className="flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             {isRestoring ? (
-              <span className="flex items-center gap-1.5">
-                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Restoring...
+              <span className="flex items-center gap-1.5" role="status">
+                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" aria-hidden />
+                Restoring — verifying as it lands
               </span>
             ) : (
               <>

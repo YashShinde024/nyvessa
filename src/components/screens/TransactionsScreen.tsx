@@ -6,25 +6,21 @@ import {
   SlidersHorizontal,
   ArrowUpDown,
   X,
-  Plus,
 } from 'lucide-react';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useTransactionViewStore } from '../../store/useTransactionViewStore';
-import { formatINR, formatTime } from '../../utils/formatters';
+import { formatMoney, formatTime } from '../../utils/formatters';
+import { CoreCalculations } from '../../finance/calculations/coreCalculations';
 import { localDateISO, localDatePlusDays } from '../../utils/dates';
 import { useActiveCurrency } from '../../utils/useActiveCurrency';
 import { Transaction } from '../../types';
 import { FilterSheet } from '../selectors/FilterSheet';
 import { SortSheet } from '../selectors/SortSheet';
 import { triggerHaptic } from '../../utils/haptics';
-import { NyvessaChip } from '../ui/primitives';
-import { NyvessaEmptyState } from '../ui/EmptyState';
-import { NyvessaSkeleton, SkeletonGroup } from '../ui/Skeleton';
-
-/** Small circle skeleton for the loading row (avatar-shaped placeholder). */
-const SkeletonCircle: React.FC = () => (
-  <div aria-hidden className="nyvessa-skeleton relative overflow-hidden h-11 w-11 rounded-full shrink-0 bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]" />
-);
+import { typeRoles } from '../../styles/typography';
+import { FadeThrough } from '../../styles/motionPrimitives';
+import { EmptyComposition, LoadingComposition } from '../ui/screens';
+import { NyvessaSkeleton } from '../ui/Skeleton';
 
 interface TransactionsScreenProps {
   onSelectTransaction: (tx: Transaction) => void;
@@ -34,60 +30,57 @@ interface TransactionsScreenProps {
 const INITIAL_RENDER_LIMIT = 120;
 const RENDER_LIMIT_STEP = 120;
 
-const TransactionRow = React.memo<{
+/**
+ * JournalRow — a timeline object: time rail + merchant/category/method +
+ * stable tabular amount. Tap expands into the detail story.
+ */
+const JournalRow = React.memo<{
   tx: Transaction;
   categoryName?: string;
-  currency: string;
   highlight?: string;
   onSelect: (tx: Transaction) => void;
-}>(({ tx, categoryName, currency, highlight, onSelect }) => {
+  firstOfDay: boolean;
+}>(({ tx, categoryName, highlight, onSelect, firstOfDay }) => {
   const isIncome = tx.type === 'income';
   const isTransfer = tx.type === 'transfer';
-
   return (
-    <motion.div
+    <motion.button
+      type="button"
       exit={{ opacity: 0 }}
       transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
       onClick={() => {
         triggerHaptic('selection');
         onSelect(tx);
       }}
-      className="py-3 min-h-[64px] flex items-center justify-between cursor-pointer rounded-2xl px-2.5 -mx-2.5 active:scale-[0.99] active:bg-[var(--bg-surface-2)] transition-transform"
+      aria-label={`${tx.merchant}, ${formatMoney(tx.amount)}`}
+      className="relative grid w-full grid-cols-[52px_1fr_auto] items-center gap-3 px-1 py-3 min-h-[64px] text-left active:bg-[var(--bg-surface-1)] rounded-2xl transition-colors"
     >
-      <div className="space-y-0.5 max-w-[65%]">
-        <div className="text-[15px] font-bold text-slate-900 dark:text-neutral-100 truncate">
+      {/* Time rail */}
+      <span className="flex flex-col items-center gap-1" aria-hidden>
+        <span className={`tabular-nums text-[11px] font-semibold ${firstOfDay ? 'text-[var(--color-accent)]' : 'text-[var(--text-tertiary)]'}`}>
+          {tx.time ? formatTime(tx.time).replace(' ', '') : '··:··'}
+        </span>
+        <span className="w-px flex-1 bg-[var(--border-subtle)]" />
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-[15px] font-bold text-[var(--text-primary)]">
           <HighlightText text={tx.merchant} query={highlight} />
-        </div>
-        <div className="text-[13px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 truncate">
-          <span>
-            {categoryName || (isIncome ? 'Income' : isTransfer ? 'Transfer' : 'Expense')}
-          </span>
-          <span>·</span>
-          <span>{tx.paymentMethod}</span>
-          {tx.time && (
-            <>
-              <span>·</span>
-              <span>{formatTime(tx.time)}</span>
-            </>
-          )}
-        </div>
-      </div>
-
-      <div
-        className={`text-sm font-bold font-mono tabular-nums text-right shrink-0 ${
-          isIncome
-            ? 'text-income'
-            : isTransfer
-            ? 'text-transfer'
-            : 'text-slate-900 dark:text-neutral-100'
+        </span>
+        <span className="mt-0.5 block truncate text-[12.5px] text-[var(--text-secondary)]">
+          {[categoryName || (isIncome ? 'Income' : isTransfer ? 'Transfer' : 'Expense'), tx.paymentMethod].filter(Boolean).join(' · ')}
+        </span>
+      </span>
+      <span
+        className={`shrink-0 tabular-nums text-[15px] font-bold ${
+          isIncome ? 'text-emerald-600 dark:text-emerald-400' : isTransfer ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'
         }`}
       >
-        {isIncome ? `+${formatINR(tx.amount)}` : isTransfer ? `${formatINR(tx.amount)}` : `−${formatINR(tx.amount)}`}
-      </div>
-    </motion.div>
+        {isIncome ? `+${formatMoney(tx.amount)}` : isTransfer ? formatMoney(tx.amount) : `−${formatMoney(tx.amount)}`}
+      </span>
+    </motion.button>
   );
 });
-TransactionRow.displayName = 'TransactionRow';
+JournalRow.displayName = 'JournalRow';
 
 /** Subtle search-match highlight — accent wash, never layout-shifting. */
 const HighlightText: React.FC<{ text: string; query?: string }> = ({ text, query }) => {
@@ -106,16 +99,20 @@ const HighlightText: React.FC<{ text: string; query?: string }> = ({ text, query
   );
 };
 
+/**
+ * v0.5 TRANSACTIONS — a financial journal, rebuilt from zero.
+ * Date mastheads → time-railed rows → day totals. Search + type rail +
+ * sort/filter stay quiet until needed.
+ */
 export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   onSelectTransaction,
   onOpenCapture,
 }) => {
-  // Granular store subscriptions — avoid whole-tree rerenders on unrelated state changes
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
   const isLoading = useTransactionStore((s) => s.isLoading);
-  // Currency subscription re-formats all amounts when Settings > Currency changes
   const currency = useActiveCurrency();
+  void currency;
 
   const [searchInput, setSearchInput] = [useTransactionViewStore((s) => s.searchInput), useTransactionViewStore((s) => s.setSearchInput)];
   const [debouncedQuery, setDebouncedQuery] = useState(useTransactionViewStore.getState().searchInput);
@@ -125,7 +122,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_LIMIT);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
-  // Debounce search so keystrokes don't refilter/re-render the entire list
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(searchInput);
@@ -134,15 +130,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Filter state lives in the view store so it survives tab switches
   const [activeFilter, setActiveFilter] = [useTransactionViewStore((s) => s.activeFilter), useTransactionViewStore((s) => s.setActiveFilter)];
 
-  // Reset render window when filters/sort change
   useEffect(() => {
     setRenderLimit(INITIAL_RENDER_LIMIT);
   }, [activeFilter, currentSort]);
 
-  // O(1) category lookups instead of find() inside loops
   const categoryMap = useMemo(() => {
     const map = new Map<string, string>();
     (categories || []).forEach((c) => map.set(c.id, c.name));
@@ -153,28 +146,24 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const todayStr = localDateISO(now);
   const yesterdayStr = localDatePlusDays(now, -1);
 
-  const formatTimelineHeader = useMemo(() => {
+  const formatDayMasthead = useMemo(() => {
     return (dateStr: string) => {
-      if (dateStr === todayStr) return 'TODAY';
-      if (dateStr === yesterdayStr) return 'YESTERDAY';
+      if (dateStr === todayStr) return { day: 'Today', date: formatDayDate(dateStr) };
+      if (dateStr === yesterdayStr) return { day: 'Yesterday', date: formatDayDate(dateStr) };
       try {
         const d = new Date(dateStr + 'T12:00:00');
-        return d.toLocaleDateString('en-US', {
-          weekday: 'long',
-          day: 'numeric',
-          month: 'short',
-        });
+        return {
+          day: d.toLocaleDateString('en-US', { weekday: 'long' }),
+          date: d.toLocaleDateString('en-US', { day: 'numeric', month: 'long' }),
+        };
       } catch {
-        return dateStr;
+        return { day: dateStr, date: '' };
       }
     };
   }, [todayStr, yesterdayStr]);
 
-  // Filtered & Sorted Transactions
   const processedTransactions = useMemo(() => {
     let list = [...(transactions || [])].filter((t): t is Transaction => Boolean(t && t.id));
-
-    // 1. Search Query filter (merchant, notes, reference, upi, category)
     const q = debouncedQuery.toLowerCase().trim();
     if (q) {
       list = list.filter((t) => {
@@ -189,38 +178,26 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         );
       });
     }
-
-    // 2. Type filter
     if (activeFilter.type && activeFilter.type !== 'all') {
       list = list.filter((t) => t.type === activeFilter.type);
     }
-
-    // 3. Category filter
     if (activeFilter.categoryId) {
       list = list.filter((t) => t.categoryId === activeFilter.categoryId);
     }
-
-    // 4. Account filter
     if (activeFilter.accountId) {
       list = list.filter(
         (t) => t.accountId === activeFilter.accountId || t.toAccountId === activeFilter.accountId
       );
     }
-
-    // 5. Payment method filter
     if (activeFilter.paymentMethod) {
       list = list.filter((t) => t.paymentMethod === activeFilter.paymentMethod);
     }
-
-    // 6. Min & Max Amount
     if (activeFilter.minAmount !== undefined && !isNaN(activeFilter.minAmount)) {
       list = list.filter((t) => t.amount >= activeFilter.minAmount!);
     }
     if (activeFilter.maxAmount !== undefined && !isNaN(activeFilter.maxAmount)) {
       list = list.filter((t) => t.amount <= activeFilter.maxAmount!);
     }
-
-    // 7. Sorting
     list.sort((a, b) => {
       switch (currentSort) {
         case 'date-asc':
@@ -236,42 +213,35 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           return (b.timestamp || 0) - (a.timestamp || 0);
       }
     });
-
     return list;
   }, [transactions, categoryMap, debouncedQuery, activeFilter, currentSort]);
 
-  // Group transactions by date (bounded by renderLimit for smooth scrolling at scale)
   const { groupedTransactions, totalMatching } = useMemo(() => {
     const groups: {
-      label: string;
+      label: { day: string; date: string };
       date: string;
       items: Transaction[];
       totalExpense: number;
       totalIncome: number;
     }[] = [];
-
     let count = 0;
     for (const tx of processedTransactions) {
       if (!tx) continue;
       if (count >= renderLimit) break;
       count++;
-
-      const label = formatTimelineHeader(tx.date);
-
+      const label = formatDayMasthead(tx.date);
       let group = groups[groups.length - 1];
       if (!group || group.date !== tx.date) {
         group = { label, date: tx.date, items: [], totalExpense: 0, totalIncome: 0 };
         groups.push(group);
       }
       group.items.push(tx);
-      if (tx.type === 'expense') group.totalExpense += tx.amount || 0;
-      if (tx.type === 'income') group.totalIncome += tx.amount || 0;
+      if (tx.type === 'expense') group.totalExpense += CoreCalculations.txPaise(tx) / 100;
+      if (tx.type === 'income') group.totalIncome += CoreCalculations.txPaise(tx) / 100;
     }
-
     return { groupedTransactions: groups, totalMatching: processedTransactions.length };
-  }, [processedTransactions, renderLimit, formatTimelineHeader]);
+  }, [processedTransactions, renderLimit, formatDayMasthead]);
 
-  // Incrementally render more rows when the sentinel scrolls into view
   useEffect(() => {
     const el = loadMoreSentinelRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
@@ -303,9 +273,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const typeOptions = [
     { id: 'all' as const, label: 'All' },
-    { id: 'expense' as const, label: 'Expenses' },
-    { id: 'income' as const, label: 'Income' },
-    { id: 'transfer' as const, label: 'Transfers' },
+    { id: 'expense' as const, label: 'Out' },
+    { id: 'income' as const, label: 'In' },
+    { id: 'transfer' as const, label: 'Moved' },
   ];
 
   const handleResetFilters = () => {
@@ -317,48 +287,41 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   return (
     <>
-      <div className="max-w-md mx-auto px-5 pt-3 pb-28 space-y-5">
-        {/* Header Context */}
-        <div className="flex items-center justify-between">
+      <FadeThrough className="mx-auto w-full max-w-md px-5 pt-2 pb-28">
+        {/* Masthead */}
+        <div className="flex items-end justify-between px-1">
           <div>
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-neutral-100">
-              Activity
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
+            <h1 className={`${typeRoles.headline} text-[var(--text-primary)]`}>Journal</h1>
+            <p className={`mt-0.5 ${typeRoles.bodySmall} tabular-nums text-[var(--text-tertiary)]`}>
               {processedTransactions.length} of {transactions.length} records
-            </p>          </div>
-
-          <div className="flex items-center gap-1.5">
-            {/* Sort button */}
+            </p>
+          </div>
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setIsSortSheetOpen(true);
               }}
-              className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 cursor-pointer transition-colors"
-              title="Sort transactions"
+              aria-label="Sort transactions"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl text-[var(--text-secondary)] active:bg-[var(--bg-surface-1)] active:scale-95 transition-[transform,background-color]"
             >
-              <ArrowUpDown className="w-4 h-4 stroke-[2.2]" />
+              <ArrowUpDown className="h-[18px] w-[18px]" aria-hidden />
             </button>
-
-            {/* Filter drawer button */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setIsFilterSheetOpen(true);
               }}
-              className={`p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle relative cursor-pointer transition-colors ${
-                activeFilterCount > 0
-                  ? 'text-[var(--color-accent)] ring-1 ring-[var(--color-accent)]/30'
-                  : 'text-slate-600 dark:text-neutral-400'
+              aria-label={`Filter transactions${activeFilterCount > 0 ? `, ${activeFilterCount} active` : ''}`}
+              className={`relative flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl active:bg-[var(--bg-surface-1)] active:scale-95 transition-[transform,background-color] ${
+                activeFilterCount > 0 ? 'text-[var(--color-accent)]' : 'text-[var(--text-secondary)]'
               }`}
-              title="Filter transactions"
             >
-              <SlidersHorizontal className="w-4 h-4 stroke-[2.2]" />
+              <SlidersHorizontal className="h-[18px] w-[18px]" aria-hidden />
               {activeFilterCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[var(--color-accent)] text-[10px] font-bold text-[var(--color-accent-contrast)] flex items-center justify-center">
+                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-accent)] px-1 text-[10px] font-bold text-[var(--color-accent-contrast)]" aria-hidden>
                   {activeFilterCount}
                 </span>
               )}
@@ -366,9 +329,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </div>
         </div>
 
-        {/* Search Bar */}
-        <div className="relative">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2.2]" />
+        {/* Quiet search */}
+        <div className="relative mt-3">
+          <Search className="absolute left-1 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" aria-hidden />
           <input
             type="search"
             enterKeyHint="search"
@@ -379,151 +342,140 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             aria-label="Search transactions"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search merchant, notes, UPI, ref, amount..."
-            className="w-full pl-9 pr-8 py-2.5 rounded-2xl bg-[var(--bg-surface-1)] border border-[var(--border-glass)] text-xs font-semibold text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-[var(--color-accent)] transition-all"
+            placeholder="Search merchant, note, reference, amount"
+            className="w-full border-b border-[var(--border-subtle)] bg-transparent py-3 pl-7 pr-10 text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--color-accent)] focus:outline-none"
           />
           {searchInput && (
             <button
               type="button"
               onClick={() => setSearchInput('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 cursor-pointer"
+              aria-label="Clear search"
+              className="absolute right-0 top-1/2 flex min-h-[44px] min-w-[44px] -translate-y-1/2 items-center justify-center text-[var(--text-tertiary)]"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="h-4 w-4" aria-hidden />
             </button>
           )}
         </div>
 
-        {/* Type Segment Chips */}
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-          {typeOptions.map((opt) => (
-            <NyvessaChip
-              key={opt.id}
-              active={activeFilter.type === opt.id}
-              onClick={() => {
-                triggerHaptic('selection');
-                setActiveFilter((prev) => ({ ...prev, type: opt.id }));
-              }}
-            >
-              {opt.label}
-            </NyvessaChip>
-          ))}
+        {/* Type rail — text tabs, quiet until active */}
+        <div className="mt-1 flex gap-5 overflow-x-auto px-1" role="tablist" aria-label="Transaction type">
+          {typeOptions.map((opt) => {
+            const active = (activeFilter.type ?? 'all') === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setActiveFilter((prev) => ({ ...prev, type: opt.id }));
+                }}
+                className={`relative min-h-[44px] py-2 text-[14px] transition-colors ${
+                  active ? 'font-bold text-[var(--text-primary)]' : 'font-medium text-[var(--text-tertiary)]'
+                }`}
+              >
+                {opt.label}
+                {active && (
+                  <motion.span
+                    layoutId="nyv-type-rail"
+                    className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[var(--color-accent)]"
+                    aria-hidden
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Loading State */}
-        {isLoading && !hasAnyTransactionsInDb ? (
-          <div className="glass-card rounded-3xl p-5 mt-4" role="status" aria-label="Loading activity">
-            <div className="flex items-center gap-3 pb-4">
-              <SkeletonCircle />
-              <div className="flex-1 space-y-2">
-                <NyvessaSkeleton variant="line" className="w-1/2" />
-                <NyvessaSkeleton variant="line" className="w-1/3" />
-              </div>
-            </div>
-            <SkeletonGroup lines={4} />
-          </div>
-        ) : !hasAnyTransactionsInDb ? (
-          /* Empty State: Zero Transactions in App */
-          <div className="glass-card rounded-3xl p-8 text-center space-y-3 mt-4">
-            <div className="text-base font-bold text-slate-900 dark:text-neutral-100">
-              Nothing here yet.
-            </div>
-            <p className="text-xs text-slate-500 dark:text-neutral-400 max-w-xs mx-auto">
-              Add your first expense to start building your financial picture.
-            </p>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('medium');
-                  onOpenCapture();
-                }}
-                className="px-4 py-2.5 min-h-[44px] rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold shadow-xs active:scale-[0.99] transition-transform cursor-pointer"
-              >
-                Add expense
-              </button>
-            </div>
-          </div>
-        ) : processedTransactions.length === 0 ? (
-          /* Empty State: Filter / Search has no results */
-          <NyvessaEmptyState
-            preset="search"
-            title="No matching transactions"
-            body="Try adjusting or resetting your search terms and filters."
-            actionLabel="Reset Filters"
-            onAction={handleResetFilters}
-          />
-        ) : (
-          /* Timeline stream */
-          <div className="space-y-6 pt-1">
-            {groupedTransactions.map((group) => (
-              <div key={group.date} className="space-y-2">
-                {/* Timeline Header (TODAY / YESTERDAY / Monday, 17 Aug) */}
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-[11px] font-bold tracking-wider uppercase text-slate-500 dark:text-neutral-400">
-                    {group.label}
-                  </span>
-                  {group.totalExpense > 0 && (
-                    <span className="text-xs font-mono font-semibold text-slate-500 dark:text-neutral-400">
-                      −{formatINR(group.totalExpense)}
-                    </span>
-                  )}
+        {/* Timeline */}
+        <div className="mt-4">
+          {isLoading && !hasAnyTransactionsInDb ? (
+            <LoadingComposition label="Loading journal" lines={5} />
+          ) : !hasAnyTransactionsInDb ? (
+            <EmptyComposition
+              artwork="emptyTransactions"
+              title="Your money story starts here"
+              body="Every payment you capture becomes part of this journal."
+              actionLabel="Add expense"
+              onAction={() => {
+                triggerHaptic('medium');
+                onOpenCapture();
+              }}
+            />
+          ) : processedTransactions.length === 0 ? (
+            <EmptyComposition
+              artwork="emptyTransactions"
+              title="Nothing matches"
+              body="Try a different search or reset your filters."
+              actionLabel="Reset filters"
+              onAction={handleResetFilters}
+            />
+          ) : (
+            <div className="space-y-7">
+              {groupedTransactions.map((group) => (
+                <section key={group.date} aria-label={`${group.label.day}, ${group.label.date}`}>
+                  <div className="flex items-baseline justify-between px-1">
+                    <h2 className={`${typeRoles.sectionHeading} text-[var(--text-primary)]`}>
+                      {group.label.day}
+                      <span className="ml-2 font-medium normal-case tracking-normal text-[var(--text-tertiary)]">
+                        {group.label.date}
+                      </span>
+                    </h2>
+                    {(group.totalExpense > 0 || group.totalIncome > 0) && (
+                      <p className={`${typeRoles.numericSmall} text-[var(--text-tertiary)]`}>
+                        {group.totalExpense > 0 ? `−${formatMoney(group.totalExpense)}` : ''}
+                        {group.totalExpense > 0 && group.totalIncome > 0 ? ' · ' : ''}
+                        {group.totalIncome > 0 ? `+${formatMoney(group.totalIncome)}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <div className="mt-1 divide-y divide-[var(--border-subtle)]">
+                    <AnimatePresence initial={false}>
+                      {group.items.map((tx, i) => {
+                        if (!tx) return null;
+                        return (
+                          <JournalRow
+                            key={tx.id}
+                            tx={tx}
+                            categoryName={tx.categoryId ? categoryMap.get(tx.categoryId) : undefined}
+                            highlight={debouncedQuery}
+                            onSelect={handleSelect}
+                            firstOfDay={i === 0}
+                          />
+                        );
+                      })}
+                    </AnimatePresence>
+                  </div>
+                </section>
+              ))}
+              <div ref={loadMoreSentinelRef} aria-hidden className="h-2" />
+              {renderLimit < totalMatching && (
+                <div className="flex justify-center py-2" aria-hidden>
+                  <NyvessaSkeleton variant="line" className="w-24" />
                 </div>
+              )}
+            </div>
+          )}
+        </div>
+      </FadeThrough>
 
-                {/* Elegant Timeline Rows (Strong financial typography).
-                    glass-card (not glass-elevated): the list can contain
-                    dozens of groups — blur surfaces here kill scroll FPS.
-                    Exit-only motion: removals fade, entries appear instantly
-                    so filtering never replays entrance animation. */}
-                <div className="glass-card rounded-3xl px-4 py-1 divide-y divide-slate-100 dark:divide-white/[0.04]">
-                  <AnimatePresence initial={false}>
-                    {group.items.map((tx) => {
-                      if (!tx) return null;
-                      return (
-                        <TransactionRow
-                          key={tx.id}
-                          tx={tx}
-                          categoryName={tx.categoryId ? categoryMap.get(tx.categoryId) : undefined}
-                          currency={currency}
-                          highlight={debouncedQuery}
-                          onSelect={handleSelect}
-                        />
-                      );
-                    })}
-                  </AnimatePresence>
-                </div>
-              </div>
-            ))}
-            {/* Sentinel: renders more history when scrolled near */}
-            <div ref={loadMoreSentinelRef} aria-hidden="true" />
-            {renderLimit < totalMatching && (
-              <button
-                type="button"
-                onClick={() => setRenderLimit((prev) => prev + RENDER_LIMIT_STEP)}
-                className="w-full py-2 min-h-[44px] text-xs font-semibold text-slate-500 dark:text-neutral-400 cursor-pointer"
-              >
-                Load older transactions ({totalMatching - renderLimit} more)
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Filter Sheet */}
-      <FilterSheet
-        isOpen={isFilterSheetOpen}
-        onClose={() => setIsFilterSheetOpen(false)}
-        filter={activeFilter}
-        onApplyFilter={(updated) => setActiveFilter((prev) => ({ ...prev, ...updated }))}
-        onResetFilter={() => useTransactionViewStore.getState().resetFilters()}
-      />
-
-      {/* Sort Sheet */}
+      <FilterSheet isOpen={isFilterSheetOpen} onClose={() => setIsFilterSheetOpen(false)} />
       <SortSheet
         isOpen={isSortSheetOpen}
         onClose={() => setIsSortSheetOpen(false)}
-        selectedSort={currentSort}
-        onSelect={(s) => setCurrentSort(s)}
+        currentSort={currentSort}
+        onSelectSort={(s) => setCurrentSort(s)}
       />
     </>
   );
 };
+
+function formatDayDate(dateStr: string): string {
+  try {
+    const d = new Date(dateStr + 'T12:00:00');
+    return d.toLocaleDateString('en-US', { day: 'numeric', month: 'long' });
+  } catch {
+    return '';
+  }
+}

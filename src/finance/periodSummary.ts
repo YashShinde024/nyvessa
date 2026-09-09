@@ -5,6 +5,7 @@ import type {
   MerchantBreakdown,
 } from './types';
 import { toPaise } from '../utils/money';
+import { parseLocalDate } from '../utils/dates';
 
 /**
  * FinancialPeriodSummary — the SINGLE shared aggregation every surface uses:
@@ -105,8 +106,9 @@ function reconstructPeriodBalances(
   startDate: string,
   endDate: string
 ): { openingPaise: number; closingPaise: number } {
-  const startMs = new Date(`${startDate}T00:00:00`).getTime();
-  const endMs = new Date(`${endDate}T00:00:00`).getTime() + 24 * 60 * 60 * 1000 - 1;
+  // v0.4: noon-safe local parse. BAN new Date("YYYY-MM-DD") (UTC midnight).
+  const startMs = parseLocalDate(startDate)?.getTime() ?? NaN;
+  const endMs = (parseLocalDate(endDate)?.getTime() ?? NaN) + 24 * 60 * 60 * 1000 - 1;
   let openingPaise = 0;
   let closingPaise = 0;
 

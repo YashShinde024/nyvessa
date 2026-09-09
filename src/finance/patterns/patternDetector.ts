@@ -1,5 +1,6 @@
 import { Transaction } from '../../types';
 import { SpendingPattern } from '../types';
+import { parseLocalDate } from '../../utils/dates';
 import { formatINR } from '../../utils/formatters';
 
 export class PatternDetector {
@@ -43,7 +44,8 @@ export class PatternDetector {
     let weekdayCount = 0;
 
     expenseTxs.forEach((t) => {
-      const day = new Date(t.date).getDay();
+      // v0.4: local-calendar parse (BAN new Date("YYYY-MM-DD")).
+      const day = parseLocalDate(t.date)?.getDay() ?? new Date(t.date + 'T12:00:00').getDay();
       if (day === 0 || day === 6) {
         // Sunday or Saturday
         weekendTotal += t.amount;

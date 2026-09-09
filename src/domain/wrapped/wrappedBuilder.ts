@@ -49,8 +49,14 @@ function monthLabelOf(yyyymm: string): { month: string; year: number } {
   return { month: MONTHS[(m || 1) - 1] || '', year: y || 0 };
 }
 
+import { formatCurrencyAmount } from '../../constants/currencies';
+
 function inr(n: number): string {
-  return `₹${Math.round(n).toLocaleString('en-IN')}`;
+  try {
+    return formatCurrencyAmount(n, 'INR');
+  } catch {
+    return `₹${Math.round(n).toLocaleString('en-IN')}`;
+  }
 }
 
 function signed(n: number): string {

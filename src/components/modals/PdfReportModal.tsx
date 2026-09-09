@@ -15,6 +15,7 @@ import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useToastStore } from '../../store/useToastStore';
 import { PdfReportGenerator } from '../../services/pdfReportGenerator';
+import { CoreCalculations } from '../../finance/calculations/coreCalculations';
 import { formatCurrencyAmount } from '../../constants/currencies';
 import { triggerHaptic } from '../../utils/haptics';
 import { localDateISO } from '../../utils/dates';
@@ -68,14 +69,14 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
 
   const isRangeValid = startDate <= endDate;
 
-  // Filter preview counts
+  // Filter preview counts (v0.4: canonical paise math, never float).
   const matchingTxs = (transactions || []).filter((tx) => tx.date >= startDate && tx.date <= endDate);
   const totalExpense = matchingTxs
     .filter((tx) => tx.type === 'expense')
-    .reduce((sum, tx) => sum + (tx.amount || 0), 0);
+    .reduce((sum, tx) => sum + CoreCalculations.txPaise(tx) / 100, 0);
   const totalIncome = matchingTxs
     .filter((tx) => tx.type === 'income')
-    .reduce((sum, tx) => sum + (tx.amount || 0), 0);
+    .reduce((sum, tx) => sum + CoreCalculations.txPaise(tx) / 100, 0);
 
   const getPeriodLabel = () => {
     if (period === 'this_week') return t('periodThisWeek');
@@ -226,25 +227,25 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
           )}
         </div>
 
-        {/* Summary Card Preview */}
-        <div className="glass-panel-subtle rounded-2xl p-4 space-y-2 border border-[var(--border-glass)]">
-          <div className="text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">
-            {t('statementPreview')} ({t('transactionsCount', { n: matchingTxs.length })})
-          </div>
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <div>
-              <span className="text-[10px] text-[var(--text-secondary)] block">{t('inflow')}</span>
-              <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                {formatCurrencyAmount(totalIncome, settings.currency || 'INR')}
-              </span>
+        {/* Report cover preview — wordmark · prepared for · period · confidential */}
+        <div className="rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-1.5" aria-label="Report preview">
+          <p className="text-[15px] font-extrabold tracking-tight text-[var(--text-primary)]">NYVESSA</p>
+          <p className="text-[12px] text-[var(--text-secondary)]">Know Your Money.</p>
+          <div className="flex items-baseline justify-between gap-3 pt-1">
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-bold text-[var(--text-primary)]">
+                {settings.userName ? `Prepared for ${settings.userName}` : 'Prepared for you'}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--text-tertiary)]">
+                {startDate} → {endDate} · {t('transactionsCount', { n: matchingTxs.length })}
+              </p>
             </div>
-            <div>
-              <span className="text-[10px] text-[var(--text-secondary)] block">{t('outflow')}</span>
-              <span className="text-sm font-bold font-mono text-rose-600 dark:text-rose-400">
-                {formatCurrencyAmount(totalExpense, settings.currency || 'INR')}
-              </span>
+            <div className="shrink-0 text-right">
+              <p className="tabular-nums text-[13px] font-bold text-emerald-600 dark:text-emerald-400">+{formatCurrencyAmount(totalIncome, settings.currency || 'INR')}</p>
+              <p className="tabular-nums text-[13px] font-bold text-[var(--text-primary)]">−{formatCurrencyAmount(totalExpense, settings.currency || 'INR')}</p>
             </div>
           </div>
+          <p className="pt-1 text-[11px] text-[var(--text-tertiary)]">Confidential · generated on this device</p>
         </div>
 
         {/* Generate Button — canonical sticky CTA */}
@@ -256,7 +257,7 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
             className="w-full py-3.5 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs flex items-center justify-center gap-2 shadow-lg disabled:opacity-40 cursor-pointer active:scale-[0.99] transition-all min-h-[52px]"
           >
             {isGenerating ? (
-              <span>{t('generatingPdf')}</span>
+              <span role="status">Preparing report — cover · snapshot · ledger</span>
             ) : (
               <>
                 <FileText className="w-4 h-4" />

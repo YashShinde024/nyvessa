@@ -27,6 +27,42 @@ export function localTimeHM(d: Date = new Date()): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+/**
+ * Parse a local YYYY-MM-DD calendar date WITHOUT UTC shift.
+ * BAN: new Date("YYYY-MM-DD") — parses as UTC midnight, shifts in IST.
+ * Always construct via new Date(y, m - 1, d).
+ */
+export function parseLocalDate(iso: string): Date | null {
+  if (!isISODate(iso)) return null;
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return dt;
+}
+
+/** True when iso matches the user's local today. */
+export function isTodayLocal(iso: string): boolean {
+  return iso === localDateISO();
+}
+
+/** True when iso matches the user's local yesterday. */
+export function isYesterdayLocal(iso: string): boolean {
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  return iso === localDateISO(y);
+}
+
+/** Whole calendar days between two local YYYY-MM-DD dates (b - a). DST-safe. */
+export function daysBetweenLocalDates(a: string, b: string): number | null {
+  const da = parseLocalDate(a);
+  const db = parseLocalDate(b);
+  if (!da || !db) return null;
+  const ma = new Date(da.getFullYear(), da.getMonth(), da.getDate()).getTime();
+  const mb = new Date(db.getFullYear(), db.getMonth(), db.getDate()).getTime();
+  return Math.round((mb - ma) / 86400000);
+}
+
 /** Strict YYYY-MM-DD shape check (no parsing, no tz). */
 export function isISODate(s: unknown): s is string {
   return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);

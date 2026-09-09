@@ -14,10 +14,27 @@ import {
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useToastStore } from '../../store/useToastStore';
-import { formatINR } from '../../utils/formatters';
+import { formatINR, formatMoney } from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
 import { FinanceEngine } from '../../finance/financeEngine';
 import { FinancePeriodType } from '../../finance/types';
+import { comparePeriods, summarizePeriod } from '../../finance/periodSummary';
+import { buildWhatChanged } from '../../finance/whatChanged';
+import { assessFinancialHealth } from '../../finance/financialHealth';
+import { localDateISO } from '../../utils/dates';
+import type { Transaction, Category } from '../../types';
+import { MoneyStory } from '../intelligence/MoneyStory';
+import { MoneyTimeline } from '../intelligence/MoneyTimeline';
+import { MonthlyReplay } from '../intelligence/MonthlyReplay';
+import { MoneyInboxSheet } from '../intelligence/MoneyInboxSheet';
+import { WrappedEntryCard, WrappedStory } from '../intelligence/WrappedStory';
+import { useInboxItems } from '../../hooks/useInboxItems';
+import { inboxHeadline } from '../../domain/inbox/inboxBuilder';
+import { PremiumHeader, PremiumSection, PremiumEmptyState, PremiumSurface, InsightCard } from '../ui/premium';
+import { ChapterHeading, RankedRow } from '../ui/screens';
+import { PremiumArtwork } from '../ui/PremiumArtwork';
+import { FadeThrough, StaggerChildren, StaggerItem } from '../../styles/motionPrimitives';
+import { typeRoles } from '../../styles/typography';
 import { PdfReportModal } from '../modals/PdfReportModal';
 import { BillsHubSheet } from '../intelligence/BillsHubSheet';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -25,7 +42,9 @@ import { NyvessaSection, AppearOnce } from '../ui/primitives';
 import { motion } from 'motion/react';
 import { motionDurations, motionEasings } from '../../styles/motion';
 
-export const InsightsScreen: React.FC = () => {
+export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) => void }> = ({
+  onSelectTransaction,
+}) => {
   const { t } = useTranslation();
   const { transactions, categories, accounts, budgets, setFilter } = useTransactionStore();
   const { setActiveTab, settings } = useAppStore();
@@ -34,6 +53,17 @@ export const InsightsScreen: React.FC = () => {
   const [period, setPeriod] = useState<FinancePeriodType>('this_month');
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   const [isBillsHubOpen, setIsBillsHubOpen] = useState(false);
+  const [isInboxOpen, setIsInboxOpen] = useState(false);
+  const [isWrappedOpen, setIsWrappedOpen] = useState(false);
+
+  // Review center — rehomed here after Home curation (v0.5).
+  const {
+    items: inboxItems,
+    count: inboxCount,
+    categorySuggestions: inboxCatCtx,
+    recurring: inboxRecCtx,
+  } = useInboxItems(settings.currency);
+  const inboxHeader = inboxHeadline(inboxCount);
 
   // Deterministic on-device financial analytics from real transactions
   const analysis = useMemo(() => {
@@ -55,6 +85,8 @@ export const InsightsScreen: React.FC = () => {
     paymentMethods = [],
     momComparison,
     insights = [],
+    anomalies = [],
+    recurringExpenses = [],
   } = analysis;
 
   const topCategory = categoryList[0] || null;
@@ -78,19 +110,11 @@ export const InsightsScreen: React.FC = () => {
 
   return (
     <div className="max-w-md mx-auto px-5 pt-3 pb-28 space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-neutral-100">
-            {t('navInsights')}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
-            Spending patterns & financial trends
-          </p>
-        </div>
-
+      {/* Story-first header */}
+      <div className="flex items-start justify-between gap-3">
+        <PremiumHeader title={t('navInsights')} subtitle="What changed · where money went · what repeats" />
         {hasData && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -99,6 +123,7 @@ export const InsightsScreen: React.FC = () => {
               }}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 cursor-pointer transition-colors text-xs font-semibold"
               title={t('exportReport')}
+              aria-label={t('exportReport')}
             >
               <FileText className="w-4 h-4 stroke-[2.2]" />
               <span className="hidden sm:inline">PDF</span>
@@ -109,6 +134,7 @@ export const InsightsScreen: React.FC = () => {
               onClick={handleExportSummary}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-panel-subtle text-slate-600 dark:text-neutral-400 cursor-pointer transition-colors"
               title={t('shareSummary')}
+              aria-label={t('shareSummary')}
             >
               <Share2 className="w-4 h-4 stroke-[2.2]" />
             </button>
@@ -144,156 +170,172 @@ export const InsightsScreen: React.FC = () => {
       </div>
 
       {!hasData ? (
-        <div className="glass-card rounded-3xl p-8 text-center space-y-3 mt-4">
-          <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 dark:bg-white/[0.04] text-slate-400 dark:text-neutral-400 flex items-center justify-center">
-            <PieChart className="w-6 h-6" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-base font-bold text-slate-900 dark:text-neutral-100">
-              No insights yet
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-neutral-400 max-w-xs mx-auto">
-              A few transactions are needed before meaningful spending patterns and insights appear.
-            </p>
-          </div>
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setActiveTab('capture');
-              }}
-              className="px-4 py-2.5 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold shadow-xs cursor-pointer active:scale-95 transition-all"
-            >
-              {t('recordFirstExpense')}
-            </button>
-          </div>
-        </div>
+        <PremiumEmptyState
+          artwork="insights"
+          title="No insights yet"
+          body="A few transactions are needed before meaningful spending patterns and insights appear."
+          actionLabel={t('recordFirstExpense')}
+          onAction={() => {
+            triggerHaptic('selection');
+            setActiveTab('capture');
+          }}
+        />
       ) : (
-        <div className="space-y-5">
-          {/* STORY 1: THE SPENDING HEADLINE */}
-          <div className="nyx-hero-card rounded-3xl p-6 space-y-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-              {periodRange.label}
-            </div>
-
-            <div className="text-4xl sm:text-5xl font-bold font-mono tracking-tight text-slate-900 dark:text-neutral-100 tabular-nums">
-              {formatINR(summary.totalExpense)}
-            </div>
-
+        <FadeThrough>
+        <div className="space-y-8">
+          {/* OPENING — your money this period */}
+          <section aria-label="Opening" className="px-1 pt-1">
+            <p className={`${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>{periodRange.label}</p>
+            <p className={`mt-1 ${typeRoles.heroAmount} text-[var(--text-primary)]`}>
+              {formatMoney(summary.totalExpense)}
+            </p>
+            <p className={`mt-1 ${typeRoles.bodySmall} text-[var(--text-secondary)]`}>
+              Spent · +{formatMoney(summary.totalIncome)} in
+            </p>
             {momComparison && momComparison.percentageChange !== undefined && (
-              <div className="flex items-center gap-1.5 text-xs font-semibold">
+              <p className="mt-1.5 flex items-center gap-1.5 text-[13px] font-semibold">
                 {momComparison.percentageChange <= 0 ? (
                   <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                    <TrendingDown className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <TrendingDown className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden />
                     {Math.abs(momComparison.percentageChange)}% lower than previous period
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
-                    <TrendingUp className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <TrendingUp className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden />
                     {momComparison.percentageChange}% higher than previous period
                   </span>
                 )}
-              </div>
+              </p>
             )}
-          </div>
+          </section>
+          {/* STORY 0: WHAT CHANGED — evidence-backed comparison */}
+          <WhatChangedSection transactions={transactions} categories={categories} />
 
-          {/* STORY 2: LARGEST CATEGORY SPOTLIGHT */}
-          {topCategory && (
-            <AppearOnce
-              onClick={() => handleCategoryDrillDown(topCategory.id)}
-              className="glass-card rounded-3xl p-5 min-h-[88px] flex items-center justify-between cursor-pointer active:scale-[0.98] transition-transform"
-            >
-              <div className="space-y-1">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-                  Largest Category
-                </div>
-                <div className="text-lg font-bold text-slate-900 dark:text-neutral-100">
-                  {topCategory.name}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-neutral-400">
-                  {topCategory.percentage.toFixed(0)}% of total spending ({topCategory.transactionCount} transactions)
-                </div>
-              </div>
+          {/* NEEDS ATTENTION — review center entry (duplicates, OCR, suggestions) */}
+          {inboxCount > 0 && (
+            <InsightCard
+              title={inboxHeader || `${inboxCount} items need review`}
+              body="Duplicates, scanned items and suggestions waiting for your call."
+              onPress={() => setIsInboxOpen(true)}
+            />
+          )}
+          {/* STORY 0b: MONEY STORY — signature flow from real totals */}
+          <MoneyStory
+            data={{
+              income: summary.totalIncome,
+              transfers: summary.totalTransfers ?? 0,
+              spending: summary.totalExpense,
+              balance: (summary.totalIncome ?? 0) - (summary.totalExpense ?? 0),
+            }}
+          />
+          <MonthlyReplay transactions={transactions} />
+          <MoneyTimeline transactions={transactions} onSelect={(tx) => { triggerHaptic('selection'); setFilter({ categoryId: tx.categoryId }); setActiveTab('transactions'); }} />
+          {/* STORY 0c: FINANCIAL HEALTH — dimensions, never a score */}
+          <HealthSection transactions={transactions} budgetLimit={settings.monthlyBudget || 0} />
 
-              <div className="text-right space-y-1">
-                <div className="text-lg font-bold font-mono text-slate-900 dark:text-neutral-100">
-                  {formatINR(topCategory.amount)}
-                </div>
-                <div className="text-[10px] font-semibold text-[var(--color-accent)] flex items-center justify-end gap-0.5">
-                  <span>{t('view')}</span>
-                  <ArrowRight className="w-3 h-3" />
-                </div>
+          {/* WHERE IT WENT — ranked editorial, lead category first */}
+          {categoryList.length > 0 && (
+            <section aria-label="Where money went" className="space-y-2">
+              <ChapterHeading
+                kicker="Where it went"
+                title={topCategory ? `${topCategory.name} leads` : 'Where it went'}
+                body={topCategory ? `${topCategory.percentage.toFixed(0)}% of spending across ${topCategory.transactionCount} transactions` : undefined}
+              />
+              {topCategory && (
+                <button
+                  type="button"
+                  onClick={() => handleCategoryDrillDown(topCategory.id)}
+                  className="block w-full px-1 text-left active:scale-[0.99] transition-transform"
+                  aria-label={`Drill into ${topCategory.name}`}
+                >
+                  <span className={`block ${typeRoles.numericLarge} text-[var(--text-primary)]`}>
+                    {formatMoney(topCategory.amount)}
+                  </span>
+                  <span className={`mt-0.5 flex items-center gap-1 text-[13px] font-semibold text-[var(--color-accent)]`}>
+                    {t('view')} <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                  </span>
+                </button>
+              )}
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {categoryList.slice(0, 6).map((cat, i) => (
+                  <RankedRow
+                    key={cat.id}
+                    rank={i + 1}
+                    name={cat.name}
+                    detail={`${cat.percentage.toFixed(0)}% · ${cat.transactionCount} transactions`}
+                    amount={formatMoney(cat.amount)}
+                    share={cat.percentage / 100}
+                    onPress={() => handleCategoryDrillDown(cat.id)}
+                  />
+                ))}
               </div>
-            </AppearOnce>
+            </section>
           )}
 
-          {/* STORY 3: CATEGORY DISTRIBUTION */}
-          {categoryList.length > 1 && (
-            <NyvessaSection
-              title="Category Breakdown"
-              action={
-                <span className="text-[11px] font-mono text-slate-400">
-                  {categoryList.length} categories
-                </span>
-              }
-            >
-            <AppearOnce className="glass-card rounded-3xl p-5 space-y-4">
-
-              {/* Stacked Bar — segments draw once via scaleX (transform-only) */}
-              <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden flex">
-                {categoryList.slice(0, 5).map((cat, idx) => {
-                  const colors = [
-                    'bg-slate-900 dark:bg-white',
-                    'bg-emerald-500',
-                    'bg-indigo-500',
-                    'bg-amber-500',
-                    'bg-teal-500',
-                  ];
-                  return (
-                    <motion.div
-                      key={cat.id}
-                      initial={{ scaleX: 0 }}
-                      whileInView={{ scaleX: 1 }}
-                      viewport={{ once: true }}
-                      transition={{ duration: motionDurations.emphasis, ease: motionEasings.out, delay: idx * 0.06 }}
-                      style={{ width: `${Math.max(cat.percentage, 3)}%`, transformOrigin: 'left center' }}
-                      className={`h-full ${colors[idx % colors.length]}`}
-                      title={`${cat.name}: ${cat.percentage.toFixed(1)}%`}
-                    />
-                  );
-                })}
-              </div>
-
-              {/* List */}
-              <div className="divide-y divide-slate-100 dark:divide-white/[0.04] pt-1">
-                {categoryList.slice(0, 5).map((cat) => (
-                  <div
-                    key={cat.id}
-                    onClick={() => handleCategoryDrillDown(cat.id)}
-                    className="py-2.5 min-h-[44px] flex items-center justify-between cursor-pointer active:bg-[var(--bg-surface-2)] rounded-xl px-2 -mx-2 transition-colors"
+          {/* WHAT REPEATS — recurring vs likely vs confirmed, never auto-subscribed */}
+          {(recurringExpenses.length > 0) && (
+            <section aria-label="What repeats" className="space-y-2">
+              <ChapterHeading
+                kicker="What repeats"
+                title="Recurring money"
+                body="Detected from repeated billing. Nothing here is called a subscription until you confirm it."
+                action={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setIsBillsHubOpen(true);
+                    }}
+                    className="text-[13px] font-bold text-[var(--color-accent)] min-h-[44px]"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
-                        {cat.name}
-                      </div>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        {cat.percentage.toFixed(0)}%
-                      </span>
+                    {t('billsHub')}
+                  </button>
+                }
+              />
+              <div className="overflow-hidden rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
+                {recurringExpenses.slice(0, 5).map((rec) => (
+                  <div key={rec.id} className="flex items-center justify-between px-4 py-3 min-h-[64px]">
+                    <div className="min-w-0">
+                      <p className="truncate text-[15px] font-bold text-[var(--text-primary)]">{rec.merchant}</p>
+                      <p className="mt-0.5 truncate text-[12px] text-[var(--text-secondary)]">
+                        {rec.subscriptionTier === 'confirmed-subscription'
+                          ? 'Confirmed subscription'
+                          : rec.subscriptionTier === 'likely-subscription'
+                          ? 'Likely subscription'
+                          : 'Recurring payment'} · {rec.interval} · next {rec.nextExpectedDate || 'soon'}
+                      </p>
                     </div>
-
-                    <div className="text-xs font-bold font-mono text-slate-900 dark:text-neutral-100">
-                      {formatINR(cat.amount)}
-                    </div>
+                    <p className="shrink-0 tabular-nums text-[15px] font-bold text-[var(--text-primary)]">
+                      {formatMoney(rec.amount)}
+                    </p>
                   </div>
                 ))}
               </div>
-            </AppearOnce>
-            </NyvessaSection>
+            </section>
           )}
 
-          {/* STORY 4: RECURRING & SUBSCRIPTIONS */}
-          {((analysis.recurringExpenses && analysis.recurringExpenses.length > 0) || (analysis.subscriptions && analysis.subscriptions.length > 0)) && (
+          {/* WHAT LOOKS UNUSUAL — evidence only */}
+          {anomalies.length > 0 && (
+            <section aria-label="Unusual spending" className="space-y-2">
+              <ChapterHeading
+                kicker="Unusual"
+                title="Worth a look"
+                body="Transactions that stand out from your normal pattern."
+              />
+              <div className="space-y-2">
+                {anomalies.slice(0, 3).map((a) => (
+                  <InsightCard
+                    key={a.transactionId || a.merchant}
+                    title={`${a.merchant} · ${formatMoney(a.amount)}`}
+                    body={a.reason || 'Unusually large for this merchant.'}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Legacy recurring block removed in v0.5 — superseded by What repeats. */}
+          {false && (
             <NyvessaSection
               title="Recurring & Subscriptions"
               action={
@@ -373,6 +415,7 @@ export const InsightsScreen: React.FC = () => {
             </NyvessaSection>
           )}
         </div>
+        </FadeThrough>
       )}
 
       {/* PDF Financial Report Modal */}
@@ -385,6 +428,82 @@ export const InsightsScreen: React.FC = () => {
         isOpen={isBillsHubOpen}
         onClose={() => setIsBillsHubOpen(false)}
       />
+
+      {/* Review center (rehomed from Home in v0.5) */}
+      <MoneyInboxSheet
+        isOpen={isInboxOpen}
+        onClose={() => setIsInboxOpen(false)}
+        items={inboxItems}
+        actionContext={{ categorySuggestions: inboxCatCtx, recurring: inboxRecCtx }}
+        onSelectTransaction={(tx) => {
+          setIsInboxOpen(false);
+          if (onSelectTransaction) onSelectTransaction(tx);
+          else {
+            setFilter({ categoryId: tx.categoryId });
+            setActiveTab('transactions');
+          }
+        }}
+        onOpenBackup={() => setActiveTab('settings')}
+      />
+
+      {/* Month wrapped — closing chapter */}
+      <WrappedEntryCard onOpen={() => setIsWrappedOpen(true)} />
+      <WrappedStory
+        isOpen={isWrappedOpen}
+        onClose={() => setIsWrappedOpen(false)}
+      />
     </div>
+  );
+};
+
+/** What Changed — current vs previous period, evidence only. */
+const WhatChangedSection: React.FC<{ transactions: Transaction[]; categories: Category[] }> = ({
+  transactions, categories,
+}) => {
+  const now = new Date();
+  const curStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  const prevD = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const prevStart = `${prevD.getFullYear()}-${String(prevD.getMonth() + 1).padStart(2, '0')}-01`;
+  const prevLast = new Date(now.getFullYear(), now.getMonth(), 0);
+  const prevEnd = `${prevLast.getFullYear()}-${String(prevLast.getMonth() + 1).padStart(2, '0')}-${String(prevLast.getDate()).padStart(2, '0')}`;
+  const current = summarizePeriod(transactions, [], categories, curStart, localDateISO());
+  const previous = summarizePeriod(transactions, [], categories, prevStart, prevEnd);
+  const comparison = comparePeriods(current, previous);
+  const rows = buildWhatChanged(comparison);
+  if (!rows.length) return null;
+  return (
+    <PremiumSection title="What changed">
+      <StaggerChildren className="space-y-2">
+        {rows.slice(0, 4).map((r) => (
+          <StaggerItem key={r.categoryId}>
+            <InsightCard
+              title={r.label}
+              body={r.previous > 0 ? `${formatMoney(r.previous)} → ${formatMoney(r.current)}` : `${formatMoney(r.current)} this period`}
+            />
+          </StaggerItem>
+        ))}
+      </StaggerChildren>
+    </PremiumSection>
+  );
+};
+
+/** Financial Health — dimensions with explanations, never a score. */
+const HealthSection: React.FC<{ transactions: Transaction[]; budgetLimit: number }> = ({
+  transactions, budgetLimit,
+}) => {
+  const dims = assessFinancialHealth(transactions, budgetLimit);
+  if (!dims.length) return null;
+  return (
+    <PremiumSection title="Financial health">
+      <div className="space-y-2">
+        {dims.map((d) => (
+          <InsightCard
+            key={d.id}
+            title={`${d.label} · ${d.status === 'insufficient-data' ? 'Not enough data' : d.status}`}
+            body={d.evidence}
+          />
+        ))}
+      </div>
+    </PremiumSection>
   );
 };

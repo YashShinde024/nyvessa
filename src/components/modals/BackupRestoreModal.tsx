@@ -35,6 +35,7 @@ import {
 } from '../../domain/backup/types';
 import { BackupPasswordModal } from './BackupPasswordModal';
 import { RestoreConfirmModal } from './RestoreConfirmModal';
+import { PremiumArtwork } from '../ui/PremiumArtwork';
 import { Switch } from '../ui/Switch';
 
 interface BackupRestoreModalProps {
@@ -376,11 +377,15 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({ isOpen, 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto" style={{ paddingTop: 'max(12px, var(--safe-top))', paddingBottom: 'max(12px, var(--safe-bottom))' }}>
-      {/* Backdrop */}
-      <div className="fixed inset-0 bg-black/70 backdrop-blur-md transition-opacity" onClick={onClose} />
+      {/* Backdrop — v0.4: use canonical glass-elevated (no ad-hoc blur). */}
+      <div className="fixed inset-0 bg-black/70 glass-elevated transition-opacity" onClick={onClose} />
 
       {/* Modal Container */}
       <div className="relative w-full max-w-md glass-card bg-white/95 dark:bg-[#0C0E14]/95 rounded-3xl p-5 shadow-2xl border border-slate-200/80 dark:border-white/[0.08] z-10 space-y-4 my-auto animate-in fade-in zoom-in-95 duration-200">
+        {/* Backup artwork — security/data motif */}
+        <div className="flex justify-center pt-1" aria-hidden>
+          <PremiumArtwork variant="backup" animated={false} className="h-20 w-auto opacity-90" />
+        </div>
         {/* Header */}
         <div className="flex items-center justify-between pb-1 border-b border-slate-100 dark:border-white/[0.04]">
           <div className="flex items-center gap-2.5">

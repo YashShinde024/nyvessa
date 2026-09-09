@@ -2,6 +2,7 @@ import { Transaction } from '../../types';
 import { RecurringCandidate, RecurringConfidence, RecurringInterval } from '../types';
 import { MerchantIdentity } from '../categorization/merchantIdentity';
 import { formatDateISO } from '../calculations/periods';
+import { parseLocalDate } from '../../utils/dates';
 import { formatINR } from '../../utils/formatters';
 
 // Common subscription merchants dictionary for classification hints
@@ -101,6 +102,8 @@ export class RecurringDetector {
           categoryId: lastTx.categoryId,
           paymentMethod: lastTx.paymentMethod,
           isSubscription,
+          // v0.4: never auto-confirm. High+subscription hints = likely only.
+          subscriptionTier: isSubscription && confidence === 'high' ? 'likely-subscription' : 'recurring-payment',
           explanation: `${normMerchant} (${formatINR(avgAmount)}) detected every ${analysis.interval}. Last charged on ${lastTx.date}.`,
         });
       }
@@ -146,8 +149,9 @@ export class RecurringDetector {
   } {
     const intervals: number[] = [];
     for (let i = 1; i < txs.length; i++) {
-      const prev = new Date(txs[i - 1].date).getTime();
-      const curr = new Date(txs[i].date).getTime();
+      // v0.4: local-calendar parse (BAN new Date("YYYY-MM-DD") — UTC shift).
+      const prev = parseLocalDate(txs[i - 1].date)?.getTime() ?? NaN;
+      const curr = parseLocalDate(txs[i].date)?.getTime() ?? NaN;
       const diffDays = Math.round((curr - prev) / (1000 * 60 * 60 * 24));
       if (diffDays > 0) {
         intervals.push(diffDays);

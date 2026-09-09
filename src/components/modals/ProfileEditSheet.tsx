@@ -104,24 +104,24 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
       <BottomSheet
         isOpen={isOpen}
         onClose={onClose}
-        title="Personal Profile"
-        subtitle="Local companion preferences"
+        title="Identity"
+        subtitle="How Nyvessa knows you — stored only on this device"
       >
         <div className="space-y-5 pb-6">
-          {/* Avatar Section */}
-          <div className="flex flex-col items-center justify-center py-2 space-y-3">
-            <div className="relative group">
-              <div className="w-20 h-20 rounded-3xl glass-card flex items-center justify-center shadow-md overflow-hidden border border-slate-200 dark:border-white/10">
+          {/* Avatar — large, circular, integrated */}
+          <div className="flex flex-col items-center justify-center py-1 space-y-3">
+            <div className="relative">
+              <div className="h-[88px] w-[88px] overflow-hidden rounded-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] flex items-center justify-center">
                 {getCurrentAvatarRender()}
               </div>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="absolute -bottom-1 -right-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-md active:scale-95 transition-transform cursor-pointer"
+                className="absolute -bottom-1 -right-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-[var(--color-accent)] text-[var(--color-accent-contrast)] shadow-md active:scale-95 transition-transform cursor-pointer"
                 title="Change Photo"
                 aria-label="Change profile photo"
               >
-                <Camera className="w-4 h-4" />
+                <Camera className="w-4 h-4" aria-hidden />
               </button>
               <input
                 ref={fileInputRef}
@@ -129,8 +129,13 @@ export const ProfileEditSheet: React.FC<ProfileEditSheetProps> = ({ isOpen, onCl
                 accept="image/*"
                 onChange={handlePhotoUpload}
                 className="hidden"
+                aria-label="Upload profile photo"
               />
             </div>
+            {/* Live greeting preview — the value becomes part of the scene */}
+            <p className="text-[13px] text-[var(--text-secondary)]" aria-live="polite">
+              {name.trim() ? `Nyvessa will greet you as ${name.trim()}` : 'What should we call you?'}
+            </p>
 
             {/* Character Selection Row */}
             <div className="space-y-1 w-full text-center">

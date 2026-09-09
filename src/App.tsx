@@ -268,7 +268,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'insights' && <InsightsScreen />}
+          {activeTab === 'insights' && <InsightsScreen onSelectTransaction={(tx) => setSelectedTransaction(tx)} />}
 
           {activeTab === 'settings' && <SettingsScreen />}
         </NyvessaTransition>

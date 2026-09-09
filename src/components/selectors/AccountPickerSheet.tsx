@@ -48,7 +48,7 @@ export const AccountPickerSheet: React.FC<AccountPickerSheetProps> = ({
 
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose} title={title} subtitle="Choose payment source or destination">
-      <div className="glass-card rounded-2xl p-1 divide-y divide-slate-100 dark:divide-white/[0.04]">
+      <div className="overflow-hidden rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
         {(availableAccounts || []).map((acc) => {
           if (!acc) return null;
           const isSelected = selectedAccountId === acc.id;
@@ -58,8 +58,9 @@ export const AccountPickerSheet: React.FC<AccountPickerSheetProps> = ({
               key={acc.id}
               type="button"
               onClick={() => handleSelect(acc.id)}
-              className={`w-full py-3 px-3.5 rounded-xl flex items-center justify-between transition-colors cursor-pointer text-left ${
-                isSelected ? 'bg-slate-100 dark:bg-white/[0.08]' : 'hover:bg-slate-50/60 dark:hover:bg-white/[0.03]'
+              aria-pressed={isSelected}
+              className={`w-full px-3.5 py-3 min-h-[68px] flex items-center justify-between transition-colors cursor-pointer text-left active:bg-[var(--bg-surface-2)] ${
+                isSelected ? 'bg-[var(--color-accent-muted)]' : ''
               }`}
             >
               <div className="flex items-center gap-3 min-w-0 pr-3">

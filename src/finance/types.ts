@@ -131,6 +131,12 @@ export interface RecurringCandidate {
   categoryId?: string;
   paymentMethod?: string;
   isSubscription: boolean;
+  /**
+   * v0.4 tier (Phase 11): never auto-classify repeats as subscriptions.
+   * recurring-payment = cadence detected; likely-subscription = merchant+
+   * cadence+amount hints; confirmed-subscription = user confirmed only.
+   */
+  subscriptionTier?: 'recurring-payment' | 'likely-subscription' | 'confirmed-subscription';
   isTracked?: boolean;
   isDismissed?: boolean;
   explanation: string;

@@ -4,29 +4,21 @@ import { motionDurations, motionEasings } from '../../styles/motion';
 import {
   Trash2,
   Copy,
-  Calendar,
-  Tag,
-  Wallet,
-  CreditCard,
-  Hash,
-  FileText,
-  CopyPlus,
-  Edit2,
   Check,
-  Smartphone,
-  ScanLine,
-  Receipt,
-  ArrowLeftRight,
-  Share2,
+  Edit2,
+  CopyPlus,
 } from 'lucide-react';
 import { Transaction } from '../../types';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
-import { formatINR, formatDate, formatTime } from '../../utils/formatters';
+import { formatMoney, formatDate, formatTime, getActiveCurrencyCode } from '../../utils/formatters';
+import { getCurrencyConfig } from '../../constants/currencies';
 import { localDateISO, localTimeHM } from '../../utils/dates';
 import { BottomSheet } from '../ui/BottomSheet';
 import { CategoryPickerSheet } from '../selectors/CategoryPickerSheet';
 import { triggerHaptic } from '../../utils/haptics';
+import { typeRoles } from '../../styles/typography';
+import { FieldModule } from '../ui/screens';
 
 interface TransactionDetailModalProps {
   transaction?: Transaction | null;
@@ -34,6 +26,11 @@ interface TransactionDetailModalProps {
   onClose: () => void;
 }
 
+/**
+ * v0.5 TRANSACTION STORY — full-screen premium surface, rebuilt from zero.
+ * Amount → merchant → category → status → date/time → account → method →
+ * reference → source → confidence → actions. No form-modal appearance.
+ */
 export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   transaction: propTransaction,
   transactionId,
@@ -55,11 +52,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [isActionLoading, setIsActionLoading] = useState(false);
-
-  // Selector sheets
   const [isCategorySheetOpen, setIsCategorySheetOpen] = useState(false);
-
-  // Copy → check icon morph (reverts after a beat; timer cleaned up)
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -69,14 +62,12 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
     []
   );
 
-  // Resolve live transaction from store state to avoid stale navigation snapshots
   const currentId = transactionId || propTransaction?.id;
   const transaction = useMemo(() => {
     if (!currentId) return propTransaction || null;
     return transactions.find((t) => t.id === currentId) || propTransaction || null;
   }, [transactions, currentId, propTransaction]);
 
-  // Reset editing state when transaction changes or closes
   useEffect(() => {
     if (!transaction) {
       setIsEditing(false);
@@ -94,6 +85,18 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
     : null;
   const isIncome = transaction.type === 'income';
   const isTransfer = transaction.type === 'transfer';
+  const status = isIncome ? 'Received' : isTransfer ? 'Moved' : 'Paid';
+  const sourceLabel =
+    transaction.source === 'upi_share'
+      ? 'Shared payment text'
+      : transaction.source === 'screenshot'
+      ? 'Screenshot import'
+      : transaction.source === 'camera'
+      ? 'Camera import'
+      : transaction.source === 'statement'
+      ? 'Statement import'
+      : 'Entered by you';
+  const confidence = (transaction as unknown as { confidence?: number }).confidence;
 
   const startEdit = () => {
     triggerHaptic('light');
@@ -112,7 +115,6 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
       showToast('Please enter a valid amount and merchant');
       return;
     }
-
     try {
       setIsActionLoading(true);
       triggerHaptic('success');
@@ -122,7 +124,6 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
         categoryId: editCategoryId,
         notes: editNotes.trim() || undefined,
       });
-
       showToast('Saved.');
       setIsEditing(false);
     } catch {
@@ -138,9 +139,6 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
       setIsActionLoading(true);
       triggerHaptic('medium');
       const now = new Date();
-      const today = localDateISO(now);
-      const timeNow = localTimeHM(now);
-
       await addTransaction({
         amount: transaction.amount,
         type: transaction.type,
@@ -150,13 +148,12 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
         accountId: transaction.accountId,
         toAccountId: transaction.toAccountId,
         paymentMethod: transaction.paymentMethod,
-        date: today,
-        time: timeNow,
+        date: localDateISO(now),
+        time: localTimeHM(now),
         timestamp: Date.now(),
         notes: transaction.notes,
         source: transaction.source,
       });
-
       showToast(`Duplicated ${transaction.merchant}`);
       onClose();
     } catch {
@@ -173,11 +170,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
       triggerHaptic('medium');
       const backupTx = { ...transaction };
       const success = await deleteTransaction(transaction.id);
-
       if (success) {
-        // Single-flight undo: the toast action is async and has no disabled
-        // state, so a second tap while restoring must be a no-op (otherwise
-        // rapid taps resurrect duplicates).
         let undoInFlight = false;
         showToast('Transaction deleted', {
           action: {
@@ -222,15 +215,18 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
         exit={{ opacity: 0, scale: 0.7 }}
         transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
         className="inline-flex"
+        aria-hidden
       >
         {copiedField === field ? (
-          <Check className="w-3 h-3 text-[var(--color-accent)]" />
+          <Check className="h-3.5 w-3.5 text-[var(--color-accent)]" />
         ) : (
-          <Copy className="w-3 h-3 text-slate-400" />
+          <Copy className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
         )}
       </motion.span>
     </AnimatePresence>
   );
+
+  const symbol = getCurrencyConfig(getActiveCurrencyCode()).symbol;
 
   return (
     <>
@@ -240,25 +236,20 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
           setIsEditing(false);
           onClose();
         }}
-        title="Transaction Details"
+        title="Transaction"
       >
-        {/* Keyed entrance: opening a different transaction feels connected,
-            not like an unrelated page. Transform/opacity only. */}
         <motion.div
           key={transaction.id}
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
-          className="space-y-5 pb-3"
+          className="space-y-6 pb-3"
         >
-          {/* Focused Financial Hero Object */}
-          <div className="nyx-hero-card rounded-3xl p-6 text-center space-y-2 relative overflow-hidden">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-              {isIncome ? 'Income Received' : isTransfer ? 'Account Transfer' : 'Expense Record'}
-            </div>
-
+          {/* STORY HERO — amount dominates */}
+          <div className="px-1 pt-1 text-center">
+            <p className={`${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>{status}</p>
             {isEditing ? (
-              <div className="space-y-3 py-2">
+              <div className="mx-auto mt-2 max-w-[240px] space-y-3">
                 <input
                   type="text"
                   value={editMerchant}
@@ -268,11 +259,11 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                   spellCheck
                   enterKeyHint="next"
                   aria-label="Merchant name"
-                  className="w-full text-center text-lg font-bold text-slate-900 dark:text-white bg-transparent border-b border-slate-300 dark:border-white/20 pb-1 focus:outline-none"
                   placeholder="Merchant"
+                  className="w-full border-b border-[var(--border-strong)] bg-transparent pb-1 text-center text-[19px] font-bold text-[var(--text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
                 />
                 <div className="flex items-center justify-center gap-1">
-                  <span className="text-2xl font-mono text-slate-400">₹</span>
+                  <span className="font-mono text-2xl text-[var(--text-tertiary)]" aria-hidden>{symbol}</span>
                   <input
                     type="number"
                     value={editAmount}
@@ -280,144 +271,112 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                     inputMode="decimal"
                     enterKeyHint="done"
                     aria-label="Transaction amount"
-                    className="w-36 text-center text-3xl font-bold font-mono text-slate-900 dark:text-white bg-transparent border-b border-slate-300 dark:border-white/20 pb-1 focus:outline-none"
                     placeholder="0"
+                    className="w-36 border-b border-[var(--border-strong)] bg-transparent pb-1 text-center font-mono text-4xl font-bold tabular-nums text-[var(--text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
                   />
                 </div>
               </div>
             ) : (
-              <div className="space-y-1">
-                <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-neutral-100">
-                  {transaction.merchant}
-                </h3>
-                <div
-                  className={`text-4xl font-bold font-mono tracking-tight tabular-nums ${
+              <>
+                <p
+                  className={`${typeRoles.heroAmount} mt-1 ${
                     isIncome
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : isTransfer
-                      ? 'text-indigo-600 dark:text-indigo-400'
-                      : 'text-slate-900 dark:text-white'
+                      ? 'text-indigo-500 dark:text-indigo-400'
+                      : 'text-[var(--text-primary)]'
                   }`}
                 >
-                  {isIncome ? `+${formatINR(transaction.amount)}` : isTransfer ? `${formatINR(transaction.amount)}` : `−${formatINR(transaction.amount)}`}
-                </div>
-              </div>
+                  {isIncome ? `+${formatMoney(transaction.amount)}` : isTransfer ? formatMoney(transaction.amount) : `−${formatMoney(transaction.amount)}`}
+                </p>
+                <h3 className={`mt-1 ${typeRoles.subheadline} text-[var(--text-primary)]`}>{transaction.merchant}</h3>
+                <p className={`mt-0.5 ${typeRoles.bodySmall} text-[var(--text-secondary)]`}>
+                  {cat?.name || 'General'} · {formatDate(transaction.date)}
+                  {transaction.time ? ` · ${formatTime(transaction.time)}` : ''}
+                </p>
+              </>
             )}
-
-            <div className="flex items-center justify-center gap-2 pt-1 text-xs text-slate-500 dark:text-neutral-400">
-              <span>{cat?.name || 'General'}</span>
-              <span>·</span>
-              <span>{transaction.paymentMethod}</span>
-            </div>
           </div>
 
-          {/* Transaction Metadata Rows */}
-          <div className="glass-card rounded-3xl p-4 divide-y divide-slate-100 dark:divide-white/[0.04] text-xs">
-            {/* Timestamp */}
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-slate-400 dark:text-neutral-400">Date & Time</span>
-              <span className="font-medium text-slate-800 dark:text-neutral-200 font-mono">
-                {formatDate(transaction.date)} · {formatTime(transaction.time)}
-              </span>
-            </div>
-
-            {/* Account */}
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-slate-400 dark:text-neutral-400">Account</span>
-              <span className="font-semibold text-slate-900 dark:text-neutral-100">
-                {acc?.name || 'Primary Wallet'}
-                {toAcc && ` → ${toAcc.name}`}
-              </span>
-            </div>
-
-            {/* Category */}
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-slate-400 dark:text-neutral-400">Category</span>
-              {isEditing ? (
-                <button
-                  type="button"
-                  onClick={() => setIsCategorySheetOpen(true)}
-                  className="font-semibold text-[var(--color-accent)] underline cursor-pointer"
-                >
-                  {cat?.name || 'Select category'}
-                </button>
-              ) : (
-                <span className="font-semibold text-slate-900 dark:text-neutral-100">
-                  {cat?.name || 'General Expense'}
-                </span>
-              )}
-            </div>
-
-            {/* Reference Number if present */}
-            {transaction.referenceNumber && (
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-slate-400 dark:text-neutral-400">Reference No.</span>
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard(transaction.referenceNumber!, 'Reference Number')}
-                  aria-label="Copy reference number"
-                  className="font-mono text-slate-700 dark:text-neutral-300 hover:underline flex items-center gap-1 cursor-pointer min-h-[44px]"
-                >
-                  <span>{transaction.referenceNumber}</span>
-                  <CopyMorphIcon field="Reference Number" />
-                </button>
-              </div>
-            )}
-
-            {/* UPI ID if present */}
-            {transaction.upiId && (
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-slate-400 dark:text-neutral-400">UPI ID</span>
-                <span className="font-mono text-slate-700 dark:text-neutral-300">
-                  {transaction.upiId}
-                </span>
-              </div>
-            )}
-
-            {/* Source */}
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-slate-400 dark:text-neutral-400">Capture Source</span>
-              <span className="font-medium capitalize text-slate-700 dark:text-neutral-300">
-                {transaction.source === 'upi_share'
-                  ? 'UPI Share Sheet'
-                  : transaction.source === 'screenshot'
-                  ? 'Receipt OCR'
-                  : transaction.source === 'statement'
-                  ? 'Bank Statement'
-                  : 'Manual Entry'}
-              </span>
-            </div>
-
-            {/* Notes */}
+          {/* STORY FIELDS */}
+          <div className="grid grid-cols-2 gap-2">
+            <FieldModule
+              label="Paid from"
+              value={toAcc ? `${acc?.name || 'Account'} → ${toAcc.name}` : acc?.name || 'Account'}
+            />
+            <FieldModule label="Method" value={transaction.paymentMethod || 'Other'} />
             {isEditing ? (
-              <div className="py-2.5 space-y-1">
-                <label className="text-slate-400 block">Notes</label>
+              <button
+                type="button"
+                onClick={() => setIsCategorySheetOpen(true)}
+                className="rounded-2xl border border-[var(--color-accent)]/40 bg-[var(--bg-surface-1)] px-4 py-3 text-left min-h-[60px]"
+              >
+                <span className={`${typeRoles.caption} font-semibold uppercase tracking-[0.06em] text-[var(--text-tertiary)]`}>Category</span>
+                <span className="mt-0.5 block truncate text-[15px] font-semibold text-[var(--color-accent)]">
+                  {cat?.name || 'Select category'}
+                </span>
+              </button>
+            ) : (
+              <FieldModule label="Category" value={cat?.name || 'General'} />
+            )}
+            <FieldModule
+              label="Source"
+              value={sourceLabel}
+              hint="Entered by you"
+            />
+            {transaction.referenceNumber ? (
+              <button
+                type="button"
+                onClick={() => copyToClipboard(transaction.referenceNumber!, 'Reference Number')}
+                aria-label="Copy reference number"
+                className="col-span-2 flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-4 py-3 text-left min-h-[60px] active:bg-[var(--bg-surface-2)]"
+              >
+                <span className="min-w-0">
+                  <span className={`${typeRoles.caption} font-semibold uppercase tracking-[0.06em] text-[var(--text-tertiary)]`}>Reference</span>
+                  <span className="mt-0.5 block truncate font-mono text-[14px] font-semibold text-[var(--text-primary)]">
+                    {transaction.referenceNumber}
+                  </span>
+                </span>
+                <CopyMorphIcon field="Reference Number" />
+              </button>
+            ) : null}
+            {transaction.upiId ? (
+              <FieldModule label="UPI ID" value={transaction.upiId} />
+            ) : null}
+            {typeof confidence === 'number' ? (
+              <FieldModule
+                label="Confidence"
+                value={confidence >= 0.75 ? 'High' : confidence >= 0.5 ? 'Checked' : 'Needs a closer check'}
+                uncertain={confidence < 0.5}
+              />
+            ) : (
+              <FieldModule label="Confidence" value="Verified" />
+            )}
+            {isEditing ? (
+              <div className="col-span-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-4 py-3">
+                <label htmlFor="tx-detail-notes" className={`${typeRoles.caption} font-semibold uppercase tracking-[0.06em] text-[var(--text-tertiary)]`}>Notes</label>
                 <input
+                  id="tx-detail-notes"
                   type="text"
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Add note..."
-                  className="w-full px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-white/[0.04] text-xs text-slate-900 dark:text-neutral-100"
+                  placeholder="Add note"
+                  className="mt-1 w-full bg-transparent text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
                 />
               </div>
             ) : transaction.notes ? (
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-slate-400 dark:text-neutral-400">Notes</span>
-                <span className="text-slate-700 dark:text-neutral-300 italic">
-                  {transaction.notes}
-                </span>
-              </div>
+              <FieldModule label="Notes" value={transaction.notes} />
             ) : null}
           </div>
 
-          {/* Action Controls — sticky so Save/Actions never hide behind the IME (Phase 8) */}
-          <div className="sticky bottom-0 -mx-5 px-5 pt-3 pb-safe bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent space-y-2">
+          {/* ACTIONS */}
+          <div className="sticky bottom-0 -mx-5 px-5 pt-3 pb-safe bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent">
             {isEditing ? (
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setIsEditing(false)}
-                  className="py-3 rounded-2xl glass-panel-subtle text-xs font-semibold text-slate-700 dark:text-neutral-300 hover:text-slate-900 cursor-pointer"
+                  className="min-h-[52px] rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[14px] font-semibold text-[var(--text-secondary)]"
                 >
                   Cancel
                 </button>
@@ -425,9 +384,9 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                   type="button"
                   onClick={handleSaveEdit}
                   disabled={isActionLoading}
-                  className="py-3 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-bold shadow-xs cursor-pointer active:scale-[0.99] transition-all"
+                  className="min-h-[52px] rounded-[20px] bg-[var(--color-accent)] text-[14px] font-bold text-[var(--color-accent-contrast)] disabled:opacity-50"
                 >
-                  Save Changes
+                  Save changes
                 </button>
               </div>
             ) : (
@@ -435,30 +394,28 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                 <button
                   type="button"
                   onClick={startEdit}
-                  className="py-3 rounded-2xl glass-panel-subtle text-xs font-semibold text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[13px] font-semibold text-[var(--text-primary)]"
                 >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit</span>
+                  <Edit2 className="h-4 w-4" aria-hidden />
+                  Edit
                 </button>
-
                 <button
                   type="button"
                   onClick={handleDuplicate}
                   disabled={isActionLoading}
-                  className="py-3 rounded-2xl glass-panel-subtle text-xs font-semibold text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[13px] font-semibold text-[var(--text-primary)] disabled:opacity-50"
                 >
-                  <CopyPlus className="w-3.5 h-3.5" />
-                  <span>Repeat</span>
+                  <CopyPlus className="h-4 w-4" aria-hidden />
+                  Repeat
                 </button>
-
                 <button
                   type="button"
                   onClick={handleDelete}
                   disabled={isActionLoading}
-                  className="py-3 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-[20px] bg-rose-500/10 text-[13px] font-semibold text-rose-600 dark:text-rose-400 disabled:opacity-50"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                  Delete
                 </button>
               </div>
             )}
@@ -466,7 +423,6 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
         </motion.div>
       </BottomSheet>
 
-      {/* Sub Category Picker */}
       <CategoryPickerSheet
         isOpen={isCategorySheetOpen}
         onClose={() => setIsCategorySheetOpen(false)}

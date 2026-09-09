@@ -5,11 +5,13 @@ import {
   Calculator,
   UserPlus,
   Trash2,
-  CheckCircle2,
 } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
 import { NyvessaSection } from '../ui/primitives';
-import { formatINR } from '../../utils/formatters';
+import { formatINR, formatMoney, getActiveCurrencyCode } from '../../utils/formatters';
+import { getCurrencyConfig } from '../../constants/currencies';
+import { NumberMorph } from '../../styles/motionPrimitives';
+import { typeRoles } from '../../styles/typography';
 import { triggerHaptic } from '../../utils/haptics';
 
 interface Participant {
@@ -134,21 +136,44 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
     onClose();
   };
 
+  const remaining = totalAmount - totalAllocated;
+  const remainingPct = 100 - totalPercentage;
+
   return (
     <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
-      title="Split Bill"
-      subtitle={`Total Amount: ${formatINR(totalAmount)}`}
+      title="Split bill"
+      subtitle={`Total ${formatMoney(totalAmount)}`}
     >
       <div className="space-y-5 pb-6">
+        {/* TOTAL HERO — amount dominates */}
+        <div className="px-1 pt-1 text-center">
+          <p className={`${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>Total to split</p>
+          <NumberMorph
+            value={totalAmount}
+            format={(v) => formatMoney(v)}
+            className={`mt-1 block ${typeRoles.heroAmount} text-[var(--text-primary)]`}
+            label={`Total ${formatMoney(totalAmount)}`}
+          />
+          <p className={`mt-1 tabular-nums text-[13px] font-semibold ${isValid ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--text-secondary)]'}`} role="status">
+            {isValid
+              ? `Split matches · ${formatMoney(totalAmount)} assigned`
+              : splitType === 'percentage'
+              ? `${remainingPct.toFixed(1)}% left to assign`
+              : `${formatMoney(Math.abs(remaining))} left to assign`}
+          </p>
+        </div>
+
         {/* Split Type Selector */}
         <NyvessaSection title="Split method">
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl glass-card">
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl glass-card" role="tablist" aria-label="Split method">
           {(['equal', 'exact', 'percentage'] as SplitType[]).map((t) => (
             <button
               key={t}
               type="button"
+              role="tab"
+              aria-selected={splitType === t}
               onClick={() => {
                 triggerHaptic('selection');
                 setSplitType(t);
@@ -159,9 +184,9 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
                   : 'text-slate-500 dark:text-neutral-400'
               }`}
             >
-              {t === 'equal' && <Users className="w-3.5 h-3.5" />}
-              {t === 'exact' && <Calculator className="w-3.5 h-3.5" />}
-              {t === 'percentage' && <Percent className="w-3.5 h-3.5" />}
+              {t === 'equal' && <Users className="w-3.5 h-3.5" aria-hidden />}
+              {t === 'exact' && <Calculator className="w-3.5 h-3.5" aria-hidden />}
+              {t === 'percentage' && <Percent className="w-3.5 h-3.5" aria-hidden />}
               <span>{t}</span>
             </button>
           ))}
@@ -177,109 +202,101 @@ export const SplitBillSheet: React.FC<SplitBillSheetProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Enter') addParticipant();
             }}
-            placeholder="Friend's name..."
-            className="flex-1 px-4 py-2.5 min-h-[44px] rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-white focus:outline-none placeholder:text-slate-400 dark:placeholder:text-neutral-500"
+            placeholder="Friend's name"
+            aria-label="New participant name"
+            className="flex-1 px-4 py-2.5 min-h-[48px] rounded-2xl bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[14px] font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)] placeholder:text-[var(--text-tertiary)]"
           />
           <button
             type="button"
             onClick={addParticipant}
             disabled={!newParticipantName.trim()}
-            className="px-4 py-2.5 min-h-[44px] rounded-xl glass-panel-subtle text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 disabled:opacity-50 transition-transform active:scale-[0.98]"
+            className="px-4 py-2.5 min-h-[48px] rounded-2xl bg-[var(--color-accent)] text-[13px] font-bold text-[var(--color-accent-contrast)] flex items-center gap-1.5 disabled:opacity-50 transition-transform active:scale-[0.98]"
           >
-            <UserPlus className="w-4 h-4" />
+            <UserPlus className="w-4 h-4" aria-hidden />
             <span>Add</span>
           </button>
         </div>
 
-        {/* Participants List */}
-        <NyvessaSection title={`Participants (${participants.length})`}>
-          <div className="glass-card rounded-2xl divide-y divide-slate-100 dark:divide-white/[0.04] overflow-hidden max-h-[300px] overflow-y-auto">
+        {/* Participant nodes — visual amounts per person */}
+        <NyvessaSection title={`People (${participants.length})`}>
+          <div className="space-y-2">
             {participants.map((p) => (
-              <div key={p.id} className="p-3.5 min-h-[60px] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-[var(--color-accent)]/10 text-[var(--color-accent)] flex items-center justify-center font-bold text-xs shrink-0">
-                    {p.name.charAt(0).toUpperCase()}
+              <div key={p.id} className="rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 min-h-[68px]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-muted)] font-bold text-[15px] text-[var(--color-accent)]" aria-hidden>
+                      {p.name.charAt(0).toUpperCase()}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[15px] font-bold text-[var(--text-primary)]">
+                        {p.name} {p.isCurrentUser && <span className="font-medium text-[var(--text-tertiary)]">(You)</span>}
+                      </span>
+                      <span className="block tabular-nums text-[12px] text-[var(--text-secondary)]">
+                        {splitType === 'percentage' ? `${p.percentage.toFixed(1)}%` : `${p.percentage.toFixed(0)}% of bill`}
+                      </span>
+                    </span>
                   </div>
-                  <div className="font-semibold text-xs text-slate-900 dark:text-neutral-100 truncate">
-                    {p.name} {p.isCurrentUser && '(You)'}
+                  <div className="flex shrink-0 items-center gap-1">
+                    {splitType === 'equal' ? (
+                      <span className="tabular-nums rounded-xl bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-[14px] font-bold text-[var(--text-primary)]">
+                        {formatMoney(p.amount)}
+                      </span>
+                    ) : splitType === 'exact' ? (
+                      <span className="flex items-center gap-1 rounded-xl bg-[var(--bg-surface-2)] px-2 py-1.5">
+                        <span className="font-mono text-[13px] text-[var(--text-tertiary)]" aria-hidden>{getCurrencyConfig(getActiveCurrencyCode()).symbol}</span>
+                        <input
+                          type="number"
+                          value={p.amount || ''}
+                          onChange={(e) => handleAmountChange(p.id, e.target.value)}
+                          placeholder="0"
+                          aria-label={`Amount for ${p.name}`}
+                          className="w-20 bg-transparent text-right font-mono text-[14px] font-bold tabular-nums text-[var(--text-primary)] focus:outline-none"
+                        />
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 rounded-xl bg-[var(--bg-surface-2)] px-2 py-1.5">
+                        <input
+                          type="number"
+                          value={p.percentage || ''}
+                          onChange={(e) => handlePercentageChange(p.id, e.target.value)}
+                          placeholder="0"
+                          aria-label={`Percentage for ${p.name}`}
+                          className="w-14 bg-transparent text-right font-mono text-[14px] font-bold tabular-nums text-[var(--text-primary)] focus:outline-none"
+                        />
+                        <span className="font-mono text-[13px] text-[var(--text-tertiary)]" aria-hidden>%</span>
+                      </span>
+                    )}
+                    {!p.isCurrentUser && (
+                      <button
+                        type="button"
+                        onClick={() => removeParticipant(p.id)}
+                        aria-label={`Remove ${p.name}`}
+                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl p-1.5 text-[var(--text-tertiary)] active:bg-rose-500/10 active:text-rose-500 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden />
+                      </button>
+                    )}
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  {splitType === 'equal' ? (
-                    <div className="text-xs font-bold font-mono text-slate-900 dark:text-white tabular-nums px-2 py-1 rounded bg-slate-100 dark:bg-white/5">
-                      {formatINR(p.amount)}
-                    </div>
-                  ) : splitType === 'exact' ? (
-                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-white/5 rounded-lg px-2 py-1">
-                      <span className="text-xs text-slate-500 font-mono">₹</span>
-                      <input
-                        type="number"
-                        value={p.amount || ''}
-                        onChange={(e) => handleAmountChange(p.id, e.target.value)}
-                        placeholder="0"
-                        className="w-16 bg-transparent text-xs font-bold font-mono text-right text-slate-900 dark:text-white focus:outline-none"
-                      />
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-white/5 rounded-lg px-2 py-1">
-                      <input
-                        type="number"
-                        value={p.percentage || ''}
-                        onChange={(e) => handlePercentageChange(p.id, e.target.value)}
-                        placeholder="0"
-                        className="w-12 bg-transparent text-xs font-bold font-mono text-right text-slate-900 dark:text-white focus:outline-none"
-                      />
-                      <span className="text-xs text-slate-500 font-mono">%</span>
-                    </div>
-                  )}
-
-                  {!p.isCurrentUser && (
-                    <button
-                      type="button"
-                      onClick={() => removeParticipant(p.id)}
-                      className="p-1.5 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 rounded-lg active:bg-rose-500/10 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+                {splitType !== 'equal' && (
+                  <span className="mt-2 block tabular-nums text-right text-[13px] font-semibold text-[var(--text-secondary)]" aria-hidden>
+                    = {formatMoney(p.amount)}
+                  </span>
+                )}
               </div>
             ))}
           </div>
         </NyvessaSection>
 
-        {/* Validation / Summary */}
-        <div className={`p-3 rounded-xl border flex items-center justify-between text-xs transition-colors ${
-          isValid 
-            ? 'border-emerald-500/20 bg-emerald-500/[0.04] text-emerald-700 dark:text-emerald-400' 
-            : 'border-rose-500/20 bg-rose-500/[0.04] text-rose-700 dark:text-rose-400'
-        }`}>
-          <div className="font-semibold flex items-center gap-1.5">
-            {isValid ? (
-              <><CheckCircle2 className="w-3.5 h-3.5" /> Split accurately matches total</>
-            ) : (
-              <span>Remaining to assign:</span>
-            )}
-          </div>
-          <div className="font-mono font-bold">
-            {isValid ? formatINR(totalAmount) : (
-              splitType === 'percentage' 
-                ? `${(100 - totalPercentage).toFixed(1)}%` 
-                : formatINR(Math.abs(totalAmount - totalAllocated))
-            )}
-          </div>
-        </div>
-
-        {/* Action — sticky so Confirm never hides behind the IME (Phase 8) */}
+        {/* Action — sticky so Confirm never hides behind the IME */}
         <div className="sticky bottom-0 -mx-5 px-5 pt-2 pb-safe bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent">
           <button
             type="button"
             disabled={!isValid}
             onClick={handleConfirm}
-            className="w-full py-3.5 min-h-[52px] rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] font-bold text-xs shadow-lg disabled:opacity-40 cursor-pointer active:scale-[0.99] transition-transform"
+            className="w-full py-3.5 min-h-[52px] rounded-[20px] bg-[var(--color-accent)] text-[var(--color-accent-contrast)] font-bold text-[14px] shadow-lg disabled:opacity-40 cursor-pointer active:scale-[0.99] transition-transform"
           >
-            Confirm Split
+            Confirm split · {formatMoney(totalAmount)}
           </button>
         </div>
       </div>

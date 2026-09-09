@@ -26,7 +26,9 @@ import { AccountPickerSheet } from '../selectors/AccountPickerSheet';
 import { PaymentMethodSheet } from '../selectors/PaymentMethodSheet';
 import { DatePickerSheet } from '../selectors/DatePickerSheet';
 import { SplitBillSheet } from './SplitBillSheet';
-import { formatINR, formatDate, formatTime } from '../../utils/formatters';
+import { formatINR, formatMoney, formatDate, formatTime, getActiveCurrencyCode } from '../../utils/formatters';
+import { getCurrencyConfig } from '../../constants/currencies';
+import { typeRoles } from '../../styles/typography';
 import { triggerHaptic } from '../../utils/haptics';
 import { dbQueries } from '../../database/queries';
 
@@ -48,9 +50,14 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
   const [amount, setAmount] = useState<string>('');
   const [merchant, setMerchant] = useState<string>('');
   const [categoryId, setCategoryId] = useState<string>('cat_food');
-  const [accountId, setAccountId] = useState<string>(accounts[0]?.id || 'acc_hdfc');
-  const [toAccountId, setToAccountId] = useState<string>(accounts[1]?.id || 'acc_icici_cc');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  // v0.4: NEVER silently assume UPI/HDFC/ICICI or phantom IDs. Empty string =
+  // "no selection yet" — save is blocked until the user picks a real account.
+  // The effect below hydrates from the most-recent active account as evidence.
+  const [accountId, setAccountId] = useState<string>('');
+  const [toAccountId, setToAccountId] = useState<string>('');
+  // v0.4: Unknown payment method stays Other until the user (or learned
+  // history for the same merchant) provides evidence.
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Other');
   const [date, setDate] = useState<string>(localDateISO());
   const [time, setTime] = useState<string>(
     localTimeHM()
@@ -78,9 +85,9 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
   > = {
     swiggy: { categoryId: 'cat_food', payment: 'UPI', label: 'Food · UPI' },
     zomato: { categoryId: 'cat_food', payment: 'UPI', label: 'Food · UPI' },
-    blinkit: { categoryId: 'cat_groceries', payment: 'UPI', label: 'Groceries · UPI' },
-    zepto: { categoryId: 'cat_groceries', payment: 'UPI', label: 'Groceries · UPI' },
-    instamart: { categoryId: 'cat_groceries', payment: 'UPI', label: 'Groceries · UPI' },
+    blinkit: { categoryId: 'cat_food', payment: 'UPI', label: 'Groceries · UPI' },
+    zepto: { categoryId: 'cat_food', payment: 'UPI', label: 'Groceries · UPI' },
+    instamart: { categoryId: 'cat_food', payment: 'UPI', label: 'Groceries · UPI' },
     uber: { categoryId: 'cat_transport', payment: 'UPI', label: 'Transport · UPI' },
     ola: { categoryId: 'cat_transport', payment: 'UPI', label: 'Transport · UPI' },
     amazon: { categoryId: 'cat_shopping', payment: 'Card', label: 'Shopping · Card' },
@@ -124,7 +131,23 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
       setNotes('');
       setReferenceNumber('');
       setShowMoreDetails(false);
-      setPaymentMethod(initialType === 'income' ? 'Bank' : 'UPI');
+      // v0.4: category/payment stay neutral until evidence. Account defaults
+      // to the most-recently-used ACTIVE account (evidence), else first
+      // active account, else empty (user must pick — no phantom IDs).
+      const activeAccounts = (accounts || []).filter((a) => a && (a as { isActive?: boolean }).isActive !== false);
+      const recent = [...(transactions || [])]
+        .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
+        .find((t) => t?.accountId && activeAccounts.some((a) => a.id === t.accountId));
+      const fallbackAccount = recent?.accountId ?? activeAccounts[0]?.id ?? '';
+      setAccountId(fallbackAccount);
+      const fallbackTo = activeAccounts.find((a) => a.id !== fallbackAccount)?.id ?? '';
+      setToAccountId(fallbackTo);
+      // Payment method: reuse the recent method for the same account only
+      // when it exists in history; otherwise Other (never assume UPI).
+      const recentMethod = [...(transactions || [])]
+        .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
+        .find((t) => t?.accountId === fallbackAccount && t?.paymentMethod)?.paymentMethod as PaymentMethod | undefined;
+      setPaymentMethod(recentMethod ?? 'Other');
       setCategoryId(initialType === 'income' ? 'cat_salary' : 'cat_food');
 
       setTimeout(() => {
@@ -288,14 +311,14 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
             ))}
           </div>
 
-          {/* 1. HERO AMOUNT INPUT OBJECT */}
-          <div className="text-center py-3 space-y-2 nyx-hero-card rounded-3xl p-5 relative overflow-hidden">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-neutral-400">
-              Amount
-            </div>
-            <div className="flex items-center justify-center gap-1">
-              <span className="text-3xl sm:text-4xl font-bold font-mono text-slate-400 dark:text-neutral-500">
-                ₹
+          {/* 1. HERO AMOUNT — open composition, number dominates */}
+          <div className="px-1 pt-1 pb-2 text-center">
+            <p className={`${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>
+              {type === 'income' ? 'Amount received' : type === 'transfer' ? 'Amount to move' : 'Amount spent'}
+            </p>
+            <div className="mt-1 flex items-center justify-center gap-1">
+              <span className="font-mono text-3xl font-bold text-[var(--text-tertiary)]" aria-hidden>
+                {getCurrencyConfig(getActiveCurrencyCode()).symbol}
               </span>
               <input
                 ref={amountInputRef}
@@ -310,20 +333,21 @@ export const ManualAddModal: React.FC<ManualAddModalProps> = ({
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0"
                 aria-label="Amount"
-                className="w-48 sm:w-64 text-5xl font-bold font-mono tabular-nums text-center text-slate-900 dark:text-white bg-transparent focus:outline-none placeholder:text-slate-300 dark:placeholder:text-neutral-700"
+                className="w-48 sm:w-64 bg-transparent text-center font-mono text-5xl font-bold tabular-nums text-[var(--text-primary)] focus:outline-none placeholder:text-[var(--border-strong)]"
               />
             </div>
 
             {/* Quick denomination chips */}
-            <div className="flex items-center justify-center gap-1.5 pt-1">
+            <div className="flex items-center justify-center gap-1.5 pt-2">
               {[100, 500, 1000, 2000].map((d) => (
                 <button
                   key={d}
                   type="button"
                   onClick={() => addQuickAmount(d)}
-                  className="px-3 py-1 min-h-[44px] rounded-xl glass-panel-subtle text-[11px] font-mono font-semibold text-slate-700 dark:text-neutral-300 transition-colors cursor-pointer"
+                  aria-label={`Add ${formatMoney(d)}`}
+                  className="min-h-[44px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1 font-mono text-[11px] font-semibold tabular-nums text-[var(--text-secondary)] transition-colors cursor-pointer active:scale-95"
                 >
-                  +{d}
+                  +{formatMoney(d)}
                 </button>
               ))}
             </div>

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Building, Smartphone, CreditCard, Wallet, ShieldCheck, Plus, Edit2, Check, X, Trash2, PowerOff } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
-import { NyvessaSection } from '../ui/primitives';
+import { NumberMorph } from '../../styles/motionPrimitives';
+import { typeRoles } from '../../styles/typography';
+import { PremiumArtwork } from '../ui/PremiumArtwork';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useToastStore } from '../../store/useToastStore';
 import { formatINR, maskSensitive } from '../../utils/formatters';
@@ -127,17 +129,21 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
       title="Accounts & Wallets"
       subtitle="Manage your linked bank accounts and wallets"
     >
-      <div className="space-y-4">
-        {/* Total Header */}
-        <div className="p-4 glass-card rounded-2xl text-center space-y-1">
-          <div className="text-xs text-slate-500 dark:text-neutral-400 font-medium">Total Liquid Net Worth</div>
-          <div className="text-3xl font-bold font-mono text-slate-900 dark:text-neutral-100 tabular-nums">
-            {formatINR(totalBalance)}
-          </div>
-          <div className="text-[11px] text-slate-400 dark:text-neutral-500 flex items-center justify-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
-            <span>Stored locally in SQLite on this device</span>
-          </div>
+      <div className="space-y-5">
+        {/* Landscape total — open, artwork breathing */}
+        <div className="relative px-1 pt-1 text-center">
+          <PremiumArtwork variant="account" animated={false} className="pointer-events-none absolute left-1/2 top-0 h-24 w-auto -translate-x-1/2 opacity-[0.14]" />
+          <p className={`relative ${typeRoles.sectionHeading} text-[var(--text-tertiary)]`}>Total across accounts</p>
+          <NumberMorph
+            value={Math.round(totalBalance)}
+            format={(v) => formatINR(Math.round(v))}
+            className={`relative mt-1 block ${typeRoles.heroAmount} text-[var(--text-primary)]`}
+            label={`Total balance ${formatINR(Math.round(totalBalance))}`}
+          />
+          <p className={`relative mt-1 flex items-center justify-center gap-1 ${typeRoles.caption} text-[var(--text-tertiary)]`}>
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" aria-hidden />
+            Stored only on this device
+          </p>
         </div>
 
         {/* Add / Edit Form Modal Segment */}
@@ -259,53 +265,60 @@ export const AccountsOverviewSheet: React.FC<AccountsOverviewSheetProps> = ({
           </button>
         )}
 
-        {/* Accounts List */}
-        <NyvessaSection title={`Linked Accounts (${(accounts || []).length})`}>
-
-          <div className="space-y-1.5 divide-y divide-slate-100 dark:divide-white/[0.04]">
+        {/* Account landscape — role, share, activity affordance */}
+        <div className="space-y-1">
+          <p className={`px-1 ${typeRoles.sectionHeading} text-[var(--text-secondary)]`}>
+            Where your money lives ({(accounts || []).length})
+          </p>
+          <div className="space-y-2">
             {(accounts || []).map((acc) => {
               if (!acc) return null;
+              const share = totalBalance > 0 ? Math.max(0, Math.min(1, (acc.balance || 0) / totalBalance)) : 0;
               return (
-                <div
+                <button
                   key={acc.id}
+                  type="button"
                   onClick={() => handleStartEdit(acc)}
-                  className="py-3 px-3 min-h-[60px] rounded-xl glass-panel-subtle flex items-center justify-between cursor-pointer active:scale-[0.99] transition-transform"
+                  aria-label={`Edit ${acc.name}, balance ${formatINR(acc.balance || 0)}`}
+                  className="block w-full rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 text-left active:scale-[0.99] transition-transform min-h-[76px]"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-white/[0.04] flex items-center justify-center shrink-0">
+                  <span className="flex items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--bg-surface-2)]" aria-hidden>
                       {getAccountIcon(acc.type || 'bank')}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-neutral-200">{acc.name}</span>
-                        {!acc.isActive && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold">
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate text-[15px] font-bold text-[var(--text-primary)]">{acc.name}</span>
+                        {acc.isActive === false && (
+                          <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-600 dark:text-amber-400">
                             Inactive
                           </span>
                         )}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-neutral-500 font-mono mt-0.5">
+                      </span>
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-[var(--text-tertiary)]">
                         {acc.accountNumberMask
                           ? maskSensitive(acc.accountNumberMask)
                           : acc.bankName || (acc.type ? acc.type.toUpperCase() : 'WALLET')}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2.5">
-                    <div className="text-right">
-                      <div className="text-xs font-bold font-mono text-slate-900 dark:text-neutral-100 tabular-nums">
+                        {' '}· {(acc.type || 'account').toLowerCase()}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block tabular-nums text-[16px] font-bold text-[var(--text-primary)]">
                         {formatINR(acc.balance || 0)}
-                      </div>
-                      <div className="text-[10px] text-slate-400 dark:text-neutral-500 capitalize">{acc.type || 'account'}</div>
-                    </div>
-                    <Edit2 className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-600" />
-                  </div>
-                </div>
+                      </span>
+                      <span className="mt-0.5 block tabular-nums text-[11px] text-[var(--text-tertiary)]">
+                        {Math.round(share * 100)}%
+                      </span>
+                    </span>
+                  </span>
+                  <span className="mt-2.5 block h-1 overflow-hidden rounded-full bg-[var(--bg-surface-3)]" aria-hidden>
+                    <span className="block h-full rounded-full bg-[var(--color-accent)]" style={{ width: `${Math.max(2, share * 100)}%` }} />
+                  </span>
+                </button>
               );
             })}
           </div>
-        </NyvessaSection>
+        </div>
       </div>
     </BottomSheet>
   );

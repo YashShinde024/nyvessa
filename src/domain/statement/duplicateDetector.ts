@@ -1,5 +1,6 @@
 import { Transaction } from '../../types';
 import { DuplicateStatus, NormalizedStatementTransaction } from './types';
+import { parseLocalDate } from '../../utils/dates';
 
 export interface DuplicateEvaluation {
   status: DuplicateStatus;
@@ -210,8 +211,9 @@ export class DuplicateDetector {
 
 function isNearDate(d1: string, d2: string, dayTolerance: number): boolean {
   try {
-    const t1 = new Date(d1).getTime();
-    const t2 = new Date(d2).getTime();
+    // v0.4: local-calendar parse (BAN new Date("YYYY-MM-DD")).
+    const t1 = parseLocalDate(d1)?.getTime() ?? NaN;
+    const t2 = parseLocalDate(d2)?.getTime() ?? NaN;
     const diffDays = Math.abs(t1 - t2) / (1000 * 60 * 60 * 24);
     return diffDays <= dayTolerance;
   } catch {
