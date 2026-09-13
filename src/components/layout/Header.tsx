@@ -8,10 +8,14 @@ interface HeaderProps {
   title: string;
   subtitle?: string;
   onLockClick?: () => void;
+  /** Compact mode after hero condenses on scroll. */
+  compact?: boolean;
+  /** Trailing actions for contextual bars (search/filter icons live in screens). */
+  trailing?: React.ReactNode;
 }
 
-/** v0.5 header — slim editorial bar: brand mark + screen title, quiet controls. */
-export const Header: React.FC<HeaderProps> = ({ title, subtitle, onLockClick }) => {
+/** 0.6.1 adaptive top bar: edge-to-edge, safe-area aware, compresses on scroll. */
+export const Header: React.FC<HeaderProps> = ({ title, subtitle, onLockClick, compact, trailing }) => {
   const { settings, updateSettings } = useAppStore();
 
   const handleToggleTheme = () => {
@@ -27,19 +31,19 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onLockClick }) 
   return (
     <header
       id="app-main-header"
-      className="sticky top-0 z-30 w-full px-4 pb-2"
+      className="nyvessa-topbar sticky top-0 z-30 w-full px-4 pb-2"
       style={{ paddingTop: 'max(10px, var(--safe-top))' }}
     >
-      <div className="max-w-md mx-auto px-4 py-2.5 rounded-[24px] bg-[var(--bg-surface-elevated)]/80 border border-[var(--border-glass)] backdrop-blur-xl shadow-[0_8px_24px_-6px_rgba(0,0,0,0.08),inset_0_1px_0_0_rgba(255,255,255,0.12)] flex items-center justify-between">
+      <div className="nyvessa-topbar-inner mx-auto px-4 py-2.5 rounded-[24px] bg-[var(--bg-surface-elevated)]/80 border border-[var(--border-glass)] shadow-[0_8px_24px_-6px_rgba(0,0,0,0.08),inset_0_1px_0_0_rgba(255,255,255,0.12)] flex items-center justify-between">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="p-0.5 rounded-[12px] bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] shadow-xs shrink-0">
             <img id="brand-logo-badge" src="/brand/nyvessa-icon.png" alt="Nyvessa" className="w-7 h-7 rounded-[10px] object-cover" />
           </div>
           <div className="min-w-0">
-            <span id="header-screen-title" className="block truncate text-[14.5px] font-extrabold tracking-tight text-[var(--text-primary)] leading-tight">
+            <span id="header-screen-title" className={`block truncate font-extrabold tracking-tight text-[var(--text-primary)] leading-tight ${compact ? 'text-[13px]' : 'text-[14.5px]'}`}>
               {title}
             </span>
-            {subtitle && (
+            {subtitle && !compact && (
               <span className="block truncate text-[10.5px] font-medium text-[var(--text-tertiary)] leading-tight mt-0.5">
                 {subtitle}
               </span>
@@ -48,6 +52,7 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onLockClick }) 
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {trailing}
           {settings.isPinLocked && (
             <button
               id="header-lock-vault-btn"

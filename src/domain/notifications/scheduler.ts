@@ -296,7 +296,24 @@ async function ensureNextNotificationInner(opts: {
         return Infinity;
       });
       const soonest = Math.min(...times);
-      return { scheduled: true, fireAt: Number.isFinite(soonest) ? soonest : null };
+      if (Number.isFinite(soonest)) {
+        // Stale-pending guard (0.6.3): a reboot/or OS drop can leave a
+        // past-due pending that will never fire. Believing it wedges the
+        // planner at "scheduled" forever — cancel and plan fresh instead.
+        if (soonest < now - NOTIF_MIN_GAP_MS) {
+          try {
+            await LocalNotifications.cancel({
+              notifications: pending.notifications.map((n) => ({ id: n.id })),
+            });
+          } catch {
+            // Best-effort: fall through and plan fresh regardless.
+          }
+        } else {
+          return { scheduled: true, fireAt: soonest };
+        }
+      } else {
+        return { scheduled: true, fireAt: null };
+      }
     }
 
     const fireAt = computeNextFireTime(state, now, opts.rand);

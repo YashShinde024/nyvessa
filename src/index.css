@@ -511,3 +511,124 @@ html, body {
     animation: none;
   }
 }
+
+/* NYVESSA 0.6 adaptive shell — phone single column, tablet+ analytical */
+.nyvessa-app { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+.nyvessa-page-body {
+  width: 100%;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+@media (min-width: 768px) {
+  .nyvessa-page-body { max-width: 720px; }
+  .nyvessa-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+}
+@media (min-width: 1100px) {
+  .nyvessa-page-body { max-width: 1024px; }
+  .nyvessa-split { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+}
+.nyvessa-sliver-title { font-size: clamp(28px, 7vw, 40px); line-height: 1.05; letter-spacing: -0.02em; font-weight: 800; }
+.nyvessa-sliver-sub { color: var(--text-secondary); margin-top: 4px; }
+.nyvessa-pinned { position: sticky; top: 0; z-index: 5; padding: 8px 0; background: color-mix(in srgb, var(--bg-canvas) 88%, transparent); backdrop-filter: blur(8px); }
+.nyvessa-scroll { scrollbar-width: thin; }
+.nyvessa-num { font-variant-numeric: tabular-nums lining-nums; font-feature-settings: 'tnum'; }
+
+/* 0.6.1 native shell: topbar + dock adaptive, no website centering */
+.nyvessa-topbar-inner, .nyvessa-bottomnav-inner { width: 100%; margin: 0 auto; }
+@media (min-width: 768px) {
+  .nyvessa-topbar-inner, .nyvessa-bottomnav-inner { max-width: 720px; }
+  .nyvessa-journal, .nyvessa-home, .nyvessa-capture, .nyvessa-insights, .nyvessa-settings { max-width: 720px; margin: 0 auto; }
+}
+@media (min-width: 1100px) {
+  .nyvessa-topbar-inner, .nyvessa-bottomnav-inner { max-width: 1024px; }
+  .nyvessa-journal, .nyvessa-home, .nyvessa-capture, .nyvessa-insights, .nyvessa-settings { max-width: 1024px; margin: 0 auto; }
+}
+.nyvessa-home section[data-condensed="true"] .nyvessa-hero-amount,
+.nyvessa-hero-amount { font-variant-numeric: tabular-nums lining-nums; }
+/* Scroll-condensed hero: graceful compression, no abrupt sticky swap */
+.nyvessa-hero { transition: padding 0.25s ease, border-radius 0.25s ease; }
+.nyvessa-hero[data-condensed="true"] { padding-top: 14px; padding-bottom: 14px; border-radius: 24px; }
+.nyvessa-hero[data-condensed="true"] .nyvessa-hero-amount,
+.nyvessa-hero[data-condensed="true"] [class*="clamp(3.25rem"] { font-size: clamp(2rem, 9vw, 2.75rem) !important; }
+@media (prefers-reduced-motion: reduce) {
+  .nyvessa-hero { transition: none; }
+}
+
+/* Journal timeline */
+.nyvessa-dayhead { display: flex; align-items: baseline; justify-content: space-between; padding: 10px 4px 2px; }
+.nyvessa-dayhead h2 { font-size: 13px; font-weight: 800; letter-spacing: 0.02em; }
+.nyvessa-dayhead h2 span { margin-left: 8px; font-weight: 500; color: var(--text-tertiary); }
+.nyvessa-dayhead p { font-size: 11.5px; color: var(--text-tertiary); }
+.nyvessa-state { padding: 32px 20px; text-align: center; }
+.nyvessa-state h2 { font-size: 17px; font-weight: 800; }
+.nyvessa-state p { margin-top: 6px; font-size: 13.5px; color: var(--text-secondary); }
+.nyvessa-more { text-align: center; font-size: 12px; color: var(--text-tertiary); padding: 12px; }
+
+/* Detail route */
+.nyvessa-detail { padding-bottom: 120px; }
+.nyvessa-detail-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px; }
+.nyvessa-back-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; }
+.nyvessa-back-btn:active { background: var(--bg-surface-2); }
+.nyvessa-detail-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-tertiary); }
+.nyvessa-detail-body { padding: 8px 20px 0; }
+.nyvessa-hero-merchant { font-size: 15px; font-weight: 700; }
+.nyvessa-hero-amount { font-size: clamp(44px, 12vw, 64px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.02; margin-top: 4px; }
+.nyvessa-hero-amount.tone-income { color: var(--color-income); }
+.nyvessa-hero-amount.tone-expense { color: var(--text-primary); }
+.nyvessa-hero-amount.tone-transfer { color: var(--text-secondary); }
+.nyvessa-detail-account { margin-top: 4px; font-size: 13px; color: var(--text-secondary); }
+.nyvessa-transfer-flow { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 18px; }
+.nyvessa-field-label { font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-tertiary); }
+.nyvessa-fields { margin-top: 16px; border-top: 1px solid var(--border-subtle); }
+.nyvessa-fields > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border-subtle); }
+.nyvessa-fields dt { font-size: 12.5px; color: var(--text-secondary); }
+.nyvessa-fields dd { font-size: 14px; font-weight: 600; text-align: right; display: inline-flex; align-items: center; gap: 4px; }
+.nyvessa-detail-actions { margin-top: 20px; display: flex; gap: 10px; }
+.nyvessa-danger-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--color-expense) 40%, transparent); color: var(--color-expense); font-weight: 700; font-size: 14px; }
+
+/* 0.6.2 routes: chrome, drill-downs, accounts, trajectory, composer */
+.nyvessa-route { padding-bottom: 120px; }
+.nyvessa-route-title { font-size: clamp(26px, 7vw, 34px); font-weight: 800; letter-spacing: -0.02em; padding: 4px 20px 0; }
+.nyvessa-route-body { padding: 12px 16px 0; display: flex; flex-direction: column; gap: 14px; }
+.nyvessa-sub { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
+.nyvessa-note { font-size: 12px; color: var(--text-tertiary); }
+.nyvessa-section-title { font-size: 13px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); margin-top: 8px; }
+.nyvessa-hero-dim { font-size: 0.45em; font-weight: 600; color: var(--text-tertiary); }
+.nyvessa-drillrow { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+.nyvessa-drillbtn { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-subtle); font-size: 13px; font-weight: 700; color: var(--color-accent); white-space: nowrap; }
+.nyvessa-account-list { display: flex; flex-direction: column; }
+.nyvessa-account-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 14px 4px; border-bottom: 1px solid var(--border-subtle); }
+.nyvessa-account-id { display: flex; flex-direction: column; min-width: 0; }
+.nyvessa-account-name { font-size: 15px; font-weight: 700; }
+.nyvessa-account-meta { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.nyvessa-account-bal { font-size: 16px; font-weight: 800; }
+.nyvessa-tx-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 10px 16px; font-size: 14px; font-weight: 600; }
+.nyvessa-trajectory-bar { position: relative; height: 10px; border-radius: 99px; background: var(--bg-surface-2); overflow: hidden; }
+.nyvessa-trajectory-bar > span:first-child { position: absolute; inset: 0 auto 0 0; background: var(--color-accent); border-radius: 99px; }
+.nyvessa-trajectory-pace { position: absolute; top: -2px; bottom: -2px; width: 2px !important; background: var(--text-primary) !important; border-radius: 2px; }
+.nyvessa-trajectory p { font-size: 12.5px; color: var(--text-secondary); margin-top: 8px; }
+.nyvessa-search-field { width: 100%; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border-subtle); background: var(--bg-surface-1); font-size: 16px; }
+.nyvessa-search-field:focus { outline: 2px solid var(--color-accent); outline-offset: 0; border-color: transparent; }
+.nyvessa-steps { display: flex; gap: 6px; }
+.nyvessa-steps span { height: 4px; flex: 1; border-radius: 99px; background: var(--border-subtle); }
+.nyvessa-steps span.on { background: var(--color-accent); }
+.nyvessa-amount-hero { width: 100%; font-size: clamp(52px, 15vw, 76px); font-weight: 800; letter-spacing: -0.03em; background: transparent; border: none; border-bottom: 2px solid var(--border-subtle); padding: 8px 0; }
+.nyvessa-amount-hero:focus { outline: none; border-color: var(--color-accent); }
+.nyvessa-text-field { width: 100%; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border-subtle); background: var(--bg-surface-1); font-size: 16px; }
+.nyvessa-text-field:focus { outline: 2px solid var(--color-accent); outline-offset: 0; border-color: transparent; }
+.nyvessa-choice-col { display: flex; flex-direction: column; gap: 10px; }
+.nyvessa-choice { text-align: left; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border-subtle); font-size: 15px; font-weight: 700; }
+.nyvessa-choice.on { border-color: var(--color-accent); background: var(--color-accent-muted); }
+.nyvessa-pick { width: 100%; text-align: left; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border-subtle); background: var(--bg-surface-1); font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+.nyvessa-compose-nav { display: flex; gap: 10px; margin-top: 20px; }
+.nyvessa-ghost-btn { flex: 1; padding: 12px; border-radius: 16px; border: 1px solid var(--border-subtle); font-weight: 700; }
+.nyvessa-primary-btn { flex: 2; padding: 12px; border-radius: 16px; background: var(--color-accent); color: var(--color-accent-contrast); font-weight: 800; }
+.nyvessa-primary-btn:disabled { opacity: 0.4; }
+.nyvessa-more-btn { align-self: center; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--border-subtle); font-size: 13px; font-weight: 700; }
+@media (min-width: 768px) {
+  .nyvessa-route { max-width: 720px; margin: 0 auto; }
+}
+@media (min-width: 1100px) {
+  .nyvessa-route { max-width: 1024px; }
+}

@@ -4,8 +4,8 @@ import type {
   CategoryBreakdown,
   MerchantBreakdown,
 } from './types';
-import { toPaise } from '../utils/money';
 import { parseLocalDate } from '../utils/dates';
+import { parseRupeesToPaise, toRupees } from '../utils/money';
 
 /**
  * FinancialPeriodSummary — the SINGLE shared aggregation every surface uses:
@@ -81,7 +81,7 @@ export interface PeriodComparison {
 
 function txPaise(t: Transaction): number {
   if (typeof t.amountPaise === 'number' && Number.isFinite(t.amountPaise)) return Math.round(t.amountPaise);
-  if (typeof t.amount === 'number' && Number.isFinite(t.amount)) return toPaise(t.amount);
+  if (typeof t.amount === 'number' && Number.isFinite(t.amount)) return parseRupeesToPaise(t.amount) ?? 0;
   return 0;
 }
 
@@ -92,59 +92,15 @@ function inRange(date: string | undefined, start: string, end: string): boolean 
 
 /**
  * Per-account ledger reconstruction for one period (integer paise).
- * Mirrors AccountRepository.deriveAccountBalancePaise leg-by-leg, split at
- * the period boundary:
+ * Lives inside buildSummaryFromInPeriod, fed either by a full-array scan
+ * (summarizePeriod) or by one per-account SQL aggregate
+ * (summarizePeriodScoped via TransactionRepository.getPrePeriodAccountDeltas):
  *   open_i   = (existed at start ? initial_i : 0) + pre-period legs
  *   close_i  = open_i + in-period legs + (created inside period ? initial_i : 0)
  * Legs: income→account +, expense→account −, transfer source −, transfer dest +.
  * Internal transfers cancel globally; one-sided transfer legs move net worth
  * exactly once. Accounts created after the period contribute zero.
  */
-function reconstructPeriodBalances(
-  transactions: Transaction[],
-  accounts: Account[],
-  startDate: string,
-  endDate: string
-): { openingPaise: number; closingPaise: number } {
-  // v0.4: noon-safe local parse. BAN new Date("YYYY-MM-DD") (UTC midnight).
-  const startMs = parseLocalDate(startDate)?.getTime() ?? NaN;
-  const endMs = (parseLocalDate(endDate)?.getTime() ?? NaN) + 24 * 60 * 60 * 1000 - 1;
-  let openingPaise = 0;
-  let closingPaise = 0;
-
-  for (const a of accounts) {
-    if (!a) continue;
-    const initial =
-      typeof a.initialBalancePaise === 'number' && Number.isFinite(a.initialBalancePaise)
-        ? Math.round(a.initialBalancePaise)
-        : 0;
-    const createdAt = typeof a.createdAt === 'number' ? a.createdAt : 0;
-    const existedAtStart = createdAt < startMs;
-    const createdInside = createdAt >= startMs && createdAt <= endMs;
-
-    let before = 0;
-    let inside = 0;
-    for (const t of transactions) {
-      if (!t || !t.date) continue;
-      const p = txPaise(t);
-      if (p === 0) continue;
-      let delta = 0;
-      if (t.type === 'income' && t.accountId === a.id) delta = p;
-      else if (t.type === 'expense' && t.accountId === a.id) delta = -p;
-      else if (t.type === 'transfer') {
-        if (t.accountId === a.id) delta -= p;
-        if (t.toAccountId === a.id) delta += p;
-      }
-      if (delta === 0) continue;
-      if (t.date < startDate) before += delta;
-      else if (t.date <= endDate) inside += delta;
-    }
-
-    openingPaise += (existedAtStart ? initial : 0) + before;
-    closingPaise += (existedAtStart ? initial : 0) + before + inside + (createdInside ? initial : 0);
-  }
-  return { openingPaise, closingPaise };
-}
 
 export function summarizePeriod(
   transactions: Transaction[],
@@ -153,24 +109,76 @@ export function summarizePeriod(
   startDate: string,
   endDate: string
 ): FinancialPeriodSummary {
+  const beforeOf = (accountId: string): number => {
+    let before = 0;
+    for (const t of transactions || []) {
+      // Strictly pre-period legs only — in-period and post-period legs excluded.
+      if (!t || !t.date || t.date >= startDate) continue;
+      const p = txPaise(t);
+      if (p === 0) continue;
+      if (t.type === 'income' && t.accountId === accountId) before += p;
+      else if (t.type === 'expense' && t.accountId === accountId) before -= p;
+      else if (t.type === 'transfer') {
+        if (t.accountId === accountId) before -= p;
+        if (t.toAccountId === accountId) before += p;
+      }
+    }
+    return before;
+  };
+  const inPeriod = (transactions || []).filter((t) => t && inRange(t.date, startDate, endDate));
+  return buildSummaryFromInPeriod(inPeriod, accounts, categories, startDate, endDate, beforeOf);
+}
+
+/**
+ * Scope-correct period summary WITHOUT hydrating full history (0.6.2).
+ * In-period legs come from a range-bounded repository read; pre-period legs
+ * come from one per-account SQL aggregate. Opening/closing balances are
+ * bit-identical to summarizePeriod over the full ledger.
+ */
+export async function summarizePeriodScoped(
+  accounts: Account[],
+  categories: Category[],
+  startDate: string,
+  endDate: string
+): Promise<FinancialPeriodSummary> {
+  const { TransactionRepository } = await import('../database/repositories/TransactionRepository');
+  const [inPeriod, deltas] = await Promise.all([
+    TransactionRepository.getTransactions({ startDate, endDate }),
+    TransactionRepository.getPrePeriodAccountDeltas(startDate),
+  ]);
+  const beforeOf = (accountId: string): number => deltas.get(accountId) ?? 0;
+  return buildSummaryFromInPeriod(inPeriod, accounts, categories, startDate, endDate, beforeOf);
+}
+/**
+ * Shared builder: every figure derives from in-period legs plus a
+ * per-account pre-period delta provider. summarizePeriod (full array) and
+ * summarizePeriodScoped (bounded reads) produce identical output.
+ */
+function buildSummaryFromInPeriod(
+  inPeriod: Transaction[],
+  accounts: Account[],
+  categories: Category[],
+  startDate: string,
+  endDate: string,
+  beforeOf: (accountId: string) => number
+): FinancialPeriodSummary {
   const range = { startDate, endDate, label: `${startDate} → ${endDate}` };
-  const summary = CoreCalculations.calculateSummary(transactions || [], accounts || [], range);
+  const summary = CoreCalculations.calculateSummary(inPeriod || [], accounts || [], range);
   const cats: CategoryBreakdown[] = CoreCalculations.calculateCategoryBreakdown(
-    transactions || [],
+    inPeriod || [],
     categories || [],
     range
   );
   const merchants: MerchantBreakdown[] = CoreCalculations.calculateMerchantBreakdown(
-    transactions || [],
+    inPeriod || [],
     range,
     10
   );
 
-  const inPeriod = (transactions || []).filter((t) => t && inRange(t.date, startDate, endDate));
   let largest: Transaction | null = null;
   let largestPaise = -1;
-  for (const t of inPeriod) {
-    if (t.type !== 'expense') continue;
+  for (const t of inPeriod || []) {
+    if (!t || t.type !== 'expense') continue;
     const p = txPaise(t);
     if (p > largestPaise) {
       largestPaise = p;
@@ -178,29 +186,63 @@ export function summarizePeriod(
     }
   }
 
-  const incomePaise = Math.round(summary.totalIncome * 100);
-  const expensePaise = Math.round(summary.totalExpense * 100);
-  const transferPaise = Math.round(summary.totalTransfers * 100);
+  // Paise-first totals: sum integer paise directly, convert once for display.
+  // Never Math.round(rupees * 100) — that reintroduces binary float drift.
+  let incomePaise = 0;
+  let expensePaise = 0;
+  let transferPaise = 0;
+  for (const t of inPeriod || []) {
+    if (!t) continue;
+    const p = txPaise(t);
+    if (t.type === 'income') incomePaise += p;
+    else if (t.type === 'expense') expensePaise += p;
+    else if (t.type === 'transfer') transferPaise += p;
+  }
   const netFlowPaise = incomePaise - expensePaise;
-  const { openingPaise, closingPaise } = reconstructPeriodBalances(
-    transactions || [],
-    accounts || [],
-    startDate,
-    endDate
-  );
-  const openingBalance = openingPaise / 100;
-  const closingBalance = closingPaise / 100;
+  // Opening/closing from per-account pre-period deltas + in-period legs.
+  // v0.4: noon-safe local parse. BAN new Date("YYYY-MM-DD") (UTC midnight).
+  const startMs = parseLocalDate(startDate)?.getTime() ?? NaN;
+  const endMs = (parseLocalDate(endDate)?.getTime() ?? NaN) + 24 * 60 * 60 * 1000 - 1;
+  let openingPaise = 0;
+  let closingPaise = 0;
+  for (const a of accounts || []) {
+    if (!a) continue;
+    const initial =
+      typeof a.initialBalancePaise === 'number' && Number.isFinite(a.initialBalancePaise)
+        ? Math.round(a.initialBalancePaise)
+        : 0;
+    const createdAt = typeof a.createdAt === 'number' ? a.createdAt : 0;
+    const existedAtStart = createdAt < startMs;
+    const createdInside = createdAt >= startMs && createdAt <= endMs;
+    const before = beforeOf(a.id);
+    let inside = 0;
+    for (const t of inPeriod || []) {
+      if (!t || !t.date) continue;
+      const p = txPaise(t);
+      if (p === 0) continue;
+      if (t.type === 'income' && t.accountId === a.id) inside += p;
+      else if (t.type === 'expense' && t.accountId === a.id) inside -= p;
+      else if (t.type === 'transfer') {
+        if (t.accountId === a.id) inside -= p;
+        if (t.toAccountId === a.id) inside += p;
+      }
+    }
+    openingPaise += (existedAtStart ? initial : 0) + before;
+    closingPaise += (existedAtStart ? initial : 0) + before + inside + (createdInside ? initial : 0);
+  }
+  const openingBalance = toRupees(openingPaise);
+  const closingBalance = toRupees(closingPaise);
 
   return {
     startDate,
     endDate,
-    income: summary.totalIncome,
+    income: toRupees(incomePaise),
     incomePaise,
-    expense: summary.totalExpense,
+    expense: toRupees(expensePaise),
     expensePaise,
-    transfer: summary.totalTransfers,
+    transfer: toRupees(transferPaise),
     transferPaise,
-    netFlow: netFlowPaise / 100,
+    netFlow: toRupees(netFlowPaise),
     netFlowPaise,
     openingBalance,
     openingBalancePaise: openingPaise,
@@ -215,14 +257,14 @@ export function summarizePeriod(
       color: c.color,
       icon: c.icon,
       amount: c.amount,
-      amountPaise: Math.round(c.amount * 100),
+      amountPaise: parseRupeesToPaise(c.amount) ?? 0,
       percentage: c.percentage,
       txCount: c.txCount,
     })),
     merchantTotals: merchants.map((m) => ({
       merchant: m.merchant,
       amount: m.totalAmount,
-      amountPaise: Math.round(m.totalAmount * 100),
+      amountPaise: parseRupeesToPaise(m.totalAmount) ?? 0,
       txCount: m.txCount,
     })),
     largestTransaction: largest,

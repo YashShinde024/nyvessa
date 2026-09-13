@@ -3,7 +3,35 @@ import {
   BackupValidationResult,
   RestorePreviewInfo,
   CURRENT_BACKUP_FORMAT_VERSION,
+  CURRENT_SCHEMA_VERSION,
 } from './types';
+import { parseRupeesToPaise } from '../../utils/money';
+import { isISODate } from '../../utils/dates';
+
+const ACCOUNT_TYPES = ['bank', 'upi', 'credit_card', 'cash', 'savings', 'other'];
+const CATEGORY_TYPES = ['expense', 'income'];
+const TX_TYPES = ['expense', 'income', 'transfer'];
+const PAYMENT_METHODS = ['UPI', 'Card', 'Cash', 'Bank', 'Other'];
+const TX_SOURCES = ['manual', 'upi_share', 'screenshot', 'statement'];
+const BUDGET_PERIODS = ['monthly', 'weekly', 'daily'];
+
+/** Canonical paise for untrusted backup payloads — never float `* 100`. */
+function backupTxPaise(tx: { amountPaise?: unknown; amount?: unknown }): number | null {
+  if (typeof tx.amountPaise === 'number' && Number.isFinite(tx.amountPaise)) return Math.round(tx.amountPaise);
+  if (typeof tx.amountPaise === 'number') return null;
+  if (typeof tx.amount === 'number' || typeof tx.amount === 'string') return parseRupeesToPaise(tx.amount);
+  return null;
+}
+
+function dupCheck(label: string, ids: (unknown)[], errors: string[]): Set<string> {
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (typeof id !== 'string' || !id) continue;
+    if (seen.has(id)) errors.push(`Duplicate ${label} ID "${id}".`);
+    else seen.add(id);
+  }
+  return seen;
+}
 
 export class BackupValidator {
   /**
@@ -21,7 +49,7 @@ export class BackupValidator {
       };
     }
 
-    // 1. Format Version Validation
+    // 1. Format + schema version validation
     if (typeof pkg.formatVersion !== 'number') {
       errors.push('Missing or invalid backup formatVersion.');
     } else if (pkg.formatVersion > CURRENT_BACKUP_FORMAT_VERSION) {
@@ -30,6 +58,11 @@ export class BackupValidator {
       );
     } else if (pkg.formatVersion < 1) {
       errors.push('Unsupported legacy backup format version.');
+    }
+    if (typeof pkg.schemaVersion === 'number' && pkg.schemaVersion > CURRENT_SCHEMA_VERSION) {
+      errors.push(
+        `This backup uses a newer database schema (v${pkg.schemaVersion}). Please update the app before restoring it.`
+      );
     }
 
     // 2. Data Structure Validation
@@ -57,9 +90,11 @@ export class BackupValidator {
       return { isValid: false, errors, warnings };
     }
 
-    // 3. Foreign Key & Entity Integrity Sets
-    const accountIds = new Set<string>((accounts as any[]).map((a) => a.id));
-    const categoryIds = new Set<string>((categories as any[]).map((c) => c.id));
+    // 3. Foreign Key & Entity Integrity Sets (+ duplicate-ID pre-commit check)
+    const accountIds = dupCheck('account', (accounts as any[]).map((a) => a?.id), errors);
+    const categoryIds = dupCheck('category', (categories as any[]).map((c) => c?.id), errors);
+    if (Array.isArray(budgets)) dupCheck('budget', (budgets as any[]).map((b) => b?.id), errors);
+    if (Array.isArray(merchantRules)) dupCheck('merchant rule', (merchantRules as any[]).map((r) => r?.id), errors);
 
     let validTxCount = 0;
     let totalExpensePaise = 0;
@@ -84,19 +119,31 @@ export class BackupValidator {
         seenTxIds.add(tx.id);
       }
 
-      const amount = typeof tx.amount === 'number' ? tx.amount : 0;
-      const amountPaise = typeof tx.amountPaise === 'number' ? tx.amountPaise : Math.round(amount * 100);
-
-      if (amountPaise <= 0 && tx.type !== 'transfer') {
-        warnings.push(`Transaction "${tx.merchant || tx.id}" has zero or negative amount.`);
+      const amountPaise = backupTxPaise(tx);
+      if (amountPaise === null || !Number.isSafeInteger(amountPaise)) {
+        errors.push(`Transaction "${tx.id || `index ${i}`}" has an unreadable amount.`);
       }
 
-      if (!['expense', 'income', 'transfer'].includes(tx.type)) {
+      if (amountPaise !== null && amountPaise < 0) {
+        errors.push(`Transaction "${tx.id || `index ${i}`}" has a negative amount.`);
+      } else if (amountPaise !== null && amountPaise === 0 && tx.type !== 'transfer') {
+        warnings.push(`Transaction "${tx.merchant || tx.id}" has zero amount.`);
+      }
+
+      if (!TX_TYPES.includes(tx.type)) {
         errors.push(`Transaction "${tx.id}" has invalid type "${tx.type}".`);
       }
 
-      if (!tx.date || typeof tx.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(tx.date)) {
+      if (!tx.date || typeof tx.date !== 'string' || !isISODate(tx.date)) {
         errors.push(`Transaction "${tx.id}" has invalid date format "${tx.date}". Expected YYYY-MM-DD.`);
+      }
+
+      if (tx.paymentMethod !== undefined && tx.paymentMethod !== null && !PAYMENT_METHODS.includes(tx.paymentMethod)) {
+        errors.push(`Transaction "${tx.id}" has unsupported payment method "${tx.paymentMethod}".`);
+      }
+
+      if (tx.source !== undefined && tx.source !== null && !TX_SOURCES.includes(tx.source)) {
+        errors.push(`Transaction "${tx.id}" has unsupported source "${tx.source}".`);
       }
 
       if (tx.accountId && !accountIds.has(tx.accountId)) {
@@ -116,10 +163,12 @@ export class BackupValidator {
 
       validTxCount++;
 
-      if (tx.type === 'expense') {
-        totalExpensePaise += amountPaise;
-      } else if (tx.type === 'income') {
-        totalIncomePaise += amountPaise;
+      if (amountPaise !== null && Number.isSafeInteger(amountPaise)) {
+        if (tx.type === 'expense') {
+          totalExpensePaise += amountPaise;
+        } else if (tx.type === 'income') {
+          totalIncomePaise += amountPaise;
+        }
       }
 
       if (tx.date) {
@@ -133,6 +182,8 @@ export class BackupValidator {
       const acc = accounts[i];
       if (!acc.id || !acc.name || !acc.type) {
         errors.push(`Account at index ${i} is missing required fields (id, name, or type).`);
+      } else if (!ACCOUNT_TYPES.includes(acc.type)) {
+        errors.push(`Account "${acc.id}" has unsupported type "${acc.type}".`);
       }
     }
 
@@ -141,6 +192,42 @@ export class BackupValidator {
       const cat = categories[i];
       if (!cat.id || !cat.name || !cat.type) {
         errors.push(`Category at index ${i} is missing required fields (id, name, or type).`);
+      } else if (!CATEGORY_TYPES.includes(cat.type)) {
+        errors.push(`Category "${cat.id}" has unsupported type "${cat.type}".`);
+      }
+    }
+
+    // 7. Validate Budgets + merchant rules when present (fail fast with a
+    // clear error instead of a mid-restore constraint throw).
+    if (Array.isArray(budgets)) {
+      for (let i = 0; i < budgets.length; i++) {
+        const b = budgets[i];
+        if (!b || typeof b !== 'object' || !b.id) {
+          errors.push(`Budget at index ${i} is corrupted.`);
+          continue;
+        }
+        const bPaise = backupTxPaise({ amountPaise: b.amountPaise, amount: b.amount });
+        if (bPaise === null || bPaise <= 0) {
+          errors.push(`Budget "${b.id}" has an unreadable or non-positive amount.`);
+        }
+        if (b.period !== undefined && b.period !== null && !BUDGET_PERIODS.includes(b.period)) {
+          errors.push(`Budget "${b.id}" has unsupported period "${b.period}".`);
+        }
+        if (b.categoryId && !categoryIds.has(b.categoryId)) {
+          errors.push(`Budget "${b.id}" references unknown category ID "${b.categoryId}".`);
+        }
+      }
+    }
+    if (Array.isArray(merchantRules)) {
+      for (let i = 0; i < merchantRules.length; i++) {
+        const r = merchantRules[i];
+        if (!r || typeof r !== 'object' || !r.id || !r.merchantPattern) {
+          errors.push(`Merchant rule at index ${i} is corrupted.`);
+          continue;
+        }
+        if (r.categoryId && !categoryIds.has(r.categoryId)) {
+          errors.push(`Merchant rule "${r.id}" references unknown category ID "${r.categoryId}".`);
+        }
       }
     }
 

@@ -15,6 +15,8 @@ import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useToastStore } from '../../store/useToastStore';
 import { PdfReportGenerator } from '../../services/pdfReportGenerator';
+import { TransactionRepository } from '../../database/repositories/TransactionRepository';
+import type { Transaction } from '../../types';
 import { CoreCalculations } from '../../finance/calculations/coreCalculations';
 import { formatCurrencyAmount } from '../../constants/currencies';
 import { triggerHaptic } from '../../utils/haptics';
@@ -30,7 +32,8 @@ type PeriodChoice = 'this_week' | 'this_month' | 'last_month' | 'custom';
 
 export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose }) => {
   const { t } = useTranslation();
-  const { transactions, categories, accounts } = useTransactionStore();
+  const ledgerRevision = useTransactionStore((s) => s.ledgerRevision);
+  const { categories, accounts } = useTransactionStore();
   const { settings } = useAppStore();
   const { showToast } = useToastStore();
 
@@ -69,8 +72,22 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
 
   const isRangeValid = startDate <= endDate;
 
+  // Range-bounded preview (0.6.3): user-initiated export reads only the
+  // selected window from the repository — never the global array.
+  const [rangeTxs, setRangeTxs] = React.useState<Transaction[]>([]);
+  React.useEffect(() => {
+    if (!isOpen || !isRangeValid) return;
+    let live = true;
+    TransactionRepository.getTransactions({ startDate, endDate })
+      .then((r) => live && setRangeTxs(r || []))
+      .catch(() => live && setRangeTxs([]));
+    return () => {
+      live = false;
+    };
+  }, [isOpen, isRangeValid, startDate, endDate, ledgerRevision]);
+
   // Filter preview counts (v0.4: canonical paise math, never float).
-  const matchingTxs = (transactions || []).filter((tx) => tx.date >= startDate && tx.date <= endDate);
+  const matchingTxs = rangeTxs;
   const totalExpense = matchingTxs
     .filter((tx) => tx.type === 'expense')
     .reduce((sum, tx) => sum + CoreCalculations.txPaise(tx) / 100, 0);
@@ -99,7 +116,7 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({ isOpen, onClose 
         startDate,
         endDate,
         periodLabel: getPeriodLabel(),
-        transactions: transactions || [],
+        transactions: rangeTxs || [],
         categories: categories || [],
         accounts: accounts || [],
         currency: settings.currency || 'INR',

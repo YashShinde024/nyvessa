@@ -5,6 +5,7 @@
 import type { Transaction } from '../types';
 import { CoreCalculations } from './calculations/coreCalculations';
 import { localDateISO, localDatePlusDays } from '../utils/dates';
+import { parseRupeesToPaise } from '../utils/money';
 
 export interface HealthDimension {
   id: 'cash-stability' | 'spending-consistency' | 'recurring-load' | 'budget-discipline' | 'income-stability';
@@ -55,9 +56,10 @@ export function assessFinancialHealth(
   }
   const mean = weeks.reduce((a, b) => a + b, 0) / 4;
   const sd = Math.sqrt(weeks.reduce((a, b) => a + (b - mean) * (b - mean), 0) / 4);
-  const cv = mean > 0 ? sd / mean : 1;
+  // Empty window: no evidence — never scold. Zero spend with transactions elsewhere = steady, not attention.
+  const cv = mean > 0 ? sd / mean : null;
 
-  const budgetPaise = Math.round((monthlyBudgetLimit || 0) * 100);
+  const budgetPaise = parseRupeesToPaise(monthlyBudgetLimit || 0) ?? 0;
   const monthSpend = expPaise;
 
   return [
@@ -77,10 +79,12 @@ export function assessFinancialHealth(
     {
       id: 'spending-consistency',
       label: 'Spending consistency',
-      status: cv < 0.4 ? 'healthy' : cv < 0.8 ? 'watch' : 'attention',
-      evidence: `Weekly spending varies ${Math.round(cv * 100)}% around the average.`,
+      status: cv === null ? 'insufficient-data' : cv < 0.4 ? 'healthy' : cv < 0.8 ? 'watch' : 'attention',
+      evidence: cv === null ? 'No spending in this window.' : `Weekly spending varies ${Math.round(cv * 100)}% around the average.`,
       explanation:
-        cv < 0.4
+        cv === null
+          ? 'Nothing spent in the window — consistency cannot be judged yet.'
+          : cv < 0.4
           ? 'Week-to-week spending is steady — no wild swings.'
           : cv < 0.8
             ? 'Spending rhythm wobbles week to week — one heavy week moves the average.'

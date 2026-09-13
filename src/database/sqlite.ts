@@ -262,6 +262,19 @@ export class SQLiteEngine {
     dbInstance = newDb;
     await saveSQLiteBinary(binary);
   }
+  /**
+   * Test-only injection for tsx stress suites (`scripts/run-query063-*`).
+   * Lets Node drive the REAL repository SQL against an in-memory sql.js
+   * database without the Vite `?url` wasm pipeline or IndexedDB.
+   * NEVER called by app code — grep must show only scripts/ callers.
+   */
+  public static __injectTestDB(db: Database): void {
+    if (dbInstance) {
+      try { dbInstance.close(); } catch { /* ignore */ }
+    }
+    dbInstance = db;
+    initPromise = Promise.resolve(db);
+  }
 
   /**
    * Clears all data and re-initializes schema and default seeds.

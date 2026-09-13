@@ -9,6 +9,7 @@ import { SubscriptionEngine } from './subscriptions/subscriptionEngine';
 import { AnomalyDetector } from './anomalies/anomalyDetector';
 import { PatternDetector } from './patterns/patternDetector';
 import { InsightEngine } from './insights/insightEngine';
+import { parseRupeesToPaise, toRupees } from '../utils/money';
 
 export interface FinanceAnalysisOptions {
   transactions: Transaction[];
@@ -56,15 +57,16 @@ export class FinanceEngine {
     let activeBudgets = [...budgets];
     let overallBudget = activeBudgets.find((b) => !b.categoryId && b.isActive);
     if (!overallBudget && monthlyBudgetLimit > 0) {
+      const limitPaise = parseRupeesToPaise(monthlyBudgetLimit) ?? 0;
       overallBudget = {
         id: 'synthetic_monthly_budget',
         name: 'Monthly Budget',
-        amount: monthlyBudgetLimit,
-        amountPaise: Math.round(monthlyBudgetLimit * 100),
+        amount: toRupees(limitPaise),
+        amountPaise: limitPaise,
         period: 'monthly',
         isActive: true,
         spentAmount: summary.totalExpense,
-        spentAmountPaise: Math.round(summary.totalExpense * 100),
+        spentAmountPaise: parseRupeesToPaise(summary.totalExpense) ?? 0,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };

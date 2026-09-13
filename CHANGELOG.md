@@ -1,5 +1,39 @@
 # NYVESSA Changelog
 
+## v0.6.3 release hardening (worktree)
+
+No features. No redesign. Audit + proven fixes only:
+
+- Finance: recurring average + OCR total boundaries strictly paise-first;
+  full float/rounding/date-constructor audit across `src/finance`
+  (remaining floats are display percentages or scale-invariant heuristic
+  ratios with no ledger impact).
+- Query: single shared filter builder (count/aggregate now match listing
+  semantics); diacritic-tolerant search recall both directions; dead
+  OFFSET pager deleted; cursor keyset verified over 100k rows with zero
+  dupes/skips (new `run-query063-stress`, 19 checks).
+- VirtualList: real-component windowing suite (new `run-vlist063`, 12 checks).
+- Navigation: `legacyTabToRoot` deduplicated; edge suite
+  (new `run-navigation063`, 22 checks).
+- Dates: boundary suite (new `run-date063`, 28 checks: midnight, month/year
+  transitions, leap days, strict parsing).
+- Restore: in-transaction pre-commit checks (foreign_key_check, counts,
+  amount sanity, orphan legs) + strict paise derivation + validator
+  hardening (schema gate, dup IDs, allowlists); new `run-backup063`
+  (27 checks). Interrupted-restore recovery UI verified present.
+- Notifications: stale past-due OS pendings re-planned instead of wedging.
+- Honesty: onboarding draft excludes photo data-URLs; settings quota
+  failure toasts; PDF truncation already disclosed in-report; export reads
+  range-bounded data.
+- A11y/i18n: focus return on both sheet systems; new strings localized in
+  en/hi/mr (parity suite at 211 checks).
+- Security: log/storage/route audit clean (DEV-gated logs, salted PIN
+  hash, IDs-only URLs); npm audit classified (xmldom build-time-only,
+  uuid breaking-fix declined, xlsx contained, no upstream fix).
+- NOT RUN (no device/SDK here): Android build/launch, camera OCR, Drive
+  auth, notification delivery, interactive scroll/keyboard, long-text
+  layout. See `docs/RELEASE-0.6.3-MATRIX.md`.
+
 ## v0.5.2 flagship pass (unreleased worktree)
 
 Money Story flagship (`src/finance/moneyStoryModel.ts` +

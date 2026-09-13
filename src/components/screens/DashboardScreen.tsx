@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   ArrowRight,
   TrendingDown,
@@ -14,18 +13,20 @@ import {
 } from 'lucide-react';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
-import { formatMoney, formatDate, formatTime } from '../../utils/formatters';
-import { localDateISO } from '../../utils/dates';
+import { useNavigationStore } from '../../navigation/navigationStore';
+import { formatMoney, formatTime } from '../../utils/formatters';
+import { localDateISO, monthRangeLocal } from '../../utils/dates';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Transaction, TransactionType } from '../../types';
 import { AccountsOverviewSheet } from '../modals/AccountsOverviewSheet';
 import { triggerHaptic } from '../../utils/haptics';
-import { FinanceEngine } from '../../finance/financeEngine';
+import { summarizePeriodScoped, comparePeriods, shiftMonthRange, type FinancialPeriodSummary } from '../../finance/periodSummary';
+import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { CoreCalculations } from '../../finance/calculations/coreCalculations';
 import { NumberMorph, FadeThrough } from '../../styles/motionPrimitives';
 import { typeRoles } from '../../styles/typography';
 import { CHARACTER_AVATARS } from '../../constants/characterAvatars';
-import { MoneyFlowNodes, FlowNodeItem } from '../ui/MoneyFlowNodes';
+import { MoneyFlowNodes } from '../ui/MoneyFlowNodes';
 
 interface DashboardScreenProps {
   onOpenCapture: () => void;
@@ -44,22 +45,30 @@ interface DashboardScreenProps {
  * - "What Changed" narrative story module.
  * - Chronological Today Timeline with clean typographic rhythm.
  * - Single contextual smart prompt based on actual state.
+ *
+ * Data ownership (0.6.2): current-month scoped repository reads ONLY
+ * (summarizePeriodScoped + one month-range query). Never subscribes to the
+ * global full transaction array. Refreshes on ledgerRevision.
  */
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onOpenCapture,
   onOpenManualAdd,
   onSelectTransaction,
 }) => {
-  const transactions = useTransactionStore((s) => s.transactions);
   const isStoreLoading = useTransactionStore((s) => s.isLoading);
+  const ledgerRevision = useTransactionStore((s) => s.ledgerRevision);
   const accounts = useTransactionStore((s) => s.accounts);
   const categories = useTransactionStore((s) => s.categories);
-  const budgets = useTransactionStore((s) => s.budgets);
-  const setActiveTab = useAppStore((s) => s.setActiveTab);
   const settings = useAppStore((s) => s.settings);
   const { t } = useTranslation();
 
   const [isAccountsSheetOpen, setIsAccountsSheetOpen] = useState(false);
+  const [condensed, setCondensed] = useState(false);
+  React.useEffect(() => {
+    const onScroll = () => setCondensed(window.scrollY > 180);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const now = new Date();
   const currentHour = now.getHours();
@@ -76,39 +85,77 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     .toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'long' })
     .toUpperCase();
 
-  const analysis = useMemo(() => {
-    return FinanceEngine.analyze({
-      transactions: transactions || [],
-      accounts: accounts || [],
-      categories: categories || [],
-      budgets: budgets || [],
-      period: 'this_month',
-      monthlyBudgetLimit: settings.monthlyBudget || 0,
-    });
-  }, [transactions, accounts, categories, budgets, settings.monthlyBudget]);
+  // Scoped month reads: current + previous summaries (history-correct
+  // opening/closing via per-account SQL deltas) + current-month legs for
+  // today/uncategorized derivations. No full-history hydration.
+  const monthScope = useMemo(() => monthRangeLocal(localDateISO()), []);
+  const prevScope = useMemo(
+    () => shiftMonthRange(monthScope.start, monthScope.end, 1),
+    [monthScope]
+  );
+  const [month, setMonth] = useState<FinancialPeriodSummary | null>(null);
+  const [prev, setPrev] = useState<FinancialPeriodSummary | null>(null);
+  const [monthRows, setMonthRows] = useState<Transaction[]>([]);
+  const [hasHistory, setHasHistory] = useState(false);
+  const [scopedLoading, setScopedLoading] = useState(true);
 
-  const { summary, momComparison, insights = [] } = analysis;
-  const totalBalance = summary?.currentBalance ?? 0;
-  const monthlyIncome = summary?.totalIncome ?? 0;
-  const monthlyExpense = summary?.totalExpense ?? 0;
+  React.useEffect(() => {
+    let live = true;
+    setScopedLoading(true);
+    Promise.all([
+      summarizePeriodScoped(accounts, categories, monthScope.start, monthScope.end),
+      summarizePeriodScoped(accounts, categories, prevScope.start, prevScope.end),
+      TransactionRepository.getTransactions({ startDate: monthScope.start, endDate: monthScope.end }),
+      TransactionRepository.countTransactions().catch(() => 0),
+    ])
+      .then(([m, p, rows, allCount]) => {
+        if (!live) return;
+        setMonth(m);
+        setPrev(p);
+        setMonthRows(rows || []);
+        setHasHistory((allCount || 0) > 0);
+        setScopedLoading(false);
+      })
+      .catch(() => {
+        if (live) setScopedLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [accounts, categories, monthScope, prevScope, ledgerRevision]);
+
+  const momComparison = useMemo(
+    () => (month && prev ? comparePeriods(month, prev) : null),
+    [month, prev]
+  );
+  const totalBalance = useMemo(
+    () =>
+      (accounts || []).reduce(
+        (s, a) => s + (typeof a.balancePaise === 'number' ? Math.round(a.balancePaise) : 0),
+        0
+      ) / 100,
+    [accounts]
+  );
+  const monthlyIncome = (month?.incomePaise ?? 0) / 100;
+  const monthlyExpense = (month?.expensePaise ?? 0) / 100;
   const netSavings = monthlyIncome - monthlyExpense;
 
-  const hasTransactions = (transactions || []).length > 0;
+  const hasTransactions = hasHistory || (month?.transactionCount ?? 0) > 0;
 
-  // Uncategorized check for contextual prompt
+  // Uncategorized check for contextual prompt — current month legs only.
   const uncategorizedCount = useMemo(() => {
-    return (transactions || []).filter(
+    return (monthRows || []).filter(
       (t) => !t.categoryId || t.categoryId === 'cat_uncategorized' || t.categoryId === 'uncategorized'
     ).length;
-  }, [transactions]);
+  }, [monthRows]);
 
   const { todayTransactions, todaySpent, todayCount } = useMemo(() => {
-    const todayList = (transactions || []).filter((t) => t && t.date === todayStr);
+    const todayList = (monthRows || []).filter((t) => t && t.date === todayStr);
     const spent = todayList
       .filter((t) => t && t.type === 'expense')
       .reduce((sum, t) => sum + CoreCalculations.txPaise(t) / 100, 0);
     return { todayTransactions: todayList, todaySpent: spent, todayCount: todayList.length };
-  }, [transactions, todayStr]);
+  }, [monthRows, todayStr]);
 
   const avatarNode = useMemo(() => {
     if (userAvatar.startsWith('data:')) {
@@ -138,22 +185,30 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     else onOpenCapture();
   };
 
-  // Contextual Dynamic Narrative Line
+  // Contextual Dynamic Narrative Line — only data-supported statements.
   const storyNarrative = useMemo(() => {
     if (!hasTransactions) return 'Your financial ledger begins today.';
-    const pct = momComparison?.percentageChange;
-    if (typeof pct === 'number') {
-      if (pct > 15) return `Spending is up ${Math.abs(pct)}% compared to last month.`;
-      if (pct < -15) return `Spending is down ${Math.abs(pct)}% from last month. Great restraint!`;
+    const pct = momComparison?.spendingPctChange;
+    if (typeof pct === 'number' && momComparison?.isDataSufficient) {
+      if (pct > 15) return `Spending is up ${Math.abs(Math.round(pct))}% compared to last month.`;
+      if (pct < -15) return `Spending is down ${Math.abs(Math.round(pct))}% from last month. Great restraint!`;
     }
     if (netSavings > 0) return `You have retained ${formatMoney(Math.round(netSavings))} in net cashflow this month.`;
     return 'Your spending velocity is consistent with previous patterns.';
   }, [hasTransactions, momComparison, netSavings]);
+  const monthIncomplete = useMemo(() => {
+    try {
+      const today = localDateISO();
+      return today >= monthScope.start && today <= monthScope.end;
+    } catch {
+      return false;
+    }
+  }, [monthScope]);
 
   return (
     <>
-      <FadeThrough className="mx-auto w-full max-w-md px-4 pt-1 pb-24 space-y-7">
-        {isStoreLoading ? (
+      <FadeThrough className="nyvessa-home w-full px-4 pt-1 pb-24 space-y-7">
+        {isStoreLoading || scopedLoading ? (
           <HomeSkeleton />
         ) : !hasTransactions && totalBalance === 0 ? (
           /* FRESH USER ONBOARDING CANVAS */
@@ -208,7 +263,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 type="button"
                 onClick={() => {
                   triggerHaptic('selection');
-                  setActiveTab('settings');
+                  useNavigationStore.getState().goRoot('vault');
                 }}
                 aria-label={userName ? `Open profile, ${userName}` : 'Open profile'}
                 className="h-10 w-10 overflow-hidden rounded-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] active:scale-95 transition-transform shrink-0"
@@ -217,10 +272,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               </button>
             </div>
 
-            {/* 2. Hero Financial Position — Living Glass Financial Space (Item 13 & 14) */}
+            {/* 2. Hero Financial Position — condenses on scroll via data attr */}
             <section
               aria-label="Your Position"
-              className="relative rounded-[36px] bg-[var(--bg-surface-elevated)]/85 border border-[var(--border-glass)] p-6 shadow-[0_20px_44px_-10px_rgba(0,0,0,0.12),inset_0_1px_0_0_rgba(255,255,255,0.15)] backdrop-blur-2xl overflow-hidden flutter-card"
+              data-condensed={condensed ? 'true' : 'false'}
+              className="nyvessa-hero relative rounded-[36px] bg-[var(--bg-surface-elevated)]/85 border border-[var(--border-glass)] p-6 shadow-[0_20px_44px_-10px_rgba(0,0,0,0.12),inset_0_1px_0_0_rgba(255,255,255,0.15)] backdrop-blur-2xl overflow-hidden flutter-card"
             >
               {/* Background Geometric Accent Orbits & Atmosphere */}
               <div className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-[var(--color-accent)] opacity-[0.12] blur-2xl" />
@@ -283,7 +339,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   activeId="position"
                   onSelectNode={(id) => {
                     if (id === 'inflow' || id === 'outflow') {
-                      setActiveTab('insights');
+                      useNavigationStore.getState().goRoot('insights');
                     } else {
                       setIsAccountsSheetOpen(true);
                     }
@@ -299,6 +355,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 <p className="mt-1.5 text-[14.5px] leading-[21px] font-medium text-[var(--text-primary)]">
                   {storyNarrative}
                 </p>
+                {monthIncomplete && hasTransactions ? (
+                  <p className="mt-1 text-[12px] leading-[18px] text-[var(--text-tertiary)]">
+                    {t('homeMonthNote')}
+                  </p>
+                ) : null}
               </div>
             </section>
 
@@ -322,7 +383,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   type="button"
                   onClick={() => {
                     triggerHaptic('selection');
-                    setActiveTab('transactions');
+                    useNavigationStore.getState().goRoot('journal');
                   }}
                   className="px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-[var(--color-accent-contrast)] text-[12px] font-bold shrink-0 active:scale-95 transition-transform"
                 >
@@ -348,7 +409,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   type="button"
                   onClick={() => {
                     triggerHaptic('selection');
-                    setActiveTab('insights');
+                    useNavigationStore.getState().goRoot('insights');
                   }}
                   className="text-[12.5px] font-bold text-[var(--color-accent)] flex items-center gap-1 shrink-0"
                 >
@@ -423,7 +484,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 type="button"
                 onClick={() => {
                   triggerHaptic('selection');
-                  setActiveTab('transactions');
+                  useNavigationStore.getState().goRoot('journal');
                 }}
                 className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[var(--color-accent)] active:scale-95 transition-transform"
               >

@@ -1,8 +1,12 @@
 import { Transaction, TransactionFilter, TransactionType } from '../../types';
-import { toPaise, toRupees } from '../../utils/money';
+import { parseRupeesToPaise, toPaise, toRupees } from '../../utils/money';
 import { normalizeSearchQuery } from '../../utils/search';
 import { validateTransaction } from '../../domain/transactions/transactionValidator';
 import { SQLiteEngine } from '../sqlite';
+
+/** Canonical ledger ordering — every paged/read path must use this. */
+export const TX_ORDER = 'timestamp DESC, created_at DESC, id DESC';
+const TX_COLUMNS = `id, amount_paise, type, merchant, category_id, subcategory_id, account_id, to_account_id, payment_method, transaction_date, transaction_time, timestamp, reference_number, upi_id, notes, tags_json, source, raw_payload, created_at, updated_at`;
 
 export { normalizeSearchQuery };
 
@@ -68,72 +72,179 @@ function mapRowToTransaction(row: SQLiteTransactionRow): Transaction {
 
 export class TransactionRepository {
   /**
+   * Single WHERE builder for every filtered read path (0.6.3).
+   * getTransactions / getTransactionsPage / countTransactions /
+   * aggregateTransactions share identical filter semantics — a filter can
+   * never mean one thing for listing and another for counts/totals.
+   * Search matches BOTH the normalized query (diacritic/case/space
+   * tolerant) and the raw lowered query, because stored values are only
+   * LOWER()ed in SQLite (no diacritic folding): "cafe" must still find
+   * a stored "Café", and "café" must still find "cafe".
+   */
+  private static buildFilterWhere(f?: TransactionFilter): { clause: string; params: (string | number)[] } {
+    const where: string[] = ['1=1'];
+    const params: (string | number)[] = [];
+    if (!f) return { clause: where.join(' AND '), params };
+    if (f.type && f.type !== 'all') { where.push('type = ?'); params.push(f.type); }
+    if (f.categoryId) { where.push('category_id = ?'); params.push(f.categoryId); }
+    if (f.accountId) { where.push('(account_id = ? OR to_account_id = ?)'); params.push(f.accountId, f.accountId); }
+    if (f.paymentMethod) { where.push('payment_method = ?'); params.push(f.paymentMethod); }
+    if (f.startDate) { where.push('transaction_date >= ?'); params.push(f.startDate); }
+    if (f.endDate) { where.push('transaction_date <= ?'); params.push(f.endDate); }
+    if (f.minAmount !== undefined) {
+      const p = parseRupeesToPaise(f.minAmount);
+      if (p === null) throw new Error('Invalid minAmount filter.');
+      where.push('amount_paise >= ?'); params.push(p);
+    }
+    if (f.maxAmount !== undefined) {
+      const p = parseRupeesToPaise(f.maxAmount);
+      if (p === null) throw new Error('Invalid maxAmount filter.');
+      where.push('amount_paise <= ?'); params.push(p);
+    }
+    if (f.query && f.query.trim()) {
+      const norm = normalizeSearchQuery(f.query);
+      const raw = f.query.trim().toLowerCase();
+      const cols = '(LOWER(merchant) LIKE ? OR LOWER(notes) LIKE ? OR LOWER(reference_number) LIKE ? OR LOWER(upi_id) LIKE ?)';
+      if (norm && raw !== norm) {
+        where.push(`(${cols} OR ${cols})`);
+        const n = `%${norm}%`;
+        const r = `%${raw}%`;
+        params.push(n, n, n, n, r, r, r, r);
+      } else if (norm) {
+        where.push(cols);
+        const n = `%${norm}%`;
+        params.push(n, n, n, n);
+      }
+    }
+    return { clause: where.join(' AND '), params };
+  }
+
+  /**
    * Retrieves all transactions matching optional filters, sorted by timestamp DESC.
    */
   public static async getTransactions(filter?: TransactionFilter): Promise<Transaction[]> {
-    let sql = `
-      SELECT * FROM transactions
-      WHERE 1=1
-    `;
-    const params: (string | number)[] = [];
-
-    if (filter) {
-      if (filter.type && filter.type !== 'all') {
-        sql += ` AND type = ?`;
-        params.push(filter.type);
-      }
-
-      if (filter.categoryId) {
-        sql += ` AND category_id = ?`;
-        params.push(filter.categoryId);
-      }
-
-      if (filter.accountId) {
-        sql += ` AND (account_id = ? OR to_account_id = ?)`;
-        params.push(filter.accountId, filter.accountId);
-      }
-
-      if (filter.paymentMethod) {
-        sql += ` AND payment_method = ?`;
-        params.push(filter.paymentMethod);
-      }
-
-      if (filter.startDate) {
-        sql += ` AND transaction_date >= ?`;
-        params.push(filter.startDate);
-      }
-
-      if (filter.endDate) {
-        sql += ` AND transaction_date <= ?`;
-        params.push(filter.endDate);
-      }
-
-      if (filter.minAmount !== undefined) {
-        sql += ` AND amount_paise >= ?`;
-        params.push(toPaise(filter.minAmount));
-      }
-
-      if (filter.maxAmount !== undefined) {
-        sql += ` AND amount_paise <= ?`;
-        params.push(toPaise(filter.maxAmount));
-      }
-
-      if (filter.query && filter.query.trim()) {
-        const queryTerm = `%${normalizeSearchQuery(filter.query)}%`;
-        sql += ` AND (
-          LOWER(merchant) LIKE ? OR
-          LOWER(notes) LIKE ? OR
-          LOWER(reference_number) LIKE ? OR
-          LOWER(upi_id) LIKE ?
-        )`;
-        params.push(queryTerm, queryTerm, queryTerm, queryTerm);
-      }
-    }
-
-    sql += ` ORDER BY timestamp DESC, created_at DESC`;
-
+    const { clause, params } = this.buildFilterWhere(filter);
+    const sql = `SELECT ${TX_COLUMNS} FROM transactions WHERE ${clause} ORDER BY ${TX_ORDER}`;
     const rows = await SQLiteEngine.query<SQLiteTransactionRow>(sql, params);
     return rows.map(mapRowToTransaction);
+  }
+
+  /**
+   * Cursor pagination (0.6 canonical). Keyset on (timestamp, created_at, id) —
+   * stable under concurrent inserts, no OFFSET skips/dupes.
+   * Cursor shape: `${timestamp}:${createdAt}:${id}` from the last row.
+   */
+  public static async getTransactionsPage(args: {
+    limit?: number;
+    cursor?: string | null;
+    filter?: TransactionFilter;
+  } = {}): Promise<{ rows: Transaction[]; nextCursor: string | null; total?: number }> {
+    const limit = Math.min(Math.max(1, args.limit ?? 50), 200);
+    const { clause: base, params: baseParams } = this.buildFilterWhere(args.filter);
+    const where: string[] = [base];
+    const params: (string | number)[] = [...baseParams];
+    if (args.cursor) {
+      const [ts, ca, id] = args.cursor.split(':');
+      const tsN = Number(ts);
+      const caN = Number(ca);
+      if (!Number.isFinite(tsN) || !Number.isFinite(caN) || !id) throw new Error('Invalid page cursor.');
+      where.push('((timestamp < ?) OR (timestamp = ? AND created_at < ?) OR (timestamp = ? AND created_at = ? AND id < ?))');
+      params.push(tsN, tsN, caN, tsN, caN, id);
+    }
+    const clause = where.join(' AND ');
+    const rows = await SQLiteEngine.query<SQLiteTransactionRow>(
+      `SELECT ${TX_COLUMNS} FROM transactions WHERE ${clause} ORDER BY ${TX_ORDER} LIMIT ?`,
+      [...params, limit + 1]
+    );
+    const hasMore = rows.length > limit;
+    const page = (hasMore ? rows.slice(0, limit) : rows).map(mapRowToTransaction);
+    const last = hasMore ? page[page.length - 1] : null;
+    return {
+      rows: page,
+      nextCursor: last ? `${last.timestamp}:${last.createdAt}:${last.id}` : null,
+    };
+  }
+
+  /** Targeted single-row read. */
+  public static async getTransactionById(id: string): Promise<Transaction | null> {
+    return this.getTransaction(id);
+  }
+
+  /**
+   * Repository-side search (0.6): normalized + raw-lowered matching, same
+   * recall contract as the shared filter builder. Empty query → []. No full-load.
+   */
+  public static async searchTransactions(query: string, limit = 50): Promise<Transaction[]> {
+    const norm = normalizeSearchQuery(query || '');
+    if (!norm) return [];
+    const raw = (query || '').trim().toLowerCase();
+    const cols = '(LOWER(merchant) LIKE ? OR LOWER(notes) LIKE ? OR LOWER(reference_number) LIKE ? OR LOWER(upi_id) LIKE ?)';
+    const n = `%${norm}%`;
+    const args: (string | number)[] = raw !== norm
+      ? [n, n, n, n, `%${raw}%`, `%${raw}%`, `%${raw}%`, `%${raw}%`]
+      : [n, n, n, n];
+    const where = raw !== norm ? `(${cols} OR ${cols})` : cols;
+    const rows = await SQLiteEngine.query<SQLiteTransactionRow>(
+      `SELECT ${TX_COLUMNS} FROM transactions WHERE ${where} ORDER BY ${TX_ORDER} LIMIT ?`,
+      [...args, Math.min(Math.max(1, limit), 200)]
+    );
+    return rows.map(mapRowToTransaction);
+  }
+
+  public static async countTransactions(filter?: TransactionFilter): Promise<number> {
+    const { clause, params } = this.buildFilterWhere(filter);
+    const row = await SQLiteEngine.queryOne<{ count: number }>(
+      `SELECT COUNT(*) as count FROM transactions WHERE ${clause}`, params
+    );
+    return row?.count ?? 0;
+  }
+
+  /** Single-pass aggregates in paise — no float sums. Same filter contract as listing. */
+  public static async aggregateTransactions(filter?: TransactionFilter): Promise<{ incomePaise: number; expensePaise: number; transferPaise: number; count: number }> {
+    const { clause, params } = this.buildFilterWhere(filter);
+    const rows = await SQLiteEngine.query<{ type: string; total: number; count: number }>(
+      `SELECT type, SUM(amount_paise) as total, COUNT(*) as count FROM transactions WHERE ${clause} GROUP BY type`, params
+    );
+    let incomePaise = 0;
+    let expensePaise = 0;
+    let transferPaise = 0;
+    let count = 0;
+    for (const r of rows) {
+      count += r.count || 0;
+      if (r.type === 'income') incomePaise += Math.round(r.total || 0);
+      else if (r.type === 'expense') expensePaise += Math.round(r.total || 0);
+      else if (r.type === 'transfer') transferPaise += Math.round(r.total || 0);
+    }
+    return { incomePaise, expensePaise, transferPaise, count };
+  }
+
+  /**
+   * Per-account net ledger delta from every leg strictly before `beforeDate`.
+   * One row per touched account — never hydrates transaction history.
+   * Leg semantics mirror periodSummary.reconstructPeriodBalances:
+   * income +p to account, expense −p from account, transfer −p source / +p dest.
+   */
+  public static async getPrePeriodAccountDeltas(beforeDate: string): Promise<Map<string, number>> {
+    const rows = await SQLiteEngine.query<{ acct: string | null; delta: number }>(
+      `SELECT acct, SUM(delta) as delta FROM (
+         SELECT account_id AS acct,
+           CASE WHEN type = 'income' THEN amount_paise
+                WHEN type = 'expense' THEN -amount_paise
+                WHEN type = 'transfer' THEN -amount_paise
+                ELSE 0 END AS delta
+         FROM transactions WHERE transaction_date < ?
+         UNION ALL
+         SELECT to_account_id AS acct, amount_paise AS delta
+         FROM transactions
+         WHERE type = 'transfer' AND to_account_id IS NOT NULL AND transaction_date < ?
+       ) WHERE acct IS NOT NULL GROUP BY acct`,
+      [beforeDate, beforeDate]
+    );
+    const out = new Map<string, number>();
+    for (const r of rows || []) {
+      if (r && typeof r.acct === 'string') out.set(r.acct, Math.round(r.delta || 0));
+    }
+    return out;
   }
 
   /**
@@ -141,46 +252,10 @@ export class TransactionRepository {
    */
   public static async getRecentTransactions(limit = 10): Promise<Transaction[]> {
     const rows = await SQLiteEngine.query<SQLiteTransactionRow>(
-      `SELECT * FROM transactions ORDER BY timestamp DESC, created_at DESC LIMIT ?`,
+      `SELECT ${TX_COLUMNS} FROM transactions ORDER BY ${TX_ORDER} LIMIT ?`,
       [limit]
     );
     return rows.map(mapRowToTransaction);
-  }
-
-  /**
-   * Paginated transaction loading with deterministic ordering.
-   * ORDER BY timestamp DESC, id DESC guarantees a stable cursor across pages.
-   */
-  public static async getTransactionsPaged(
-    filter?: TransactionFilter,
-    page: { limit: number; offset: number } = { limit: 50, offset: 0 }
-  ): Promise<{ rows: Transaction[]; total: number }> {
-    const limit = Math.min(Math.max(1, page.limit), 500);
-    const offset = Math.max(0, page.offset);
-    const where: string[] = ['1=1'];
-    const params: (string | number)[] = [];
-    if (filter?.type && filter.type !== 'all') { where.push('type = ?'); params.push(filter.type); }
-    if (filter?.categoryId) { where.push('category_id = ?'); params.push(filter.categoryId); }
-    if (filter?.accountId) { where.push('(account_id = ? OR to_account_id = ?)'); params.push(filter.accountId, filter.accountId); }
-    if (filter?.paymentMethod) { where.push('payment_method = ?'); params.push(filter.paymentMethod); }
-    if (filter?.startDate) { where.push('transaction_date >= ?'); params.push(filter.startDate); }
-    if (filter?.endDate) { where.push('transaction_date <= ?'); params.push(filter.endDate); }
-    if (filter?.minAmount !== undefined) { where.push('amount_paise >= ?'); params.push(toPaise(filter.minAmount)); }
-    if (filter?.maxAmount !== undefined) { where.push('amount_paise <= ?'); params.push(toPaise(filter.maxAmount)); }
-    if (filter?.query && filter.query.trim()) {
-      const q = `%${normalizeSearchQuery(filter.query)}%`;
-      where.push('(LOWER(merchant) LIKE ? OR LOWER(notes) LIKE ? OR LOWER(reference_number) LIKE ? OR LOWER(upi_id) LIKE ?)');
-      params.push(q, q, q, q);
-    }
-    const clause = where.join(' AND ');
-    const totalRow = await SQLiteEngine.queryOne<{ count: number }>(
-      `SELECT COUNT(*) as count FROM transactions WHERE ${clause}`, params
-    );
-    const rows = await SQLiteEngine.query<SQLiteTransactionRow>(
-      `SELECT * FROM transactions WHERE ${clause} ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?`,
-      [...params, limit, offset]
-    );
-    return { rows: rows.map(mapRowToTransaction), total: totalRow?.count ?? 0 };
   }
 
   /**
@@ -188,7 +263,7 @@ export class TransactionRepository {
    */
   public static async getTransaction(id: string): Promise<Transaction | null> {
     const row = await SQLiteEngine.queryOne<SQLiteTransactionRow>(
-      `SELECT * FROM transactions WHERE id = ? LIMIT 1`,
+      `SELECT ${TX_COLUMNS} FROM transactions WHERE id = ? LIMIT 1`,
       [id]
     );
     return row ? mapRowToTransaction(row) : null;
@@ -362,9 +437,9 @@ export class TransactionRepository {
               let matchId: string | null = null;
               let matchCount = 0;
               if (existing.step()) {
-                const row = existing.getAsObject() as any;
-                matchId = row.id;
-                matchCount = row.match_count || 1;
+                const row = existing.getAsObject() as unknown as { id?: unknown; match_count?: unknown };
+                matchId = typeof row.id === 'string' ? row.id : null;
+                matchCount = typeof row.match_count === 'number' ? row.match_count : 1;
               }
               existing.free();
 
@@ -398,7 +473,7 @@ export class TransactionRepository {
       const chunk = createdIds.slice(i, i + CHUNK);
       const placeholders = chunk.map(() => '?').join(',');
       const rows = await SQLiteEngine.query<SQLiteTransactionRow>(
-        `SELECT * FROM transactions WHERE id IN (${placeholders})`,
+        `SELECT ${TX_COLUMNS} FROM transactions WHERE id IN (${placeholders})`,
         chunk
       );
       results.push(...rows.map(mapRowToTransaction));
@@ -542,21 +617,21 @@ export class TransactionRepository {
     // 1. Match by Reference Number / UTR
     if (params.referenceNumber && params.referenceNumber.trim()) {
       const refMatch = await SQLiteEngine.queryOne<SQLiteTransactionRow>(
-        `SELECT * FROM transactions WHERE reference_number = ? LIMIT 1`,
+        `SELECT ${TX_COLUMNS} FROM transactions WHERE reference_number = ? LIMIT 1`,
         [params.referenceNumber.trim()]
       );
       if (refMatch) return mapRowToTransaction(refMatch);
     }
 
     // 2. Match by Amount + Merchant + Date (exact, case-insensitive merchant).
-    const amountPaise = params.amountPaise !== undefined ? params.amountPaise : (params.amount ? toPaise(params.amount) : undefined);
+    const amountPaise = params.amountPaise !== undefined ? params.amountPaise : (params.amount !== undefined ? parseRupeesToPaise(params.amount) ?? undefined : undefined);
     if (amountPaise && params.merchant && params.date) {
       const cleanMerchant = params.merchant.trim().toLowerCase();
       const similar = await SQLiteEngine.queryOne<SQLiteTransactionRow>(
-        `SELECT * FROM transactions 
-         WHERE amount_paise = ? 
-         AND LOWER(TRIM(merchant)) = ? 
-         AND transaction_date = ? 
+        `SELECT ${TX_COLUMNS} FROM transactions
+         WHERE amount_paise = ?
+         AND LOWER(TRIM(merchant)) = ?
+         AND transaction_date = ?
          LIMIT 1`,
         [amountPaise, cleanMerchant, params.date]
       );

@@ -190,7 +190,7 @@ export interface MonthOverMonthComparison {
     categoryName: string;
     currentSpent: number;
     lastSpent: number;
-    diffPercent: number;
+    diffPercent: number | null;
   }>;
   isDataSufficient: boolean;
   explanation: string;

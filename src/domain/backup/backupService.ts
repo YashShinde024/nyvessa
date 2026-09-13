@@ -1,6 +1,7 @@
 import { SQLiteEngine } from '../../database/sqlite';
 import { saveRestoreSafetySnapshot, clearRestoreSafetySnapshot } from '../../database/indexedDbStorage';
 import { CryptoService } from '../../security/cryptoService';
+import { parseRupeesToPaise } from '../../utils/money';
 import { useAppStore } from '../../store/useAppStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { BackupSerializer } from './backupSerializer';
@@ -257,10 +258,17 @@ export class BackupService {
           `);
           for (const a of accounts) {
             const aAny = a as typeof a & { initialBalancePaise?: number };
+            // Strict paise boundary: prefer the preserved raw seed; never
+            // float-derive. A missing/unreadable seed aborts (no fabrication).
             const initialPaise =
               typeof aAny.initialBalancePaise === 'number'
                 ? Math.round(aAny.initialBalancePaise)
-                : (a.balancePaise ?? Math.round((a.balance || 0) * 100));
+                : typeof a.balancePaise === 'number'
+                  ? Math.round(a.balancePaise)
+                  : parseRupeesToPaise(a.balance ?? 0);
+            if (initialPaise === null || !Number.isSafeInteger(initialPaise)) {
+              throw new Error(`Restore aborted: account "${a.id}" has an unreadable opening balance.`);
+            }
             // balance_paise is informational (getAccounts derives); seed it
             // with initial so a pre-ledger read is sane.
             stmt.run([
@@ -307,10 +315,17 @@ export class BackupService {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
           for (const b of budgets) {
+            const bPaise =
+              typeof b.amountPaise === 'number'
+                ? Math.round(b.amountPaise)
+                : parseRupeesToPaise(b.amount ?? 0);
+            if (bPaise === null || !Number.isSafeInteger(bPaise) || bPaise <= 0) {
+              throw new Error(`Restore aborted: budget "${b.id}" has an unreadable amount.`);
+            }
             stmt.run([
               b.id,
               b.name,
-              b.amountPaise ?? Math.round(b.amount * 100),
+              bPaise,
               b.period || 'monthly',
               b.categoryId || null,
               b.startDate || null,
@@ -333,9 +348,18 @@ export class BackupService {
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
           for (const t of transactions) {
+            const tPaise =
+              typeof t.amountPaise === 'number'
+                ? Math.round(t.amountPaise)
+                : parseRupeesToPaise(t.amount ?? 0);
+            // Mirrors validator semantics: zero is warned-but-restorable,
+            // negative/unreadable is not.
+            if (tPaise === null || !Number.isSafeInteger(tPaise) || tPaise < 0) {
+              throw new Error(`Restore aborted: transaction "${t.id}" has an unreadable amount.`);
+            }
             stmt.run([
               t.id,
-              t.amountPaise ?? Math.round(t.amount * 100),
+              tPaise,
               t.type,
               t.merchant,
               t.categoryId,
@@ -357,6 +381,64 @@ export class BackupService {
             ]);
           }
           stmt.free();
+        }
+
+        // ---- Pre-commit checks (0.6.3): everything below throws BEFORE the
+        // transaction commits, so a violation rolls back to the pre-restore
+        // state and the safety snapshot path takes over. A restore must NEVER
+        // leave a partially valid ledger.
+        const countOf = (table: string): number => {
+          const r = db.exec(`SELECT COUNT(*) as c FROM ${table};`);
+          return (r[0]?.values[0]?.[0] as number) ?? -1;
+        };
+        const fkBad = db.exec('PRAGMA foreign_key_check;');
+        if (fkBad.length > 0 && (fkBad[0]?.values?.length || 0) > 0) {
+          throw new Error(
+            `Restore aborted: foreign-key integrity check failed (${fkBad[0]?.values?.length} violation(s)).`
+          );
+        }
+        if (countOf('transactions') !== transactions.length) {
+          throw new Error(
+            `Restore aborted: transaction consistency check failed (expected ${transactions.length}, staged ${countOf('transactions')}).`
+          );
+        }
+        if (countOf('accounts') !== accounts.length) {
+          throw new Error('Restore aborted: account consistency check failed.');
+        }
+        if (countOf('categories') !== categories.length) {
+          throw new Error('Restore aborted: category consistency check failed.');
+        }
+        if (Array.isArray(budgets) && countOf('budgets') !== budgets.length) {
+          throw new Error('Restore aborted: budget consistency check failed.');
+        }
+        if (Array.isArray(merchantRules) && countOf('merchant_rules') !== merchantRules.length) {
+          throw new Error('Restore aborted: merchant-rule consistency check failed.');
+        }
+        // Ledger sanity on staged rows: integer paise, no negatives, every
+        // leg references a staged account, transfers carry a source leg.
+        const badMoney = db.exec(
+          `SELECT COUNT(*) as c FROM transactions WHERE amount_paise IS NULL OR amount_paise < 0 OR account_id IS NULL OR type NOT IN ('expense','income','transfer');`
+        );
+        if (((badMoney[0]?.values[0]?.[0] as number) ?? 1) !== 0) {
+          throw new Error('Restore aborted: ledger invariant check failed on staged transactions.');
+        }
+        const orphanLegs = db.exec(
+          `SELECT COUNT(*) as c FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id WHERE a.id IS NULL;`
+        );
+        if (((orphanLegs[0]?.values[0]?.[0] as number) ?? 1) !== 0) {
+          throw new Error('Restore aborted: staged transactions reference missing accounts.');
+        }
+        const orphanDest = db.exec(
+          `SELECT COUNT(*) as c FROM transactions t LEFT JOIN accounts a ON a.id = t.to_account_id WHERE t.to_account_id IS NOT NULL AND a.id IS NULL;`
+        );
+        if (((orphanDest[0]?.values[0]?.[0] as number) ?? 1) !== 0) {
+          throw new Error('Restore aborted: staged transfers reference missing destination accounts.');
+        }
+        const orphanCat = db.exec(
+          `SELECT COUNT(*) as c FROM transactions t LEFT JOIN categories c ON c.id = t.category_id WHERE t.category_id IS NOT NULL AND t.category_id != '' AND c.id IS NULL;`
+        );
+        if (((orphanCat[0]?.values[0]?.[0] as number) ?? 1) !== 0) {
+          throw new Error('Restore aborted: staged transactions reference missing categories.');
         }
       });
 

@@ -78,7 +78,8 @@ export class CoreCalculations {
 
     const daysElapsed = getDaysElapsedInPeriod(periodRange, referenceDate);
     const daysInPeriod = getTotalDaysInPeriod(periodRange);
-    const dailyAvgSpending = daysElapsed > 0 ? toRupees(Math.round(totalExpensePaise / daysElapsed)) : 0;
+    // Paise-precision daily average (display rounded to 2dp via toRupees, no whole-rupee rounding).
+    const dailyAvgSpending = daysElapsed > 0 ? toRupees(totalExpensePaise / daysElapsed) : 0;
 
     return {
       totalIncome,

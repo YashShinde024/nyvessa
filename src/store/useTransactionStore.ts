@@ -15,11 +15,16 @@ interface TransactionState {
   budgets: Budget[];
   financialOverview: FinancialOverview;
   categoryBreakdown: CategorySpendingSummary[];
-  selectedTransaction: Transaction | null;
   isLoading: boolean;
   isInitialized: boolean;
   filter: TransactionFilter;
-  
+  /**
+   * Monotonic ledger generation for scoped readers (0.6.2).
+   * Home/Insights/Story/Replay/Health fetch bounded repository reads and
+   * re-fetch when this bumps — they never subscribe to `transactions`.
+   */
+  ledgerRevision: number;
+
   // Actions
   initializeDatabase: () => Promise<void>;
   loadAllData: () => Promise<void>;
@@ -29,7 +34,6 @@ interface TransactionState {
   refreshLedger: () => Promise<void>;
   setFilter: (newFilter: Partial<TransactionFilter>) => void;
   resetFilter: () => void;
-  setSelectedTransaction: (tx: Transaction | null) => void;
   
   // Real Database CRUD
   addTransaction: (
@@ -93,10 +97,10 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   budgets: [],
   financialOverview: DEFAULT_OVERVIEW,
   categoryBreakdown: [],
-  selectedTransaction: null,
   isLoading: true,
   isInitialized: false,
   filter: DEFAULT_FILTER,
+  ledgerRevision: 0,
 
   initializeDatabase: async () => {
     if (get().isInitialized) return;
@@ -138,6 +142,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         financialOverview: overview,
         categoryBreakdown: breakdown,
         isLoading: false,
+        ledgerRevision: get().ledgerRevision + 1,
       });
     } catch (e) {
       console.error('Error loading SQLite data in store:', e);
@@ -178,16 +183,13 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         financialOverview: overview,
         categoryBreakdown: breakdown,
         isLoading: false,
+        ledgerRevision: get().ledgerRevision + 1,
       });
     } catch (e) {
       console.error('Error refreshing ledger in store:', e);
       if (generation !== loadGeneration) return;
       set({ isLoading: false });
     }
-  },
-
-  setSelectedTransaction: (tx) => {
-    set({ selectedTransaction: tx });
   },
 
   addTransaction: async (tx) => {
@@ -210,9 +212,6 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
   deleteTransaction: async (id) => {
     const deleted = await TransactionRepository.deleteTransaction(id);
-    if (get().selectedTransaction?.id === id) {
-      set({ selectedTransaction: null });
-    }
     await get().refreshLedger();
     return deleted;
   },

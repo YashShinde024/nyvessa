@@ -16,6 +16,7 @@ import {
 import type { SpatialLine } from '../ocr/regions';
 import { suggestCategoryForMerchant } from '../parser/categorySuggester';
 import { localDateISO, localTimeHM } from '../../utils/dates';
+import { parseRupeesToPaise } from '../../utils/money';
 import { TransactionRepository } from '../../database/repositories/TransactionRepository';
 import { useReviewStore } from '../../store/useReviewStore';
 import { ExtractedTransaction } from '../../types';
@@ -128,7 +129,10 @@ export async function finalizeReceiptForReview(
       }
     }
 
-    if (receipt.total.value === undefined || receipt.total.value <= 0) {
+    // Paise-first boundary: strict decimal parse, never float `value * 100`.
+    const totalPaise =
+      receipt.total.value === undefined ? null : parseRupeesToPaise(receipt.total.value);
+    if (receipt.total.value === undefined || receipt.total.value <= 0 || totalPaise === null || totalPaise <= 0) {
       return {
         success: false,
         errorCode: receipt.merchant.value || receipt.lines.length > 0 ? 'low_confidence' : 'no_text',
@@ -149,7 +153,7 @@ export async function finalizeReceiptForReview(
 
     const now = new Date();
     const extractedTx: ExtractedTransaction = {      amount: receipt.total.value,
-      amountPaise: Math.round(receipt.total.value * 100),
+      amountPaise: totalPaise,
       merchant: receipt.merchant.value || '',
       // Payment screenshot semantics use explicit actor evidence. Generic
       // success alone → unknown → Review must confirm before any ledger write.

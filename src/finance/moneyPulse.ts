@@ -1,6 +1,7 @@
 import type { FinanceAnalysisResult } from './types';
 import type { Transaction } from '../types';
 import { toPaise } from '../utils/money';
+import { CoreCalculations } from './calculations/coreCalculations';
 import { formatCurrencyAmount } from '../constants/currencies';
 import { localDateISO, localDatePlusDays } from '../utils/dates';
 
@@ -24,9 +25,7 @@ function weekSpendPaise(txs: Transaction[], start: string, end: string): number 
   for (const t of txs) {
     if (!t || t.type !== 'expense' || !t.date) continue;
     if (t.date < start || t.date > end) continue;
-    s += typeof t.amountPaise === 'number' && Number.isFinite(t.amountPaise)
-      ? Math.round(t.amountPaise)
-      : Math.round((t.amount || 0) * 100);
+    s += CoreCalculations.txPaise(t);
   }
   return s;
 }

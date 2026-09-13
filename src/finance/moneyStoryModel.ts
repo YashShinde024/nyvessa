@@ -82,8 +82,16 @@ export function buildMoneyStoryModel(args: {
       catMap.set(key, cur);
     } else if (t.type === 'transfer') {
       transferPaise += p;
-      if (t.toAccountId && accountIds.has(t.toAccountId)) transferInPaise += p;
-      if (t.accountId && accountIds.has(t.accountId)) transferOutPaise += p;
+      // Leg-aware honesty: count a leg only when that side is a modeled account.
+      // External legs (unknown/deleted account) are transfer VOLUME but must not
+      // pretend to move the modeled closing balance — net stays income−expense.
+      const srcKnown = t.accountId ? accountIds.has(t.accountId) : false;
+      const dstKnown = t.toAccountId ? accountIds.has(t.toAccountId) : false;
+      if (srcKnown) transferOutPaise += p;
+      if (dstKnown) transferInPaise += p;
+      // Fully-external transfers (neither side modeled) stay in transferPaise only.
+      void srcKnown;
+      void dstKnown;
     }
     movements.push({ id: t.id, merchant: t.merchant || 'Unknown', amountPaise: p, type: t.type, date: t.date });
   }

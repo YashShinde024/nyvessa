@@ -13,14 +13,17 @@ import {
 } from 'lucide-react';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useAppStore } from '../../store/useAppStore';
+import { useNavigationStore } from '../../navigation/navigationStore';
 import { useToastStore } from '../../store/useToastStore';
 import { formatINR, formatMoney } from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
 import { FinanceEngine } from '../../finance/financeEngine';
 import { FinancePeriodType } from '../../finance/types';
-import { comparePeriods, summarizePeriod } from '../../finance/periodSummary';
+import { comparePeriods, summarizePeriodScoped } from '../../finance/periodSummary';
+import { getPeriodDateRange } from '../../finance/calculations/periods';
+import { TransactionRepository } from '../../database/repositories/TransactionRepository';
+import { parseRupeesToPaise } from '../../utils/money';
 import { buildWhatChanged } from '../../finance/whatChanged';
-import { assessFinancialHealth } from '../../finance/financialHealth';
 import { localDateISO } from '../../utils/dates';
 import type { Transaction, Category, Account } from '../../types';
 import { MoneyStory } from '../intelligence/MoneyStory';
@@ -52,8 +55,9 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
   onSelectTransaction,
 }) => {
   const { t } = useTranslation();
-  const { transactions, categories, accounts, budgets, setFilter } = useTransactionStore();
-  const { setActiveTab, settings } = useAppStore();
+  const { categories, accounts, budgets, setFilter } = useTransactionStore();
+  const ledgerRevision = useTransactionStore((s) => s.ledgerRevision);
+  const { settings } = useAppStore();
   const { showToast } = useToastStore();
 
   const [period, setPeriod] = useState<FinancePeriodType>('this_month');
@@ -62,6 +66,48 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
   const [isInboxOpen, setIsInboxOpen] = useState(false);
   const [isWrappedOpen, setIsWrappedOpen] = useState(false);
   const [isFullscreenModalOpen, setIsFullscreenModalOpen] = useState(false);
+  const [scopedLoading, setScopedLoading] = useState(true);
+  const [truncated, setTruncated] = useState(false);
+  // Period-bounded legs for every chapter visual. Pattern legs (recent,
+  // bounded) feed only the repeat/unusual detectors that need history.
+  const [scopedRows, setScopedRows] = useState<Transaction[]>([]);
+  const [patternRows, setPatternRows] = useState<Transaction[]>([]);
+
+  const periodRange = useMemo(() => getPeriodDateRange(period), [period]);
+
+  React.useEffect(() => {
+    let live = true;
+    setScopedLoading(true);
+    (async () => {
+      const scoped =
+        period === 'all'
+          ? await TransactionRepository.getTransactionsPage({
+              limit: 1200,
+              filter: { query: '', type: 'all' },
+            }).then((p) => ({ rows: p.rows, truncated: Boolean(p.nextCursor) }))
+          : {
+              rows: await TransactionRepository.getTransactions({
+                startDate: periodRange.startDate,
+                endDate: periodRange.endDate,
+              }),
+              truncated: false,
+            };
+      const patterns = await TransactionRepository.getTransactionsPage({
+        limit: 400,
+        filter: { query: '', type: 'all' },
+      });
+      if (!live) return;
+      setScopedRows(scoped.rows || []);
+      setTruncated(scoped.truncated);
+      setPatternRows(patterns.rows || []);
+      setScopedLoading(false);
+    })().catch(() => {
+      if (live) setScopedLoading(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, [period, periodRange.startDate, periodRange.endDate, ledgerRevision]);
 
   // Review center — rehomed here after Home curation (v0.5).
   const {
@@ -72,36 +118,48 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
   } = useInboxItems(settings.currency);
   const inboxHeader = inboxHeadline(inboxCount);
 
-  // Deterministic on-device financial analytics from real transactions
+  // Deterministic on-device analytics from period-scoped legs (0.6.2).
+  // Repeat/unusual detectors read the bounded recent pattern window so they
+  // keep history context without hydrating the full ledger.
   const analysis = useMemo(() => {
     return FinanceEngine.analyze({
-      transactions: transactions || [],
+      transactions: scopedRows || [],
       accounts: accounts || [],
       categories: categories || [],
       budgets: budgets || [],
       period,
       monthlyBudgetLimit: settings.monthlyBudget || 0,
     });
-  }, [transactions, accounts, categories, budgets, period, settings.monthlyBudget]);
+  }, [scopedRows, accounts, categories, budgets, period, settings.monthlyBudget]);
+
+  const patternAnalysis = useMemo(() => {
+    if (!patternRows.length) return null;
+    return FinanceEngine.analyze({
+      transactions: patternRows || [],
+      accounts: accounts || [],
+      categories: categories || [],
+      budgets: budgets || [],
+      period: 'last_30_days',
+      monthlyBudgetLimit: settings.monthlyBudget || 0,
+    });
+  }, [patternRows, accounts, categories, budgets, settings.monthlyBudget]);
 
   const {
-    period: periodRange,
     summary,
     categories: categoryList = [],
     topMerchants = [],
-    paymentMethods = [],
     momComparison,
     insights = [],
-    anomalies = [],
-    recurringExpenses = [],
   } = analysis;
+  const anomalies = patternAnalysis?.anomalies ?? analysis.anomalies ?? [];
+  const recurringExpenses = patternAnalysis?.recurringExpenses ?? analysis.recurringExpenses ?? [];
 
   const topCategory = categoryList[0] || null;
 
   const handleCategoryDrillDown = (catId: string) => {
     triggerHaptic('selection');
     setFilter({ categoryId: catId, type: 'expense' });
-    setActiveTab('transactions');
+    useNavigationStore.getState().goRoot('journal');
   };
 
   const handleExportSummary = () => {
@@ -113,10 +171,10 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
     showToast('Summary copied to clipboard');
   };
 
-  const hasData = (transactions || []).length > 0 && (summary.totalExpense > 0 || summary.totalIncome > 0);
+  const hasData = !scopedLoading && (scopedRows || []).length > 0 && (summary.totalExpense > 0 || summary.totalIncome > 0);
 
   return (
-    <div className="max-w-md mx-auto px-5 pt-3 pb-28 space-y-6">
+    <div className="nyvessa-insights w-full px-5 pt-3 pb-28 space-y-6">
       {/* Story-first header */}
       <div className="flex items-start justify-between gap-3">
         <PremiumHeader title={t('navInsights')} subtitle="What changed · where money went · what repeats" />
@@ -176,7 +234,14 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
         ))}
       </div>
 
-      {!hasData ? (
+      {scopedLoading ? (
+        <div role="status" aria-label="Loading insights" className="space-y-3 pt-2">
+          <div className="nyvessa-skeleton" style={{ height: 92, borderRadius: 24 }} />
+          <div className="nyvessa-skeleton" style={{ height: 180, borderRadius: 24 }} />
+          <div className="nyvessa-skeleton" style={{ height: 140, borderRadius: 24 }} />
+          <span className="sr-only">Loading insights</span>
+        </div>
+      ) : !hasData ? (
         <PremiumEmptyState
           artwork="insights"
           title="No insights yet"
@@ -184,7 +249,7 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
           actionLabel={t('recordFirstExpense')}
           onAction={() => {
             triggerHaptic('selection');
-            setActiveTab('capture');
+            useNavigationStore.getState().goRoot('capture');
           }}
         />
       ) : (
@@ -206,17 +271,22 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
               <span>·</span>
               <span className="text-emerald-600 dark:text-emerald-400 font-semibold">+{formatMoney(summary.totalIncome)} Inflow</span>
             </div>
-            {momComparison && momComparison.percentageChange !== undefined && (
+            {truncated ? (
+              <p className="nyvessa-note" role="note">
+                {t('insightsTruncatedNote')}
+              </p>
+            ) : null}
+            {momComparison && momComparison.isDataSufficient && (
               <div className="pt-1">
-                {momComparison.percentageChange <= 0 ? (
+                {momComparison.diffPercent <= 0 ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-bold border border-emerald-500/20">
                     <TrendingDown className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden />
-                    {Math.abs(momComparison.percentageChange)}% lower than previous period
+                    {Math.abs(Math.round(momComparison.diffPercent))}% lower than previous period
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-bold border border-rose-500/20">
                     <TrendingUp className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden />
-                    {momComparison.percentageChange}% higher than previous period
+                    {Math.round(momComparison.diffPercent)}% higher than previous period
                   </span>
                 )}
               </div>
@@ -226,7 +296,7 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
           {/* CHAPTER 02: CASHFLOW FLOW GRAPH (Items 48, 49, 57, 58) */}
           <section aria-label="Chapter 02: Flow Dynamics">
             <CashflowGraph
-              transactions={transactions}
+              transactions={scopedRows}
               onSelectTransaction={onSelectTransaction}
               onExpandFullscreen={() => setIsFullscreenModalOpen(true)}
             />
@@ -236,7 +306,7 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
           <section aria-label="Money Story">
             <MoneyStory
               model={buildMoneyStoryModel({
-                transactions,
+                transactions: scopedRows,
                 accounts,
                 categories,
                 startDate: periodRange.startDate,
@@ -245,6 +315,31 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
                 keyChange: momComparison?.isDataSufficient ? momComparison.explanation : null,
               })}
             />
+            <div className="nyvessa-drillrow" role="navigation" aria-label="Deeper stories">
+              {[
+                { labelKey: 'drillStory' as const, route: 'MoneyStory' as const },
+                { labelKey: 'drillTimeline' as const, route: 'MoneyTimeline' as const },
+                { labelKey: 'drillReplay' as const, route: 'MonthlyReplay' as const },
+                { labelKey: 'drillHealth' as const, route: 'FinancialHealth' as const },
+              ].map((l) => (
+                <button
+                  key={l.route}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    useNavigationStore.getState().push(l.route, {
+                      start: periodRange.startDate,
+                      end: periodRange.endDate,
+                      label: periodRange.label,
+                    });
+                  }}
+                  style={{ minHeight: 44 }}
+                  className="nyvessa-drillbtn"
+                >
+                  {t(l.labelKey)}
+                </button>
+              ))}
+            </div>
           </section>
 
           {/* CHAPTER 03: RANKED CAPITAL ALLOCATION (Item 50, 51) */}
@@ -256,11 +351,11 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
                 color: c.color,
                 icon: c.icon,
                 amount: c.amount,
-                amountPaise: Math.round(c.amount * 100),
+                amountPaise: parseRupeesToPaise(c.amount) ?? 0,
                 percentage: c.percentage,
                 txCount: c.txCount,
               }))}
-              transactions={transactions}
+              transactions={scopedRows}
               totalExpense={summary.totalExpense}
               onSelectCategory={handleCategoryDrillDown}
               onSelectTransaction={onSelectTransaction}
@@ -270,7 +365,7 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
           {/* CHAPTER 04: SPENDING RHYTHM HEATMAP (Item 69) */}
           <section aria-label="Chapter 04: Temporal Rhythm">
             <SpendingRhythmHeatmap
-              transactions={transactions}
+              transactions={scopedRows}
               onSelectTransaction={onSelectTransaction}
             />
           </section>
@@ -283,13 +378,13 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
               </span>
               <span className="text-xs font-bold text-[var(--text-secondary)]">Velocity & Deviations</span>
             </div>
-            <WhatChangedSection transactions={transactions} categories={categories} accounts={accounts} />
+            <WhatChangedSection categories={categories} accounts={accounts} />
           </section>
 
           {/* CHAPTER 06: FINANCIAL HEALTH DIMENSIONS (Item 71) */}
           <section aria-label="Chapter 06: Financial Health">
             <FinancialHealthDimensions
-              transactions={transactions}
+              transactions={scopedRows}
               budgetLimit={settings.monthlyBudget || 0}
             />
           </section>
@@ -356,51 +451,6 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
             </section>
           )}
 
-          {/* Legacy recurring block removed in v0.5 — superseded by What repeats. */}
-          {false && (
-            <NyvessaSection
-              title="Recurring & Subscriptions"
-              action={
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setIsBillsHubOpen(true);
-                  }}
-                  className="text-[11px] font-bold text-[var(--color-accent)] cursor-pointer min-h-[32px]"
-                >
-                  {t('billsHub')} ›
-                </button>
-              }
-            >
-            <AppearOnce className="glass-card rounded-3xl p-5 space-y-3">
-
-              <div className="divide-y divide-slate-100 dark:divide-white/[0.04] pt-1">
-                {(analysis.recurringExpenses || []).slice(0, 5).map((rec) => (
-                  <div key={rec.id} className="py-2.5 min-h-[44px] flex items-center justify-between">
-                    <div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-neutral-100">
-                        {rec.merchant}
-                      </div>
-                      <div className="text-[10px] text-slate-500 dark:text-neutral-400 font-mono mt-0.5">
-                        {rec.interval.toUpperCase()} · Next: {rec.nextExpectedDate || 'Expected soon'}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xs font-bold font-mono text-slate-900 dark:text-neutral-100">
-                        {formatINR(rec.amount)}
-                      </div>
-                      <div className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold inline-block">
-                        {rec.confidence} confidence
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </AppearOnce>
-            </NyvessaSection>
-          )}
-
           {/* STORY 5: TOP MERCHANTS */}
           {topMerchants && topMerchants.length > 0 && (
             <NyvessaSection title={t('topMerchants')}>
@@ -462,10 +512,10 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
           if (onSelectTransaction) onSelectTransaction(tx);
           else {
             setFilter({ categoryId: tx.categoryId });
-            setActiveTab('transactions');
+            useNavigationStore.getState().goRoot('journal');
           }
         }}
-        onOpenBackup={() => setActiveTab('settings')}
+        onOpenBackup={() => useNavigationStore.getState().goRoot('vault')}
       />
 
       {/* Month wrapped — closing chapter */}
@@ -479,14 +529,14 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
       <ChartFullscreenModal
         isOpen={isFullscreenModalOpen}
         onClose={() => setIsFullscreenModalOpen(false)}
-        transactions={transactions}
+        transactions={scopedRows}
         categories={categoryList.map((c) => ({
           categoryId: c.categoryId,
           name: c.name,
           color: c.color,
           icon: c.icon,
           amount: c.amount,
-          amountPaise: Math.round(c.amount * 100),
+          amountPaise: parseRupeesToPaise(c.amount) ?? 0,
           percentage: c.percentage,
           txCount: c.txCount,
         }))}
@@ -498,19 +548,35 @@ export const InsightsScreen: React.FC<{ onSelectTransaction?: (tx: Transaction) 
   );
 };
 
-/** What Changed — current vs previous period, evidence only. */
-const WhatChangedSection: React.FC<{ transactions: Transaction[]; categories: Category[]; accounts: Account[] }> = ({
-  transactions, categories, accounts,
+/** What Changed — current vs previous month, evidence only, scoped reads. */
+const WhatChangedSection: React.FC<{ categories: Category[]; accounts: Account[] }> = ({
+  categories, accounts,
 }) => {
-  const now = new Date();
-  const curStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-  const prevD = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const prevStart = `${prevD.getFullYear()}-${String(prevD.getMonth() + 1).padStart(2, '0')}-01`;
-  const prevLast = new Date(now.getFullYear(), now.getMonth(), 0);
-  const prevEnd = `${prevLast.getFullYear()}-${String(prevLast.getMonth() + 1).padStart(2, '0')}-${String(prevLast.getDate()).padStart(2, '0')}`;
-  const current = summarizePeriod(transactions, accounts, categories, curStart, localDateISO());
-  const previous = summarizePeriod(transactions, accounts, categories, prevStart, prevEnd);
-  const comparison = comparePeriods(current, previous);
+  const ledgerRevision = useTransactionStore((s) => s.ledgerRevision);
+  const [comparison, setComparison] = React.useState<ReturnType<typeof comparePeriods> | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    const now = new Date();
+    const curStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    const prevD = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const prevStart = `${prevD.getFullYear()}-${String(prevD.getMonth() + 1).padStart(2, '0')}-01`;
+    const prevLast = new Date(now.getFullYear(), now.getMonth(), 0);
+    const prevEnd = `${prevLast.getFullYear()}-${String(prevLast.getMonth() + 1).padStart(2, '0')}-${String(prevLast.getDate()).padStart(2, '0')}`;
+    Promise.all([
+      summarizePeriodScoped(accounts, categories, curStart, localDateISO()),
+      summarizePeriodScoped(accounts, categories, prevStart, prevEnd),
+    ])
+      .then(([current, previous]) => {
+        if (live) setComparison(comparePeriods(current, previous));
+      })
+      .catch(() => {
+        if (live) setComparison(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [accounts, categories, ledgerRevision]);
+  if (!comparison) return null;
   const rows = buildWhatChanged(comparison);
   if (!rows.length) return null;
   return (
@@ -525,27 +591,6 @@ const WhatChangedSection: React.FC<{ transactions: Transaction[]; categories: Ca
           </StaggerItem>
         ))}
       </StaggerChildren>
-    </PremiumSection>
-  );
-};
-
-/** Financial Health — dimensions with explanations, never a score. */
-const HealthSection: React.FC<{ transactions: Transaction[]; budgetLimit: number }> = ({
-  transactions, budgetLimit,
-}) => {
-  const dims = assessFinancialHealth(transactions, budgetLimit);
-  if (!dims.length) return null;
-  return (
-    <PremiumSection title="Financial health">
-      <div className="space-y-2">
-        {dims.map((d) => (
-          <InsightCard
-            key={d.id}
-            title={`${d.label} · ${d.status === 'insufficient-data' ? 'Not enough data' : d.status}`}
-            body={d.evidence}
-          />
-        ))}
-      </div>
     </PremiumSection>
   );
 };

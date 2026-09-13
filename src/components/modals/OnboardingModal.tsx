@@ -110,7 +110,10 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
     }
   }, []);
 
-  // Persist draft on every edit
+  // Persist draft on every edit. customPhoto (a data URL, potentially MBs)
+  // is deliberately EXCLUDED: persisting it is the most common way to blow
+  // the localStorage quota, which would fail the ENTIRE draft write and
+  // silently lose name/progress. The photo stays in memory for this session.
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -127,7 +130,6 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
           accountName,
           termsAccepted,
           selectedCharacterId,
-          customPhoto,
           screenPrivacy,
         })
       );

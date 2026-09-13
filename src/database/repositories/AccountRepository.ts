@@ -168,7 +168,7 @@ export class AccountRepository {
       initialPaise,
       initialPaise,
       input.currency || 'INR',
-      input.isActive ? 1 : 0,
+      (input.isActive ?? true) ? 1 : 0,
       now,
       now,
     ];

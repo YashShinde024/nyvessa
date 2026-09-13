@@ -8,7 +8,7 @@ import { ExtractedTransaction } from '../../types';
 import { OcrService } from '../ocr/ocrService';
 import { getNativePlugin, isAndroidNativeReady } from '../../native/nativeBridge';
 import { en } from '../../i18n/en';
-import { useAppStore } from '../../store/useAppStore';
+import { useNavigationStore } from '../../navigation/navigationStore';
 import { useShareImportStore } from '../../store/useShareImportStore';
 
 function confidenceLevelToNumber(level: ConfidenceLevel): number {
@@ -129,8 +129,8 @@ export async function processSharedPayment(
     },
   };
 
-  // 4. Open Review Modal
-  useAppStore.getState().setActiveTab('capture');
+  // 4. Open review: capture root owns the flow, review sheet renders from the store.
+  useNavigationStore.getState().goRoot('capture');
   useReviewStore.getState().setPendingTransaction(extractedTx);
 
   return {
@@ -169,7 +169,7 @@ async function processSharedReceiptImage(uri: string): Promise<void> {
     importState.succeed('Transaction details were extracted. Review them before saving.');
     showToast(en.receiptExtracted, { type: 'success' });
   } else if (result.kind === 'statement') {
-    useAppStore.getState().setActiveTab('capture');
+    useNavigationStore.getState().goRoot('capture');
     importState.succeed(`${result.summary.totalFound} transactions found. Opening the import review.`);
     showToast(`Found ${result.summary.totalFound} transactions — open Capture to review the import`, { type: 'success', duration: 6000 });
     const { useStatementImportRequestStore } = await import('../../store/useStatementImportRequestStore');
@@ -200,7 +200,7 @@ async function processSharedPdf(uri: string): Promise<void> {
   const result = await DocumentScannerService.scan(uri, { sourceName: 'Shared PDF' });
 
   if (result.kind === 'statement') {
-    useAppStore.getState().setActiveTab('capture');
+    useNavigationStore.getState().goRoot('capture');
     importState.succeed(`${result.summary.totalFound} transactions found. Opening the import review.`);
     showToast(`Found ${result.summary.totalFound} transactions — open Capture to review the import`, { type: 'success', duration: 6000 });
     const { useStatementImportRequestStore } = await import('../../store/useStatementImportRequestStore');

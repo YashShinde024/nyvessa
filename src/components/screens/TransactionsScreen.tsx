@@ -1,40 +1,29 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { motionDurations, motionEasings } from '../../styles/motion';
-import {
-  Search,
-  SlidersHorizontal,
-  ArrowUpDown,
-  X,
-} from 'lucide-react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { motion } from 'motion/react';
+import { Search, SlidersHorizontal, ArrowUpDown, X } from 'lucide-react';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useTransactionViewStore } from '../../store/useTransactionViewStore';
+import { useTransactionQueryStore } from '../../store/useTransactionQueryStore';
+import { useNavigationStore } from '../../navigation/navigationStore';
 import { formatMoney, formatTime } from '../../utils/formatters';
-import { CoreCalculations } from '../../finance/calculations/coreCalculations';
-import { localDateISO, localDatePlusDays, monthRangeLocal } from '../../utils/dates';
-import { useActiveCurrency } from '../../utils/useActiveCurrency';
+import { localDateISO, localDatePlusDays } from '../../utils/dates';
 import { Transaction } from '../../types';
 import { FilterSheet } from '../selectors/FilterSheet';
 import { SortSheet } from '../selectors/SortSheet';
 import { triggerHaptic } from '../../utils/haptics';
 import { typeRoles } from '../../styles/typography';
-import { useTranslation } from '../../i18n/useTranslation';
 import { FadeThrough } from '../../styles/motionPrimitives';
 import { EmptyComposition, LoadingComposition } from '../ui/screens';
-import { NyvessaSkeleton } from '../ui/Skeleton';
+import { VirtualList } from '../lists/VirtualList';
 
 interface TransactionsScreenProps {
-  onSelectTransaction: (tx: Transaction) => void;
   onOpenCapture: () => void;
 }
 
-const INITIAL_RENDER_LIMIT = 120;
-const RENDER_LIMIT_STEP = 120;
+type FlatItem =
+  | { key: string; kind: 'day'; date: string; day: string; dateLabel: string; expense: number; income: number }
+  | { key: string; kind: 'tx'; tx: Transaction; firstOfDay: boolean };
 
-/**
- * JournalRow — a timeline object: time rail + merchant/category/method +
- * stable tabular amount. Tap expands into the detail story.
- */
 const JournalRow = React.memo<{
   tx: Transaction;
   categoryName?: string;
@@ -45,25 +34,22 @@ const JournalRow = React.memo<{
 }>(({ tx, categoryName, accountName, highlight, onSelect, firstOfDay }) => {
   const isIncome = tx.type === 'income';
   const isTransfer = tx.type === 'transfer';
-  // Honest metadata: unknown stays unknown — never invent category/account.
   const categoryLabel = categoryName || 'Uncategorized';
   const methodLabel = tx.paymentMethod && tx.paymentMethod !== 'Other' ? tx.paymentMethod : null;
   const sourceLabel =
     tx.source === 'screenshot' ? 'Scan' : tx.source === 'statement' ? 'Statement' : tx.source === 'upi_share' ? 'Share' : null;
   const meta = [categoryLabel, accountName, methodLabel, sourceLabel].filter(Boolean).join(' · ');
   return (
-    <motion.button
+    <button
       type="button"
-      exit={{ opacity: 0 }}
-      transition={{ duration: motionDurations.micro, ease: motionEasings.out }}
       onClick={() => {
         triggerHaptic('selection');
         onSelect(tx);
       }}
-      aria-label={`${tx.merchant}, ${formatMoney(tx.amount)}`}
+      aria-label={`${tx.merchant || 'Unknown'}, ${tx.type}, ${formatMoney(tx.amount)}`}
       className="relative grid w-full grid-cols-[52px_1fr_auto] items-center gap-3 px-1 py-3 min-h-[64px] text-left active:bg-[var(--bg-surface-1)] rounded-2xl transition-colors"
+      style={{ minHeight: 44 }}
     >
-      {/* Time rail */}
       <span className="flex flex-col items-center gap-1" aria-hidden>
         <span className={`tabular-nums text-[11px] font-semibold ${firstOfDay ? 'text-[var(--color-accent)]' : 'text-[var(--text-tertiary)]'}`}>
           {tx.time ? formatTime(tx.time).replace(' ', '') : '··:··'}
@@ -72,25 +58,22 @@ const JournalRow = React.memo<{
       </span>
       <span className="min-w-0">
         <span className="block truncate text-[15px] font-bold text-[var(--text-primary)]">
-          <HighlightText text={tx.merchant} query={highlight} />
+          <HighlightText text={tx.merchant || 'Unknown'} query={highlight} />
         </span>
-        <span className="mt-0.5 block truncate text-[12.5px] text-[var(--text-secondary)]">
-          {meta}
-        </span>
+        <span className="mt-0.5 block truncate text-[12.5px] text-[var(--text-secondary)]">{meta}</span>
       </span>
       <span
-        className={`shrink-0 tabular-nums text-[15px] font-bold ${
+        className={`nyvessa-num shrink-0 text-[15px] font-bold ${
           isIncome ? 'text-emerald-600 dark:text-emerald-400' : isTransfer ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'
         }`}
       >
         {isIncome ? `+${formatMoney(tx.amount)}` : isTransfer ? formatMoney(tx.amount) : `−${formatMoney(tx.amount)}`}
       </span>
-    </motion.button>
+    </button>
   );
 });
 JournalRow.displayName = 'JournalRow';
 
-/** Subtle search-match highlight — accent wash, never layout-shifting. */
 const HighlightText: React.FC<{ text: string; query?: string }> = ({ text, query }) => {
   const q = (query ?? '').trim().toLowerCase();
   if (!q || q.length < 2) return <>{text}</>;
@@ -108,50 +91,56 @@ const HighlightText: React.FC<{ text: string; query?: string }> = ({ text, query
 };
 
 /**
- * v0.5 TRANSACTIONS — a financial journal, rebuilt from zero.
- * Date mastheads → time-railed rows → day totals. Search + type rail +
- * sort/filter stay quiet until needed.
+ * 0.6.1 JOURNAL — real timeline on the query architecture.
+ * Cursor pagination + VirtualList + search/filter compose server-side.
+ * Single filter owner: useTransactionViewStore; query store executes.
  */
-export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
-  onSelectTransaction,
-  onOpenCapture,
-}) => {
-  const transactions = useTransactionStore((s) => s.transactions);
+export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({ onOpenCapture }) => {
   const categories = useTransactionStore((s) => s.categories);
   const accounts = useTransactionStore((s) => s.accounts);
-  const isLoading = useTransactionStore((s) => s.isLoading);
-  const { t } = useTranslation();
-  const currency = useActiveCurrency();
-  void currency;
+  const push = useNavigationStore((s) => s.push);
 
-  const [searchInput, setSearchInput] = [useTransactionViewStore((s) => s.searchInput), useTransactionViewStore((s) => s.setSearchInput)];
-  const [debouncedQuery, setDebouncedQuery] = useState(useTransactionViewStore.getState().searchInput);
+  const rows = useTransactionQueryStore((s) => s.rows);
+  const nextCursor = useTransactionQueryStore((s) => s.nextCursor);
+  const qLoading = useTransactionQueryStore((s) => s.isLoading);
+  const qLoadingMore = useTransactionQueryStore((s) => s.isLoadingMore);
+  const qError = useTransactionQueryStore((s) => s.error);
+  const loadFirst = useTransactionQueryStore((s) => s.loadFirst);
+  const loadMore = useTransactionQueryStore((s) => s.loadMore);
+  const refresh = useTransactionQueryStore((s) => s.refresh);
+
+  const searchInput = useTransactionViewStore((s) => s.searchInput);
+  const setSearchInput = useTransactionViewStore((s) => s.setSearchInput);
+  const currentSort = useTransactionViewStore((s) => s.currentSort);
+  const setCurrentSort = useTransactionViewStore((s) => s.setCurrentSort);
+  const activeFilter = useTransactionViewStore((s) => s.activeFilter);
+  const setActiveFilter = useTransactionViewStore((s) => s.setActiveFilter);
+
+  const [debouncedQuery, setDebouncedQuery] = useState(searchInput);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
   const [isSortSheetOpen, setIsSortSheetOpen] = useState(false);
-  const [currentSort, setCurrentSort] = [useTransactionViewStore((s) => s.currentSort), useTransactionViewStore((s) => s.setCurrentSort)];
-  const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_LIMIT);
-  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedQuery(searchInput);
-      setRenderLimit(INITIAL_RENDER_LIMIT);
-    }, 250);
+    const timer = setTimeout(() => setDebouncedQuery(searchInput), 250);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const [activeFilter, setActiveFilter] = [useTransactionViewStore((s) => s.activeFilter), useTransactionViewStore((s) => s.setActiveFilter)];
-
+  // Compose query-store filter from the single view-owner filter + debounced search.
+  const composed = useMemo(
+    () => ({ ...activeFilter, query: debouncedQuery }),
+    [activeFilter, debouncedQuery]
+  );
+  const composedKey = JSON.stringify(composed);
   useEffect(() => {
-    setRenderLimit(INITIAL_RENDER_LIMIT);
-  }, [activeFilter, currentSort]);
+    void loadFirst(composed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [composedKey]);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, string>();
     (categories || []).forEach((c) => map.set(c.id, c.name));
     return map;
   }, [categories]);
-
   const accountMap = useMemo(() => {
     const map = new Map<string, string>();
     (accounts || []).forEach((a) => map.set(a.id, a.name));
@@ -162,128 +151,79 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const todayStr = localDateISO(now);
   const yesterdayStr = localDatePlusDays(now, -1);
 
-  const formatDayMasthead = useMemo(() => {
-    return (dateStr: string) => {
-      if (dateStr === todayStr) return { day: 'Today', date: formatDayDate(dateStr) };
-      if (dateStr === yesterdayStr) return { day: 'Yesterday', date: formatDayDate(dateStr) };
+  const dayLabel = useCallback(
+    (dateStr: string) => {
+      if (dateStr === todayStr) return { day: 'Today', dateLabel: '' };
+      if (dateStr === yesterdayStr) return { day: 'Yesterday', dateLabel: '' };
       try {
         const d = new Date(dateStr + 'T12:00:00');
         return {
           day: d.toLocaleDateString('en-US', { weekday: 'long' }),
-          date: d.toLocaleDateString('en-US', { day: 'numeric', month: 'long' }),
+          dateLabel: d.toLocaleDateString('en-US', { day: 'numeric', month: 'long' }),
         };
       } catch {
-        return { day: dateStr, date: '' };
+        return { day: dateStr, dateLabel: '' };
       }
-    };
-  }, [todayStr, yesterdayStr]);
+    },
+    [todayStr, yesterdayStr]
+  );
 
-  const processedTransactions = useMemo(() => {
-    let list = [...(transactions || [])].filter((t): t is Transaction => Boolean(t && t.id));
-    const q = debouncedQuery.toLowerCase().trim();
-    if (q) {
-      list = list.filter((t) => {
-        const catName = t.categoryId ? categoryMap.get(t.categoryId) : undefined;
-        return (
-          (t.merchant && t.merchant.toLowerCase().includes(q)) ||
-          (t.notes && t.notes.toLowerCase().includes(q)) ||
-          (t.referenceNumber && t.referenceNumber.toLowerCase().includes(q)) ||
-          (t.upiId && t.upiId.toLowerCase().includes(q)) ||
-          (catName && catName.toLowerCase().includes(q)) ||
-          t.amount.toString().includes(q)
-        );
-      });
+  // Client-side sort only for non-canonical orders, over loaded rows.
+  const sorted = useMemo(() => {
+    const list = [...rows];
+    switch (currentSort) {
+      case 'date-asc':
+        return list.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+      case 'amount-desc':
+        return list.sort((a, b) => (b.amount || 0) - (a.amount || 0));
+      case 'amount-asc':
+        return list.sort((a, b) => (a.amount || 0) - (b.amount || 0));
+      case 'merchant-asc':
+        return list.sort((a, b) => (a.merchant || '').localeCompare(b.merchant || ''));
+      default:
+        return list;
     }
-    if (activeFilter.type && activeFilter.type !== 'all') {
-      list = list.filter((t) => t.type === activeFilter.type);
-    }
-    if (activeFilter.categoryId) {
-      list = list.filter((t) => t.categoryId === activeFilter.categoryId);
-    }
-    if (activeFilter.accountId) {
-      list = list.filter(
-        (t) => t.accountId === activeFilter.accountId || t.toAccountId === activeFilter.accountId
-      );
-    }
-    if (activeFilter.paymentMethod) {
-      list = list.filter((t) => t.paymentMethod === activeFilter.paymentMethod);
-    }
-    if (activeFilter.startDate) {
-      list = list.filter((t) => t.date && t.date >= activeFilter.startDate!);
-    }
-    if (activeFilter.endDate) {
-      list = list.filter((t) => t.date && t.date <= activeFilter.endDate!);
-    }
-    if (activeFilter.minAmount !== undefined && !isNaN(activeFilter.minAmount)) {
-      list = list.filter((t) => t.amount >= activeFilter.minAmount!);
-    }
-    if (activeFilter.maxAmount !== undefined && !isNaN(activeFilter.maxAmount)) {
-      list = list.filter((t) => t.amount <= activeFilter.maxAmount!);
-    }
-    list.sort((a, b) => {
-      switch (currentSort) {
-        case 'date-asc':
-          return (a.timestamp || 0) - (b.timestamp || 0);
-        case 'amount-desc':
-          return (b.amount || 0) - (a.amount || 0);
-        case 'amount-asc':
-          return (a.amount || 0) - (b.amount || 0);
-        case 'merchant-asc':
-          return (a.merchant || '').localeCompare(b.merchant || '');
-        case 'date-desc':
-        default:
-          return (b.timestamp || 0) - (a.timestamp || 0);
-      }
-    });
-    return list;
-  }, [transactions, categoryMap, debouncedQuery, activeFilter, currentSort]);
+  }, [rows, currentSort]);
 
-  const { groupedTransactions, totalMatching } = useMemo(() => {
-    const groups: {
-      label: { day: string; date: string };
-      date: string;
-      items: Transaction[];
-      totalExpense: number;
-      totalIncome: number;
-    }[] = [];
-    let count = 0;
-    for (const tx of processedTransactions) {
+  const flat: FlatItem[] = useMemo(() => {
+    const out: FlatItem[] = [];
+    let lastDate = '';
+    let dayFirstPushed = false;
+    const dayTotals = new Map<string, { expense: number; income: number }>();
+    for (const tx of sorted) {
       if (!tx) continue;
-      if (count >= renderLimit) break;
-      count++;
-      const label = formatDayMasthead(tx.date);
-      let group = groups[groups.length - 1];
-      if (!group || group.date !== tx.date) {
-        group = { label, date: tx.date, items: [], totalExpense: 0, totalIncome: 0 };
-        groups.push(group);
-      }
-      group.items.push(tx);
-      if (tx.type === 'expense') group.totalExpense += CoreCalculations.txPaise(tx) / 100;
-      if (tx.type === 'income') group.totalIncome += CoreCalculations.txPaise(tx) / 100;
+      const d = dayTotals.get(tx.date) || { expense: 0, income: 0 };
+      if (tx.type === 'expense') d.expense += tx.amount || 0;
+      if (tx.type === 'income') d.income += tx.amount || 0;
+      dayTotals.set(tx.date, d);
     }
-    return { groupedTransactions: groups, totalMatching: processedTransactions.length };
-  }, [processedTransactions, renderLimit, formatDayMasthead]);
-
-  useEffect(() => {
-    const el = loadMoreSentinelRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setRenderLimit((prev) =>
-            prev < totalMatching ? prev + RENDER_LIMIT_STEP : prev
-          );
-        }
-      },
-      { rootMargin: '600px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [totalMatching]);
+    for (const tx of sorted) {
+      if (tx.date !== lastDate) {
+        lastDate = tx.date;
+        dayFirstPushed = false;
+        const lbl = dayLabel(tx.date);
+        const tot = dayTotals.get(tx.date) || { expense: 0, income: 0 };
+        out.push({
+          key: `day:${tx.date}`,
+          kind: 'day',
+          date: tx.date,
+          day: lbl.day,
+          dateLabel: lbl.dateLabel || tx.date,
+          expense: tot.expense,
+          income: tot.income,
+        });
+      }
+      out.push({ key: `tx:${tx.id}`, kind: 'tx', tx, firstOfDay: !dayFirstPushed });
+      dayFirstPushed = true;
+    }
+    return out;
+  }, [sorted, dayLabel]);
 
   const handleSelect = useCallback(
-    (tx: Transaction) => onSelectTransaction(tx),
-    [onSelectTransaction]
+    (tx: Transaction) => {
+      push('TransactionDetail', { id: tx.id });
+    },
+    [push]
   );
 
   const activeFilterCount =
@@ -294,52 +234,22 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     (activeFilter.startDate || activeFilter.endDate ? 1 : 0) +
     (activeFilter.minAmount !== undefined || activeFilter.maxAmount !== undefined ? 1 : 0);
 
-  const typeOptions = [
-    { id: 'all' as const, label: 'All' },
-    { id: 'expense' as const, label: 'Out' },
-    { id: 'income' as const, label: 'In' },
-    { id: 'transfer' as const, label: 'Moved' },
-  ];
-
   const handleResetFilters = () => {
     triggerHaptic('light');
     useTransactionViewStore.getState().resetFilters();
   };
 
-  const hasAnyTransactionsInDb = (transactions || []).length > 0;
-
-  // Month money story — deterministic, paise-based, transfers excluded.
-  const monthStory = useMemo(() => {
-    const { start, end } = monthRangeLocal(localDateISO());
-    let spentPaise = 0;
-    let receivedPaise = 0;
-    for (const tx of transactions || []) {
-      if (!tx || !tx.date || tx.date < start || tx.date > end) continue;
-      if (tx.type === 'expense') spentPaise += CoreCalculations.txPaise(tx);
-      else if (tx.type === 'income') receivedPaise += CoreCalculations.txPaise(tx);
-    }
-    return { spentPaise, receivedPaise };
-  }, [transactions]);
+  const isEmpty = !qLoading && !qError && rows.length === 0;
 
   return (
     <>
-      <FadeThrough className="mx-auto w-full max-w-md px-5 pt-2 pb-28">
-        {/* Masthead */}
+      <FadeThrough className="nyvessa-journal w-full px-5 pt-2 pb-28">
         <div className="flex items-end justify-between px-1">
           <div>
             <h1 className={`${typeRoles.headline} text-[var(--text-primary)]`}>Journal</h1>
             <p className={`mt-0.5 ${typeRoles.bodySmall} tabular-nums text-[var(--text-tertiary)]`}>
-              {processedTransactions.length} of {transactions.length} records
+              {rows.length} records{nextCursor ? ' · more below' : ''}
             </p>
-            {hasAnyTransactionsInDb && (
-              <p className="mt-1 text-[13px] font-semibold tabular-nums text-[var(--text-secondary)]" aria-live="off">
-                <span>{t('periodThisMonth')} </span>
-                <span>−{formatMoney(monthStory.spentPaise / 100)}</span>
-                <span className="text-[var(--text-tertiary)]"> {t('monthSpent')} · </span>
-                <span>+{formatMoney(monthStory.receivedPaise / 100)}</span>
-                <span className="text-[var(--text-tertiary)]"> {t('monthReceived')}</span>
-              </p>
-            )}
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -374,7 +284,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </div>
         </div>
 
-        {/* Quiet search */}
         <div className="relative mt-3">
           <Search className="absolute left-1 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" aria-hidden />
           <input
@@ -402,25 +311,25 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           )}
         </div>
 
-        {/* Type rail — text tabs, quiet until active */}
         <div className="mt-1 flex gap-5 overflow-x-auto px-1" role="tablist" aria-label="Transaction type">
-          {typeOptions.map((opt) => {
-            const active = (activeFilter.type ?? 'all') === opt.id;
+          {(['all', 'expense', 'income', 'transfer'] as const).map((id) => {
+            const active = (activeFilter.type ?? 'all') === id;
+            const label = id === 'all' ? 'All' : id === 'expense' ? 'Out' : id === 'income' ? 'In' : 'Moved';
             return (
               <button
-                key={opt.id}
+                key={id}
                 type="button"
                 role="tab"
                 aria-selected={active}
                 onClick={() => {
                   triggerHaptic('selection');
-                  setActiveFilter((prev) => ({ ...prev, type: opt.id }));
+                  setActiveFilter((prev) => ({ ...prev, type: id }));
                 }}
                 className={`relative min-h-[44px] py-2 text-[14px] transition-colors ${
                   active ? 'font-bold text-[var(--text-primary)]' : 'font-medium text-[var(--text-tertiary)]'
                 }`}
               >
-                {opt.label}
+                {label}
                 {active && (
                   <motion.span
                     layoutId="nyv-type-rail"
@@ -433,75 +342,77 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           })}
         </div>
 
-        {/* Timeline */}
         <div className="mt-4">
-          {isLoading && !hasAnyTransactionsInDb ? (
+          {qLoading ? (
             <LoadingComposition label="Loading journal" lines={5} />
-          ) : !hasAnyTransactionsInDb ? (
+          ) : qError ? (
+            <div role="alert" className="nyvessa-state">
+              <h2>Journal unavailable</h2>
+              <p>{qError}</p>
+              <button type="button" onClick={() => refresh()} style={{ minHeight: 44 }}>
+                Retry
+              </button>
+            </div>
+          ) : isEmpty ? (
             <EmptyComposition
               artwork="emptyTransactions"
-              title="Your money story starts here"
-              body="Every payment you capture becomes part of this journal."
-              actionLabel="Add expense"
+              title={debouncedQuery || activeFilterCount > 0 ? 'Nothing matches' : 'Your money story starts here'}
+              body={debouncedQuery || activeFilterCount > 0 ? 'Try a different search or reset your filters.' : 'Every payment you capture becomes part of this journal.'}
+              actionLabel={debouncedQuery || activeFilterCount > 0 ? 'Reset filters' : 'Add expense'}
               onAction={() => {
-                triggerHaptic('medium');
-                onOpenCapture();
+                if (debouncedQuery || activeFilterCount > 0) handleResetFilters();
+                else {
+                  triggerHaptic('medium');
+                  onOpenCapture();
+                }
               }}
             />
-          ) : processedTransactions.length === 0 ? (
-            <EmptyComposition
-              artwork="emptyTransactions"
-              title="Nothing matches"
-              body="Try a different search or reset your filters."
-              actionLabel="Reset filters"
-              onAction={handleResetFilters}
-            />
           ) : (
-            <div className="space-y-7">
-              {groupedTransactions.map((group) => (
-                <section key={group.date} aria-label={`${group.label.day}, ${group.label.date}`}>
-                  <div className="sticky top-0 z-[20] -mx-1 bg-[var(--bg-canvas)]/95 px-2 py-1.5 backdrop-blur-sm flex items-baseline justify-between">
-                    <h2 className={`${typeRoles.sectionHeading} text-[var(--text-primary)]`}>
-                      {group.label.day}
-                      <span className="ml-2 font-medium normal-case tracking-normal text-[var(--text-tertiary)]">
-                        {group.label.date}
-                      </span>
-                    </h2>
-                    {(group.totalExpense > 0 || group.totalIncome > 0) && (
-                      <p className={`${typeRoles.numericSmall} text-[var(--text-tertiary)]`}>
-                        {group.totalExpense > 0 ? `−${formatMoney(group.totalExpense)}` : ''}
-                        {group.totalExpense > 0 && group.totalIncome > 0 ? ' · ' : ''}
-                        {group.totalIncome > 0 ? `+${formatMoney(group.totalIncome)}` : ''}
-                      </p>
-                    )}
-                  </div>
-                  <div className="mt-1 divide-y divide-[var(--border-subtle)]">
-                    <AnimatePresence initial={false}>
-                      {group.items.map((tx, i) => {
-                        if (!tx) return null;
-                        return (
-                          <JournalRow
-                            key={tx.id}
-                            tx={tx}
-                            categoryName={tx.categoryId ? categoryMap.get(tx.categoryId) : undefined}
-                            accountName={accountMap.get(tx.accountId)}
-                            highlight={debouncedQuery}
-                            onSelect={handleSelect}
-                            firstOfDay={i === 0}
-                          />
-                        );
-                      })}
-                    </AnimatePresence>
-                  </div>
-                </section>
-              ))}
-              <div ref={loadMoreSentinelRef} aria-hidden className="h-2" />
-              {renderLimit < totalMatching && (
-                <div className="flex justify-center py-2" aria-hidden>
-                  <NyvessaSkeleton variant="line" className="w-24" />
-                </div>
+            <>
+              <VirtualList<FlatItem>
+                items={flat}
+                height="62vh"
+                label="Journal timeline"
+                getRowHeight={(i) => (flat[i]?.kind === 'day' ? 44 : 76)}
+                onNearEnd={() => {
+                  if (nextCursor && !qLoadingMore) void loadMore();
+                }}
+                renderRow={(item) => {
+                  if (item.kind === 'day') {
+                    return (
+                      <div className="nyvessa-dayhead" role="heading" aria-level={2}>
+                        <h2>
+                          {item.day}
+                          <span>{item.dateLabel}</span>
+                        </h2>
+                        {(item.expense > 0 || item.income > 0) && (
+                          <p className="nyvessa-num">
+                            {item.expense > 0 ? `−${formatMoney(item.expense)}` : ''}
+                            {item.expense > 0 && item.income > 0 ? ' · ' : ''}
+                            {item.income > 0 ? `+${formatMoney(item.income)}` : ''}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  }
+                  return (
+                    <JournalRow
+                      tx={item.tx}
+                      categoryName={item.tx.categoryId ? categoryMap.get(item.tx.categoryId) : undefined}
+                      accountName={accountMap.get(item.tx.accountId)}
+                      highlight={debouncedQuery}
+                      onSelect={handleSelect}
+                      firstOfDay={item.firstOfDay}
+                    />
+                  );
+                }}
+              />
+              {qLoadingMore && (
+                <p role="status" className="nyvessa-more">
+                  Loading more…
+                </p>
               )}
-            </div>
+            </>
           )}
         </div>
       </FadeThrough>
@@ -522,12 +433,3 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     </>
   );
 };
-
-function formatDayDate(dateStr: string): string {
-  try {
-    const d = new Date(dateStr + 'T12:00:00');
-    return d.toLocaleDateString('en-US', { day: 'numeric', month: 'long' });
-  } catch {
-    return '';
-  }
-}

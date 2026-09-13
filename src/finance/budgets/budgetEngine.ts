@@ -2,6 +2,8 @@ import { Budget, Category, Transaction } from '../../types';
 import { BudgetEvaluation, BudgetStatus, DateRange } from '../types';
 import { getDaysElapsedInPeriod, getPeriodDateRange, getTotalDaysInPeriod, isDateInRange } from '../calculations/periods';
 import { formatINR } from '../../utils/formatters';
+import { CoreCalculations } from '../calculations/coreCalculations';
+import { toPaise, toRupees } from '../../utils/money';
 
 export const BUDGET_THRESHOLDS = {
   HEALTHY_MAX: 70,       // 0 - 70%
@@ -48,9 +50,11 @@ export class BudgetEngine {
       return true;
     });
 
-    const spent = relevantTxs.reduce((sum, t) => sum + t.amount, 0);
-    const remaining = Math.max(0, budget.amount - spent);
-    const percentage = budget.amount > 0 ? (spent / budget.amount) * 100 : 0;
+    const spentPaise = relevantTxs.reduce((sum, t) => sum + CoreCalculations.txPaise(t), 0);
+    const budgetPaise = toPaise(budget.amountPaise ?? budget.amount ?? 0);
+    const spent = toRupees(spentPaise);
+    const remaining = toRupees(Math.max(0, budgetPaise - spentPaise));
+    const percentage = budgetPaise > 0 ? (spentPaise / budgetPaise) * 100 : 0;
 
     // Determine status based on configured thresholds
     let status: BudgetStatus = 'healthy';
@@ -62,15 +66,16 @@ export class BudgetEngine {
       status = 'approaching';
     }
 
-    // Calculate pace & projection
-    const dailyPace = daysElapsed > 0 ? spent / daysElapsed : 0;
-    const projectedSpending = dailyPace * daysInPeriod;
+    // Calculate pace & projection (paise-first, display in rupees)
+    const dailyPacePaise = daysElapsed > 0 ? spentPaise / daysElapsed : 0;
+    const dailyPace = toRupees(dailyPacePaise);
+    const projectedSpending = toRupees(dailyPacePaise * daysInPeriod);
 
     // Pace warning is only valid if enough days have passed and we aren't already exceeded
     const isPaceWarning =
       daysElapsed >= BUDGET_THRESHOLDS.MIN_DAYS_FOR_PACE &&
       percentage <= BUDGET_THRESHOLDS.NEAR_LIMIT_MAX &&
-      projectedSpending > budget.amount;
+      dailyPacePaise * daysInPeriod > budgetPaise;
 
     // Generate clear, explainable statements
     let explanation = '';
@@ -79,7 +84,7 @@ export class BudgetEngine {
       : 'Overall';
 
     if (status === 'exceeded') {
-      const overAmount = spent - budget.amount;
+      const overAmount = toRupees(spentPaise - budgetPaise);
       explanation = `${catName} budget is exceeded by ${formatINR(overAmount)}.`;
     } else if (status === 'near_limit') {
       explanation = `${catName} budget is near its limit (${Math.round(percentage)}% used, ${formatINR(remaining)} remaining).`;

@@ -37,6 +37,26 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   // Hardware back / Escape close this sheet while it is open.
   useBackSurface(isOpen, id, onClose);
 
+  // Focus return (a11y 0.6.3): remember the opener while open, restore on
+  // dismissal so keyboard/screen-reader users never lose their place.
+  const openerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (isOpen) {
+      openerRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      return;
+    }
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener && document.contains(opener)) {
+      try {
+        opener.focus({ preventScroll: true });
+      } catch {
+        // best-effort only
+      }
+    }
+  }, [isOpen]);
+
   // ONE shared geometry contract (Phase 8): keyboard lift on the wrapper,
   // px max-height from the visual viewport (which already excludes the IME).
   const { keyboardInset, visualH, safeBottom } = useSheetMetrics(isOpen);

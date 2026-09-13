@@ -278,7 +278,7 @@ export const CaptureScreen: React.FC<CaptureScreenProps> = ({ onClose, onOpenMan
 
   return (
     <>
-      <FadeThrough className="mx-auto w-full max-w-md px-4 pt-1 pb-24 space-y-6">
+      <FadeThrough className="nyvessa-capture w-full px-4 pt-1 pb-24 space-y-6">
         {/* Hidden inputs for image & camera pickers */}
         <input
           type="file"

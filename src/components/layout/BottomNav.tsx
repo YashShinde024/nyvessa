@@ -6,12 +6,11 @@ import {
   ScanLine,
   Sparkles,
   Shield,
-  Layers,
 } from 'lucide-react';
-import { ActiveTab } from '../../types';
-import { useAppStore } from '../../store/useAppStore';
+import { useNavigationStore } from '../../navigation/navigationStore';
+import type { RootRoute } from '../../navigation/routes';
 import { triggerHaptic } from '../../utils/haptics';
-import { motionDurations, motionEasings, prefersReducedMotion } from '../../styles/motion';
+import { motionEasings, prefersReducedMotion } from '../../styles/motion';
 import { useTranslation } from '../../i18n/useTranslation';
 
 interface BottomNavProps {
@@ -29,42 +28,43 @@ interface BottomNavProps {
  */
 export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
   const { t } = useTranslation();
-  const { activeTab, setActiveTab } = useAppStore();
+  const root = useNavigationStore((s) => s.root);
+  const goRoot = useNavigationStore((s) => s.goRoot);
   const reduce = prefersReducedMotion();
 
-  const go = (id: ActiveTab) => {
-    if (id === activeTab) return;
+  const go = (id: RootRoute) => {
+    if (id === root) return;
     triggerHaptic('selection');
-    setActiveTab(id);
+    goRoot(id);
   };
 
-  const isCapture = activeTab === 'capture';
+  const isCapture = root === 'capture';
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-40 px-3.5 pointer-events-none"
+      className="nyvessa-bottomnav fixed bottom-0 left-0 right-0 z-40 px-3.5 pointer-events-none"
       style={{ paddingBottom: 'max(14px, var(--safe-bottom))' }}
       aria-label="Primary"
     >
-      <div className="max-w-md mx-auto pointer-events-auto">
-        <div className="relative rounded-[32px] bg-[var(--bg-surface-elevated)] border border-[var(--border-glass)] shadow-[0_18px_40px_-8px_rgba(0,0,0,0.16),0_0_0_1px_rgba(255,255,255,0.09)_inset] px-2.5 py-1.5 flex items-center justify-between backdrop-blur-xl">
+      <div className="nyvessa-bottomnav-inner mx-auto pointer-events-auto">
+        <div className="relative rounded-[32px] bg-[var(--bg-surface-elevated)] border border-[var(--border-glass)] shadow-[0_18px_40px_-8px_rgba(0,0,0,0.16),0_0_0_1px_rgba(255,255,255,0.09)_inset] px-2.5 py-1.5 flex items-center justify-between">
           {/* HOME */}
           <NavButton
-            id="dashboard"
+            id="home"
             label={t('navHome') || 'Home'}
-            active={activeTab === 'dashboard'}
+            active={root === 'home'}
             reduce={reduce}
-            onClick={() => go('dashboard')}
+            onClick={() => go('home')}
             Icon={Compass}
           />
 
           {/* JOURNAL */}
           <NavButton
-            id="transactions"
+            id="journal"
             label={t('navJournal')}
-            active={activeTab === 'transactions'}
+            active={root === 'journal'}
             reduce={reduce}
-            onClick={() => go('transactions')}
+            onClick={() => go('journal')}
             Icon={BookOpenText}
           />
 
@@ -102,7 +102,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
           <NavButton
             id="insights"
             label={t('navInsights') || 'Insights'}
-            active={activeTab === 'insights'}
+            active={root === 'insights'}
             reduce={reduce}
             onClick={() => go('insights')}
             Icon={Sparkles}
@@ -110,11 +110,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
 
           {/* VAULT / SETTINGS */}
           <NavButton
-            id="settings"
+            id="vault"
             label={t('navVault')}
-            active={activeTab === 'settings'}
+            active={root === 'vault'}
             reduce={reduce}
-            onClick={() => go('settings')}
+            onClick={() => go('vault')}
             Icon={Shield}
           />
         </div>
@@ -124,7 +124,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onCaptureClick }) => {
 };
 
 interface NavButtonProps {
-  id: ActiveTab;
+  id: RootRoute;
   label: string;
   active: boolean;
   reduce: boolean;

@@ -1,6 +1,7 @@
 import { Transaction, Category } from '../../types';
 import { MonthOverMonthComparison } from '../types';
 import { getPeriodDateRange, isDateInRange } from './periods';
+import { txPaise } from './coreCalculations';
 
 export class MoMComparisonEngine {
   /**
@@ -26,23 +27,24 @@ export class MoMComparisonEngine {
 
     (transactions || []).forEach((t) => {
       if (!t || !t.date) return;
+      const p = txPaise(t);
       if (isDateInRange(t.date, currentMonthRange)) {
         if (t.type === 'expense') {
-          currentMonthSpent += t.amount;
+          currentMonthSpent += p;
           currentExpenseCount++;
           const catId = t.categoryId || 'cat_other';
-          currentCatSpend[catId] = (currentCatSpend[catId] || 0) + t.amount;
+          currentCatSpend[catId] = (currentCatSpend[catId] || 0) + p;
         } else if (t.type === 'income') {
-          currentMonthIncome += t.amount;
+          currentMonthIncome += p;
         }
       } else if (isDateInRange(t.date, lastMonthRange)) {
         if (t.type === 'expense') {
-          lastMonthSpent += t.amount;
+          lastMonthSpent += p;
           lastExpenseCount++;
           const catId = t.categoryId || 'cat_other';
-          lastCatSpend[catId] = (lastCatSpend[catId] || 0) + t.amount;
+          lastCatSpend[catId] = (lastCatSpend[catId] || 0) + p;
         } else if (t.type === 'income') {
-          lastMonthIncome += t.amount;
+          lastMonthIncome += p;
         }
       }
     });
@@ -50,14 +52,15 @@ export class MoMComparisonEngine {
     // Check if data is sufficient for a trustworthy comparison
     const isDataSufficient = lastExpenseCount >= 2 && currentExpenseCount >= 2 && lastMonthSpent > 0;
 
-    const diffAmount = currentMonthSpent - lastMonthSpent;
+    // Internal sums above are integer paise; public API stays in rupees.
+    const diffPaise = currentMonthSpent - lastMonthSpent;
     const diffPercent =
-      lastMonthSpent > 0 ? ((currentMonthSpent - lastMonthSpent) / lastMonthSpent) * 100 : 0;
-    const isIncrease = diffAmount > 0;
+      lastMonthSpent > 0 ? (diffPaise / lastMonthSpent) * 100 : 0;
+    const isIncrease = diffPaise > 0;
 
-    const incomeDiffAmount = currentMonthIncome - lastMonthIncome;
+    const incomeDiffPaise = currentMonthIncome - lastMonthIncome;
     const incomeDiffPercent =
-      lastMonthIncome > 0 ? ((currentMonthIncome - lastMonthIncome) / lastMonthIncome) * 100 : 0;
+      lastMonthIncome > 0 ? (incomeDiffPaise / lastMonthIncome) * 100 : 0;
 
     // Calculate category changes
     const allCatIds = Array.from(
@@ -67,20 +70,20 @@ export class MoMComparisonEngine {
     const topCategoryChanges = allCatIds
       .map((catId) => {
         const cat = categories.find((c) => c.id === catId);
-        const cSpent = currentCatSpend[catId] || 0;
-        const lSpent = lastCatSpend[catId] || 0;
-        const catDiffPercent = lSpent > 0 ? ((cSpent - lSpent) / lSpent) * 100 : cSpent > 0 ? 100 : 0;
+        const cPaise = currentCatSpend[catId] || 0;
+        const lPaise = lastCatSpend[catId] || 0;
+        const catDiffPercent = lPaise > 0 ? ((cPaise - lPaise) / lPaise) * 100 : null;
 
         return {
           categoryId: catId,
           categoryName: cat?.name || 'General',
-          currentSpent: cSpent,
-          lastSpent: lSpent,
+          currentSpent: cPaise / 100,
+          lastSpent: lPaise / 100,
           diffPercent: catDiffPercent,
         };
       })
       .filter((c) => c.currentSpent > 0 || c.lastSpent > 0)
-      .sort((a, b) => Math.abs(b.diffPercent) - Math.abs(a.diffPercent));
+      .sort((a, b) => Math.abs(b.diffPercent ?? 0) - Math.abs(a.diffPercent ?? 0));
 
     let explanation = '';
     if (!isDataSufficient) {
@@ -94,14 +97,14 @@ export class MoMComparisonEngine {
     }
 
     return {
-      currentMonthSpent,
-      lastMonthSpent,
-      diffAmount,
+      currentMonthSpent: currentMonthSpent / 100,
+      lastMonthSpent: lastMonthSpent / 100,
+      diffAmount: diffPaise / 100,
       diffPercent,
       isIncrease,
-      currentMonthIncome,
-      lastMonthIncome,
-      incomeDiffAmount,
+      currentMonthIncome: currentMonthIncome / 100,
+      lastMonthIncome: lastMonthIncome / 100,
+      incomeDiffAmount: incomeDiffPaise / 100,
       incomeDiffPercent,
       topCategoryChanges,
       isDataSufficient,

@@ -121,8 +121,18 @@ export const useAppStore = create<AppState>((set, get) => {
       try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(sanitized));
       } catch (err) {
-        // Storage full/blocked: keep in-memory state, surface via console.
+        // Quota/blocked storage: in-memory state still applies for this
+        // session, but say so honestly — never present it as persisted.
+        // Dynamic import avoids a store→store static cycle; toast is best-effort.
         console.warn('[Nyvessa] Settings persist failed:', err);
+        void import('./useToastStore')
+          .then((m) =>
+            m.useToastStore.getState().showToast(
+              'Settings could not be saved on this device — changes apply until you leave.',
+              { type: 'error' }
+            )
+          )
+          .catch(() => undefined);
       }
       set({ settings: updated });
 

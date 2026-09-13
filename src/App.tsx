@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAppStore } from './store/useAppStore';
 import { useTransactionStore } from './store/useTransactionStore';
+import { useBootStore } from './store/useBootStore';
+import { useNavigationStore, legacyTabToRoot } from './navigation/navigationStore';
+import { AppScaffold } from './components/scaffold/AppScaffold';
 import { initShareIntentListener, consumeNativePendingIntents } from './domain/parser/shareReceiver';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
@@ -10,15 +13,32 @@ import { CaptureScreen } from './components/screens/CaptureScreen';
 import { InsightsScreen } from './components/screens/InsightsScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 import { ReviewModal } from './components/modals/ReviewModal';
-import { ManualAddModal } from './components/modals/ManualAddModal';
-import { TransactionDetailModal } from './components/modals/TransactionDetailModal';
 import { SplitBillModal } from './components/modals/SplitBillModal';
 import { SecurityLockScreen } from './components/security/SecurityLockScreen';
 import { PrivacyScreenCover } from './components/security/PrivacyScreenCover';
 import { OnboardingModal } from './components/modals/OnboardingModal';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { ShareImportOverlay } from './components/ui/ShareImportOverlay';
-import { Transaction, TransactionType } from './types';
+import { TransactionDetailRoute } from './components/screens/TransactionDetailRoute';
+import { SettingsSectionRoute, type SettingsSectionId } from './components/screens/SettingsSections';
+import {
+  MoneyStoryRoute,
+  MoneyTimelineRoute,
+  MonthlyReplayRoute,
+  FinancialHealthRoute,
+  AccountsHubRoute,
+  AccountDetailRoute,
+  BudgetDetailRoute,
+  SearchRoute,
+  OCRScannerRoute,
+  OCRReviewRoute,
+  ManualComposeRoute,
+  ProfileRoute,
+  BackupRestoreRoute,
+  FilterRoute,
+  PDFReportRoute,
+} from './components/screens/SecondaryRoutes';
+import { TransactionType } from './types';
 import { AutoLockManager } from './security/autoLockManager';
 import { ScreenPrivacyManager } from './security/screenPrivacyManager';
 import { AutoLockInterval } from './security/types';
@@ -27,22 +47,94 @@ import { initGoogleOAuthRedirectHandler } from './domain/backup/googleDriveServi
 import { closeTopBackSurface, subscribeBackSurfaces, backSurfaceCount } from './utils/backSurface';
 import { NyvessaTransition } from './components/ui/Dialog';
 import { ensureNextNotification, installNotificationDeliveryListener } from './domain/notifications/scheduler';
+import type { RouteEntry } from './navigation/routes';
+
+function SecondaryRouteView({
+  route,
+  onOpenManualAdd,
+}: {
+  route: RouteEntry;
+  onOpenManualAdd: (type?: TransactionType) => void;
+}) {
+  const { name, params, key } = route;
+  switch (name) {
+    case 'TransactionDetail':
+      return params?.id ? (
+        <TransactionDetailRoute id={params.id} routeKey={key} />
+      ) : null;
+    case 'MoneyStory':
+      return <MoneyStoryRoute routeKey={key} params={params} />;
+    case 'MoneyTimeline':
+      return <MoneyTimelineRoute routeKey={key} params={params} />;
+    case 'MonthlyReplay':
+      return <MonthlyReplayRoute routeKey={key} params={params} />;
+    case 'FinancialHealth':
+      return <FinancialHealthRoute routeKey={key} />;
+    case 'AccountsHub':
+      return <AccountsHubRoute routeKey={key} />;
+    case 'AccountDetail':
+      return <AccountDetailRoute routeKey={key} params={params} />;
+    case 'BudgetDetail':
+      return <BudgetDetailRoute routeKey={key} params={params} />;
+    case 'ManualCompose':
+      return (
+        <ManualComposeRoute
+          routeKey={key}
+          initialType={(params?.type as TransactionType) || 'expense'}
+        />
+      );
+    case 'OCRScanner':
+      return <OCRScannerRoute routeKey={key} onOpenManualAdd={onOpenManualAdd} />;
+    case 'OCRReview':
+      return <OCRReviewRoute routeKey={key} />;
+    case 'Search':
+      return <SearchRoute routeKey={key} />;
+    case 'Filter':
+      return <FilterRoute routeKey={key} />;
+    case 'PDFReport':
+      return <PDFReportRoute routeKey={key} />;
+    case 'Profile':
+      return <ProfileRoute routeKey={key} />;
+    case 'BackupRestore':
+      return <BackupRestoreRoute routeKey={key} />;
+    case 'SettingsSection':
+      return <SettingsSectionRoute routeKey={key} section={(params?.section as SettingsSectionId) || 'appearance'} />;
+    default:
+      return null;
+  }
+}
 
 export default function App() {
   const { t } = useTranslation();
   const activeTab = useAppStore((s) => s.activeTab);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const navRoot = useNavigationStore((s) => s.root);
+  const navStack = useNavigationStore((s) => s.stack);
+  const navSheets = useNavigationStore((s) => s.sheets);
+  const bootStatus = useBootStore((s) => s.status);
+  const bootPhase = useBootStore((s) => s.phase);
+  const bootError = useBootStore((s) => s.error);
   const isUnlocked = useAppStore((s) => s.isUnlocked);
   const setIsUnlocked = useAppStore((s) => s.setIsUnlocked);
   const settings = useAppStore((s) => s.settings);
 
-  const [isManualAddOpen, setIsManualAddOpen] = useState(false);
-  const [manualAddType, setManualAddType] = useState<TransactionType>('expense');
   const [isSplitBillOpen, setIsSplitBillOpen] = useState(false);
-  const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const push = useNavigationStore((s) => s.push);
 
-  // Preserve per-tab scroll position across tab switches (screens unmount).
+  // 0.6: two-way sync legacy activeTab <-> navigation root (single owner = nav store).
+  useEffect(() => {
+    const root = legacyTabToRoot(activeTab);
+    if (root !== useNavigationStore.getState().root) {
+      useNavigationStore.getState().goRoot(root);
+    }
+  }, [activeTab]);
+  useEffect(() => {
+    const legacy = navRoot === 'home' ? 'dashboard' : navRoot === 'journal' ? 'transactions' : navRoot === 'vault' ? 'settings' : navRoot;
+    if (legacy !== useAppStore.getState().activeTab) {
+      useAppStore.getState().setActiveTab(legacy as typeof activeTab);
+    }
+  }, [navRoot]);
   const scrollPositions = useRef<Partial<Record<string, number>>>({});
   const activeTabRef = useRef(activeTab);
   useEffect(() => {
@@ -57,21 +149,36 @@ export default function App() {
     }
   }, [activeTab]);
 
-  // One-time startup: initial data load + share listener + OAuth redirect handler + auto-lock lifecycle
+  // One-time startup with explicit boot lifecycle (0.6): BOOT → … → APP READY.
   useEffect(() => {
-    useTransactionStore.getState().loadAllData();
-    initGoogleOAuthRedirectHandler();
-    const cleanupShareListener = initShareIntentListener();
-    // Pull any share/OAuth payload MainActivity queued while the WebView was
-    // loading (deterministic cold-start handoff — runs after both handlers
-    // above are installed).
-    void consumeNativePendingIntents().catch((e) => {
-      if (import.meta.env.DEV) console.warn('Cold-start share drain failed:', e);
-    });
-    // Re-plan local money reminders (also re-arms them after a reboot, since
-    // the scheduler only keeps one pending notification at a time).
+    const boot = useBootStore.getState();
+    boot.setStatus('initializing');
+    boot.setPhase('BOOT');
+    const run = async () => {
+      try {
+        boot.setPhase('NATIVE_READY');
+        boot.setPhase('DATABASE_READY');
+        await useTransactionStore.getState().loadAllData();
+        boot.setPhase('MIGRATIONS_READY');
+        boot.setPhase('SETTINGS_READY');
+        boot.setPhase('SECURITY_READY');
+        initGoogleOAuthRedirectHandler();
+        boot.setPhase('INTENTS_READY');
+        const cleanupShareListener = initShareIntentListener();
+        (window as unknown as { __nyvessaShareCleanup?: () => void }).__nyvessaShareCleanup = cleanupShareListener;
+        void consumeNativePendingIntents().catch((e) => {
+          if (import.meta.env.DEV) console.warn('Cold-start share drain failed:', e);
+        });
+        boot.setPhase('NOTIFICATIONS_READY');
+        boot.setPhase('CORE_DATA_READY');
+        boot.setStatus('ready');
+      } catch (e) {
+        boot.setStatus('error', e instanceof Error ? e.message : 'Startup failed.');
+      }
+    };
+    void run();
+    // Re-plan local money reminders (re-arms after reboot — one pending at a time).
     installNotificationDeliveryListener((dest) => {
-      // Deep-link continuity: a tapped nudge lands where it points.
       if (dest === 'dashboard' || dest === 'transactions' || dest === 'capture' || dest === 'insights' || dest === 'settings') {
         setActiveTab(dest);
       }
@@ -79,9 +186,8 @@ export default function App() {
     void ensureNextNotification({ appLang: useAppStore.getState().settings.language }).catch((e) => {
       if (import.meta.env.DEV) console.warn('Notification re-arm failed:', e);
     });
-
     return () => {
-      cleanupShareListener();
+      (window as unknown as { __nyvessaShareCleanup?: () => void }).__nyvessaShareCleanup?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -131,7 +237,7 @@ export default function App() {
   useEffect(() => subscribeBackSurfaces(() => setRegistryDepth(backSurfaceCount())), []);
 
   const anySurfaceOpen =
-    isManualAddOpen || isSplitBillOpen || Boolean(selectedTransaction) || isOnboardingOpen || activeTab !== 'dashboard' || registryDepth > 0;
+    isSplitBillOpen || navStack.length > 0 || navSheets.length > 0 || isOnboardingOpen || activeTab !== 'dashboard' || registryDepth > 0;
   const backGuardArmed = useRef(false);
   const suppressNextPop = useRef(false);
   const prevSurfaceOpen = useRef(anySurfaceOpen);
@@ -164,17 +270,18 @@ export default function App() {
         return;
       }
       backGuardArmed.current = false;
+      // 0.6 cascade: nav sheets → nav stack → registered surfaces → app modals → root.
+      // Single owner: the navigation store (no App-local mirror).
+      if (useNavigationStore.getState().goBack()) {
+        return;
+      }
       // Registered surfaces (sheets/modals) close topmost-first before the
       // App-level cascade.
       if (closeTopBackSurface()) {
         return; // arm-effect re-pushes the guard if surfaces remain open
       }
-      if (isManualAddOpen) {
-        setIsManualAddOpen(false);
-      } else if (isSplitBillOpen) {
+      if (isSplitBillOpen) {
         setIsSplitBillOpen(false);
-      } else if (selectedTransaction) {
-        setSelectedTransaction(null);
       } else if (isOnboardingOpen) {
         // Never abandon onboarding via Back: the session would be left
         // un-onboarded (hasCompletedOnboarding=false). Keep it open.
@@ -187,13 +294,10 @@ export default function App() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (useNavigationStore.getState().goBack()) return;
         if (closeTopBackSurface()) return;
-        if (isManualAddOpen) {
-          setIsManualAddOpen(false);
-        } else if (isSplitBillOpen) {
+        if (isSplitBillOpen) {
           setIsSplitBillOpen(false);
-        } else if (selectedTransaction) {
-          setSelectedTransaction(null);
         } else if (isOnboardingOpen) {
           return;
         } else if (activeTab !== 'dashboard') {
@@ -208,12 +312,12 @@ export default function App() {
       window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isManualAddOpen, isSplitBillOpen, selectedTransaction, isOnboardingOpen, activeTab, setActiveTab]);
+  }, [isSplitBillOpen, isOnboardingOpen, activeTab, setActiveTab]);
 
   const handleOpenManualAdd = (type: TransactionType = 'expense') => {
-    setManualAddType(type);
-    setIsManualAddOpen(true);
+    push('ManualCompose', { type });
   };
+  const topRoute = navStack.length > 0 ? navStack[navStack.length - 1] : null;
 
   // Tab Header Titles
   const getHeaderTitle = () => {
@@ -233,9 +337,23 @@ export default function App() {
     }
   };
 
+  if (bootStatus === 'error') {
+    return (
+      <AppScaffold>
+        <main className="nyvessa-page-body" style={{ paddingTop: 48 }}>
+          <h1>Something went wrong starting Nyvessa.</h1>
+          <p>{bootError || 'Startup failed.'}</p>
+          <button type="button" style={{ minHeight: 44 }} onClick={() => window.location.reload()}>
+            Retry
+          </button>
+        </main>
+      </AppScaffold>
+    );
+  }
+
   return (
-    <div className="min-h-screen relative bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased selection:bg-[var(--color-accent-muted)] selection:text-[var(--text-primary)] transition-colors duration-200 overflow-x-hidden">
-      {/* Layer 0: Multi-layered Atmospheric Background (Rule 6) */}
+    <AppScaffold>
+      {/* Layer 0: quiet ambient background (single wash, no stacked decorative cards) */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 select-none" aria-hidden>
         {/* Soft primary radial light field */}
         <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-[var(--color-accent)] opacity-[0.07] blur-3xl" />
@@ -260,23 +378,24 @@ export default function App() {
         onLockClick={() => setIsUnlocked(false)}
       />
 
-      {/* Main View Area — bottom padding clears the floating nav + gesture inset.
-          Tab switches use the shared NyvessaTransition (fast fade+rise, no exit
-          flash). Scroll position is preserved per tab via native scroll. */}
-      <main className="relative z-10 max-w-md mx-auto pt-2" style={{ paddingBottom: 'calc(96px + var(--safe-bottom))' }}>
+      {/* Main View Area — adaptive shell (phone 1-col → tablet 2-col → large split).
+          Bottom padding clears the floating nav + gesture inset. */}
+      <main className="relative z-10 nyvessa-page-body pt-2" style={{ paddingBottom: 'calc(96px + var(--safe-bottom))' }} aria-busy={bootStatus !== 'ready'}>
+        {topRoute ? (
+          <SecondaryRouteView route={topRoute} onOpenManualAdd={handleOpenManualAdd} />
+        ) : (
         <NyvessaTransition tabKey={activeTab}>
           {activeTab === 'dashboard' && (
             <DashboardScreen
               onOpenCapture={() => setActiveTab('capture')}
               onOpenManualAdd={handleOpenManualAdd}
               onOpenSplit={() => setIsSplitBillOpen(true)}
-              onSelectTransaction={(tx) => setSelectedTransaction(tx)}
+              onSelectTransaction={(tx) => push('TransactionDetail', { id: tx.id })}
             />
           )}
 
           {activeTab === 'transactions' && (
             <TransactionsScreen
-              onSelectTransaction={(tx) => setSelectedTransaction(tx)}
               onOpenCapture={() => handleOpenManualAdd('expense')}
             />
           )}
@@ -288,10 +407,11 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'insights' && <InsightsScreen onSelectTransaction={(tx) => setSelectedTransaction(tx)} />}
+          {activeTab === 'insights' && <InsightsScreen onSelectTransaction={(tx) => push('TransactionDetail', { id: tx.id })} />}
 
           {activeTab === 'settings' && <SettingsScreen />}
         </NyvessaTransition>
+        )}
       </main>
 
       {/* Persistent Floating Glass Dock */}
@@ -299,17 +419,6 @@ export default function App() {
 
       {/* Core Flow Modals */}
       <ReviewModal />
-
-      <ManualAddModal
-        isOpen={isManualAddOpen}
-        initialType={manualAddType}
-        onClose={() => setIsManualAddOpen(false)}
-      />
-
-      <TransactionDetailModal
-        transaction={selectedTransaction}
-        onClose={() => setSelectedTransaction(null)}
-      />
 
       <SplitBillModal
         isOpen={isSplitBillOpen}
@@ -331,6 +440,8 @@ export default function App() {
       {/* Global Toast Notifications */}
       <ToastContainer />
       <ShareImportOverlay />
-    </div>
+      {/* 0.6 route-stack depth (secondary destinations) — rendered for a11y/deep-link parity */}
+      <span aria-hidden className="hidden" data-nav-stack={navStack.length} data-nav-sheets={navSheets.length} data-boot={bootPhase} />
+    </AppScaffold>
   );
 }

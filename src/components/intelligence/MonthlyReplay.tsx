@@ -2,6 +2,7 @@ import React from 'react';
 import { Play, Pause, SkipForward, SkipBack } from 'lucide-react';
 import type { Transaction } from '../../types';
 import { formatMoney, formatDate } from '../../utils/formatters';
+import { CoreCalculations } from '../../finance/calculations/coreCalculations';
 import { PremiumSection, PremiumSurface, AnimatedNumber } from '../ui/premium';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -34,7 +35,7 @@ export const MonthlyReplay: React.FC<{ transactions: Transaction[] }> = ({ trans
 
   if (!events.length) return null;
   const cur = events[Math.min(index, events.length - 1)];
-  const spent = events.slice(0, index + 1).filter((t) => t.type === 'expense').reduce((s, t) => s + (t.amount || 0), 0);
+  const spent = events.slice(0, index + 1).filter((t) => t.type === 'expense').reduce((s, t) => s + CoreCalculations.txPaise(t), 0) / 100;
   const atEnd = index >= events.length - 1;
 
   return (

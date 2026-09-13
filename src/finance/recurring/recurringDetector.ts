@@ -4,6 +4,7 @@ import { MerchantIdentity } from '../categorization/merchantIdentity';
 import { formatDateISO } from '../calculations/periods';
 import { parseLocalDate } from '../../utils/dates';
 import { formatINR } from '../../utils/formatters';
+import { CoreCalculations } from '../calculations/coreCalculations';
 
 // Common subscription merchants dictionary for classification hints
 const SUBSCRIPTION_MERCHANTS = [
@@ -65,8 +66,11 @@ export class RecurringDetector {
         if (!analysis.isValid) continue;
 
         const lastTx = cluster[cluster.length - 1];
-        const avgAmount = Math.round(cluster.reduce((s, t) => s + t.amount, 0) / cluster.length);
-        const avgPaise = Math.round(cluster.reduce((s, t) => s + (t.amountPaise || t.amount * 100), 0) / cluster.length);
+        // Paise-first: canonical resolver, never float `amount * 100`.
+        const avgPaise = Math.round(
+          cluster.reduce((s, t) => s + CoreCalculations.txPaise(t), 0) / cluster.length
+        );
+        const avgAmount = avgPaise / 100;
 
         // Calculate next expected date based on real interval
         const nextExpectedDate = this.calculateNextDate(lastTx.date, analysis.intervalDays);
@@ -121,8 +125,18 @@ export class RecurringDetector {
     for (const tx of txs) {
       let matchedCluster = false;
       for (const cluster of clusters) {
-        const baseAmount = cluster[0].amount;
-        const diffPercent = Math.abs(tx.amount - baseAmount) / baseAmount;
+        const basePaise = CoreCalculations.txPaise(cluster[0]);
+        const curPaise = CoreCalculations.txPaise(tx);
+        // Zero-amount (free trial) cluster: only group exact zeros, never divide by zero.
+        if (basePaise <= 0) {
+          if (curPaise <= 0) {
+            cluster.push(tx);
+            matchedCluster = true;
+            break;
+          }
+          continue;
+        }
+        const diffPercent = Math.abs(curPaise - basePaise) / basePaise;
         if (diffPercent <= 0.12) {
           cluster.push(tx);
           matchedCluster = true;
